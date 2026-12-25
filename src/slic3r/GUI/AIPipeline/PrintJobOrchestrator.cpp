@@ -58,12 +58,12 @@ private:
     std::function<void()> m_fn;
 };
 
-// Waiting-state deadlines: import waits on Plater's download/import hook,
+// Waiting-state deadlines: import waits on the requests for the download address,
 // slicing waits on the SliceDone event — both can silently never arrive.
 // Search waits on a detached worker (Assistant translation + MakerWorld HTTP) and
 // can also hang without a deadline, leaving the UI stuck on "1/6 Search".
 constexpr int kSearchTimeoutMs = 60 * 1000;
-constexpr int kImportTimeoutMs = 120 * 1000;
+constexpr int kResolveTimeoutMs = 120 * 1000;
 constexpr int kSliceTimeoutMs  = 300 * 1000;
 
 } // namespace
@@ -451,7 +451,7 @@ void PrintJobOrchestrator::step_import()
     PrintJob& job = *m_job;
 
     if (!job.apply_mode) {
-        chat(AiLocale::text("Switch to Apply mode to import and print."));
+        chat(AiLocale::text("Choose Change to import and print."));
         finish_cancelled();
         return;
     }
@@ -487,9 +487,9 @@ void PrintJobOrchestrator::resolve_import_for_candidate(int candidate_index)
 
     set_busy(true, AiLocale::text("Preparing download…"));
 
-    // The watchdog stays armed across the async resolve AND the subsequent
-    // Plater download, so a stalled network call can never hang the job.
-    arm_watchdog(PrintJobState::Importing, kImportTimeoutMs, "import_timeout",
+    // Covers the search for the download address. Plater's own download has a dialog
+    // with Cancel, so on_import_resolved() disarms this before it starts.
+    arm_watchdog(PrintJobState::Importing, kResolveTimeoutMs, "import_timeout",
                  AiLocale::text("The model download timed out. Please try again."));
 
     std::weak_ptr<std::atomic<bool>> weak_alive = m_alive;
@@ -526,7 +526,8 @@ void PrintJobOrchestrator::on_import_resolved(const PrintJobStepExecutors::Impor
         }
 
         // This candidate has no usable download link — fall back to the next one.
-        const int next = next_import_fallback_index();
+        // Anything else (no network, Stealth mode) would stop the others as well.
+        const int next = res.no_download_link ? next_import_fallback_index() : -1;
         if (next >= 0) {
             chat(wxString::Format(
                 AiLocale::text("Model %d can't be downloaded — trying model %d instead."),
@@ -542,7 +543,9 @@ void PrintJobOrchestrator::on_import_resolved(const PrintJobStepExecutors::Impor
         return;
     }
 
-    // Resolved: hand the payload to Plater and wait for the import-done hook.
+    // Resolved: hand the payload to Plater and wait for the import-done hook, however
+    // long the download or the "save changes?" question takes. Plater always reports back.
+    disarm_watchdog();
     register_import_owner(); // must be set before request_model_download so the done hook routes here
     set_busy(true, AiLocale::text("Downloading model…"));
     PrintJobStepExecutors::begin_download(res.download_info);
@@ -612,9 +615,16 @@ void PrintJobOrchestrator::step_autoconfig()
     set_busy(true, AiLocale::text("Preparing print settings…"));
 
     job.proposal = PrintJobStepExecutors::build_and_cache_proposal(job.plate_context, job.intent, korean());
-    const int changed = PrintJobStepExecutors::apply_config_proposal(job.proposal);
-    if (changed > 0)
-        chat(wxString::Format(AiLocale::text("Applied %d setting change(s)."), changed));
+    // The review is modal: the user can press Stop, or even start another job, meanwhile.
+    const std::shared_ptr<PrintJob> current = m_job;
+    const std::uint64_t             jid     = job.job_id;
+    const auto applied = PrintJobStepExecutors::review_and_apply_proposal(job.proposal, job.parent);
+    if (!is_current(current, jid))
+        return;
+    if (applied.cancelled)
+        chat(AiLocale::text("Kept your current settings. The suggested changes were not applied."));
+    else if (applied.changed > 0)
+        chat(wxString::Format(AiLocale::text("Applied %d setting change(s)."), applied.changed));
 
     transition_to(PrintJobState::Slicing);
 }

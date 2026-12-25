@@ -14,6 +14,7 @@
 #include <wx/msgdlg.h>
 #include <wx/utils.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -125,14 +126,35 @@ void CrashReporter::install()
     g_prev_terminate = std::set_terminate(on_terminate);
 }
 
-std::string CrashReporter::issue_body(const std::string& report, const std::string& home_dir, size_t max_chars)
+std::string CrashReporter::issue_body(const std::string& report, const std::string& home_dir, size_t max_encoded)
 {
+    static const std::string head      = "**What were you doing when VerSlicer quit?**\n\n\n\n**Crash report**\n\n```\n";
+    static const std::string tail      = "\n```\n";
+    static const std::string truncated = "\n…(truncated; attach the full crash file)";
+
     std::string scrubbed = report;
     if (!home_dir.empty())
         boost::replace_all(scrubbed, home_dir, "~");
-    if (scrubbed.size() > max_chars)
-        scrubbed = scrubbed.substr(0, max_chars) + "\n…(truncated; attach the full crash file)";
-    return "**What were you doing when VerSlicer quit?**\n\n\n\n**Crash report**\n\n```\n" + scrubbed + "\n```\n";
+    // backtrace_symbols pads its columns; every space costs three characters in the URL.
+    scrubbed.erase(std::unique(scrubbed.begin(), scrubbed.end(), [](char a, char b) { return a == ' ' && b == ' '; }), scrubbed.end());
+
+    // Cut the text, not its encoded form, and never inside a UTF-8 character.
+    const size_t fixed = url_encode(head + truncated + tail).size();
+    const size_t room  = max_encoded > fixed ? max_encoded - fixed : 0;
+    size_t       used = 0, cut = 0;
+    while (cut < scrubbed.size()) {
+        size_t next = cut + 1;
+        while (next < scrubbed.size() && (static_cast<unsigned char>(scrubbed[next]) & 0xC0) == 0x80)
+            ++next;
+        const size_t cost = url_encode(scrubbed.substr(cut, next - cut)).size();
+        if (used + cost > room)
+            break;
+        used += cost;
+        cut = next;
+    }
+    if (cut < scrubbed.size())
+        scrubbed = scrubbed.substr(0, cut) + truncated;
+    return head + scrubbed + tail;
 }
 
 void CrashReporter::offer_report_from_last_run(wxWindow* parent)

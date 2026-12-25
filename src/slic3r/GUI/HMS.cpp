@@ -34,7 +34,8 @@ int get_hms_info_version(std::string& version)
     std::string query_params = HMSQuery::build_query_params(lang);
     std::string url = (boost::format("https://%1%/GetVersion.php?%2%") % hms_host % query_params).str();
     Slic3r::Http http = Slic3r::Http::get(url);
-    http.timeout_max(10)
+    http.tls_verify(true)
+        .timeout_max(10)
         .on_complete([&result, &version](std::string body, unsigned status){
             try {
                 json j = json::parse(body);
@@ -84,7 +85,7 @@ int HMSQuery::download_hms_related(const std::string& hms_type, const std::strin
 
     BOOST_LOG_TRIVIAL(info) << "hms: download url = " << url;
     Slic3r::Http http = Slic3r::Http::get(url);
-    http.on_complete([this, receive_json, hms_type, &to_save_local, &j, & local_version](std::string body, unsigned status) {
+    http.tls_verify(true).on_complete([this, receive_json, hms_type, &to_save_local, &j, & local_version](std::string body, unsigned status) {
         try {
             j = json::parse(body);
             if (j.contains("result")) {
@@ -677,7 +678,8 @@ std::string get_error_message(int error_code)
                         %buf).str();
 
     Slic3r::Http http = Slic3r::Http::get(url);
-    http.header("accept", "application/json")
+    http.tls_verify(true)
+        .header("accept", "application/json")
         .timeout_max(10)
         .on_complete([get_lang, &result_str](std::string body, unsigned status) {
             try {

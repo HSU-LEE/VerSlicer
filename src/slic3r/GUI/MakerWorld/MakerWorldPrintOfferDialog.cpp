@@ -60,7 +60,7 @@ MakerWorldPrintOfferDialog::MakerWorldPrintOfferDialog(wxWindow* parent,
     auto* root = new wxBoxSizer(wxVERTICAL);
     root->Add(SlicePilotUi::create_header(this,
         _L("Choose a model to print"),
-        _L("Models found on MakerWorld. The highlighted model prints automatically when the timer ends.")),
+        _L("Models found on MakerWorld. When the timer ends, the highlighted model is imported and sliced. You start the print yourself.")),
         0, wxEXPAND);
 
     const int pad = FromDIP(12);
@@ -246,11 +246,11 @@ void MakerWorldPrintOfferDialog::update_confirm_label()
         title = elide(wxString::FromUTF8(m_candidates[static_cast<size_t>(m_selected_index)].title), 24);
     wxString label;
     if (title.IsEmpty())
-        label = _L("Start print");
+        label = _L("Import and slice");
     else if (m_seconds_left > 0)
-        label = wxString::Format(_L("Print \"%s\" (%ds)"), title, m_seconds_left);
+        label = wxString::Format(_L("Import and slice \"%s\" (%ds)"), title, m_seconds_left);
     else
-        label = wxString::Format(_L("Print \"%s\""), title);
+        label = wxString::Format(_L("Import and slice \"%s\""), title);
     m_confirm_btn->SetLabel(label);
     if (wxWindow* parent = m_confirm_btn->GetParent())
         parent->Layout();
@@ -263,6 +263,7 @@ void MakerWorldPrintOfferDialog::start_thumbnail_fetch(int index, const std::str
     // Http::perform() runs on a worker thread; the completion marshals back to
     // the UI thread and re-validates the dialog before touching widgets.
     Http::get(url)
+        .tls_verify(true)
         .timeout_connect(5)
         .timeout_max(15)
         .on_complete([this, alive, index](std::string body, unsigned status) {

@@ -4,16 +4,17 @@
 
 #include "../UiDispatch.hpp"
 #include "AssistantActionExecutor.hpp"
+#include "AssistantActionJsonExtract.hpp"
 #include "AssistantActionPipeline.hpp"
+#include "AssistantActionPipelineCore.hpp"
 #include "AssistantActionWorkflow.hpp"
-#include "AssistantAgentGoalPlanner.hpp"
+#include "AssistantJsonUtil.hpp"
 #include "AssistantAgentStateService.hpp"
 #include "AssistantAgentEventBus.hpp"
 #include "AssistContextBuilder.hpp"
 #include "AssistantConfig.hpp"
 #include "AssistantExecutionPolicy.hpp"
 #include "AssistantToolRegistry.hpp"
-#include "AssistantSettingSearch.hpp"
 #include "AssistantToolGateway.hpp"
 #include "AssistantToolResult.hpp"
 #include "AssistantConfigProposalBuilder.hpp"
@@ -22,12 +23,16 @@
 #include "../BambuSmartPrint/PrintPlannerGui.hpp"
 #include "../GUI_App.hpp"
 #include "../I18N.hpp"
+#include "../PartPlate.hpp"
 #include "../Plater.hpp"
 
 #include "libslic3r/BambuSmartPrint/PrintIntentSession.hpp"
 
 #include <boost/log/trivial.hpp>
 
+#include <wx/timer.h>
+
+#include <algorithm>
 #include <atomic>
 
 namespace Slic3r { namespace GUI {
@@ -53,7 +58,11 @@ void emit_thinking_lines(const AssistantAgentCallbacks& callbacks, const std::st
 std::string build_assist_loop_system_prompt(bool korean)
 {
     std::string prompt = AssistantActionExecutor::build_system_prompt(true);
-    prompt += ai_catalog_text("\n\n## Loop\n- Batch only actions that do not depend on each other's results.\n- Do not set done:true before you have seen tool results. Set it as soon as the request is reasonably satisfied.\n- After a change lands, do not look up more related settings or read state again.\n- If the same call returns the same result again, say why and stop.\n");
+    prompt += "\n\n## Loop\n"
+              "- Batch only actions that do not depend on each other's results.\n"
+              "- Do not set done:true before you have seen tool results. Set it as soon as every part of the request is done.\n"
+              "- After a change lands, go on with the parts that are still open. Do not look up settings the user did not ask about.\n"
+              "- If the same call returns the same result again, say why and stop.\n";
     prompt += AssistantToolRegistry::agent_tools_schema_block(korean);
     return prompt;
 }
@@ -81,7 +90,7 @@ void reorder_actions_readonly_first(nlohmann::json& root)
             mutating.push_back(a);
             continue;
         }
-        const std::string type = a.value("type", "");
+        const std::string type = AssistantJson::str(a, "type");
         if (assistant_action_is_readonly(type))
             readonly.push_back(a);
         else
@@ -94,49 +103,8 @@ void reorder_actions_readonly_first(nlohmann::json& root)
         root["actions"].push_back(a);
 }
 
-bool root_is_done(const nlohmann::json& root)
-{
-    return root.value("done", false) || root.value("status", "") == "complete";
-}
-
 AssistantAgentController* g_active_agent = nullptr;
 bool                   g_agent_event_hook_installed = false;
-
-std::string mutating_action_fingerprint(const nlohmann::json& root)
-{
-    if (!root.contains("actions") || !root["actions"].is_array())
-        return {};
-    std::string out;
-    for (const auto& action : root["actions"]) {
-        if (!action.is_object())
-            continue;
-        const std::string type = action.value("type", "");
-        if (type.empty() || AssistantToolRegistry::is_observation(type))
-            continue;
-        out += type;
-        out += '\n';
-        out += action.dump();
-        out += '\n';
-    }
-    return out;
-}
-
-bool step_has_substantive_change(const std::vector<nlohmann::json>& steps)
-{
-    for (const auto& step : steps) {
-        if (!step.is_array())
-            continue;
-        for (const auto& r : step) {
-            if (!r.is_object() || !r.value("changed", false))
-                continue;
-            const std::string tool = r.value("tool", "");
-            if (AssistantToolRegistry::is_observation(tool) || tool == "verify_config" || tool == "ui_select_tab")
-                continue;
-            return true;
-        }
-    }
-    return false;
-}
 
 bool tool_step_is_readonly(const nlohmann::json& step)
 {
@@ -152,10 +120,30 @@ bool tool_step_is_readonly(const nlohmann::json& step)
     return true;
 }
 
-std::string pick_user_facing_message(const std::vector<nlohmann::json>& step_tool_results,
-                                     const std::string& assistant_msg, bool korean)
+bool step_has_failure(const nlohmann::json& step)
 {
-    return assistant_verified_user_message(step_tool_results, assistant_msg, korean);
+    return step.is_array() && std::any_of(step.begin(), step.end(), [](const nlohmann::json& r) {
+        return r.is_object() && !r.value("ok", true);
+    });
+}
+
+bool is_empty_reply_error(const std::string& error)
+{
+    return error == "Empty assistant response" || error.find("Empty Ollama reply") != std::string::npos
+        || error.find("Empty HTTP body") != std::string::npos;
+}
+
+bool current_plate_sliced()
+{
+    Plater*    plater = wxGetApp().plater();
+    PartPlate* plate  = plater ? plater->get_partplate_list().get_curr_plate() : nullptr;
+    return plate && plate->is_slice_result_valid();
+}
+
+bool plater_is_slicing()
+{
+    Plater* plater = wxGetApp().plater();
+    return plater && plater->is_background_process_slicing();
 }
 
 void on_global_agent_event(const AssistantAgentEvent& evt)
@@ -185,6 +173,18 @@ void ensure_agent_event_hook()
 
 } // namespace
 
+// Slicing can end without an event (validation error, another plate, a changed
+// setting). Look at the slicer itself every second while the agent waits.
+class AssistantAgentController::SliceWatch : public wxTimer
+{
+public:
+    explicit SliceWatch(std::function<void()> poll) : m_poll(std::move(poll)) {}
+    void Notify() override { m_poll(); }
+
+private:
+    std::function<void()> m_poll;
+};
+
 AssistantAgentController::AssistantAgentController(AssistantClient& client, std::string model)
     : m_client(client), m_model(std::move(model)), m_alive(std::make_shared<std::atomic<bool>>(true))
 {
@@ -199,10 +199,8 @@ AssistantAgentController::~AssistantAgentController()
     // thread, so flipping the token here makes any captured raw `this`
     // unreachable after the check.
     m_alive->store(false);
-    m_running        = false;
-    m_awaiting_slice = false;
-    if (g_active_agent == this)
-        g_active_agent = nullptr;
+    m_callbacks = {};
+    cancel();
     AssistantClient::cancel_active_requests(AssistantCancelDomain::Chat);
 }
 
@@ -213,21 +211,36 @@ void AssistantAgentController::set_model(std::string model)
 
 void AssistantAgentController::cancel()
 {
-    m_cancelled      = true;
-    m_awaiting_slice = false;
-    if (g_active_agent == this)
-        g_active_agent = nullptr;
-    AssistantClient::cancel_active_requests(AssistantCancelDomain::Chat);
+    // The run ends here. Whatever is still on its way (a reply, a slice, a posted
+    // check) belongs to an older run id and is ignored when it arrives.
+    const bool was_running = m_running;
+    end_run();
+    m_callbacks = {};
+    if (was_running) {
+        AssistantActionExecutor::abort_running_batch();
+        AssistantClient::cancel_active_requests(AssistantCancelDomain::Chat);
+    }
 }
 
-void AssistantAgentController::run_goal(const std::string& user_goal, AssistantExecutionPolicy policy, wxWindow* parent,
+void AssistantAgentController::end_run()
+{
+    ++m_run_id;
+    m_running        = false;
+    m_awaiting_slice = false;
+    m_slice_watch.reset();
+    if (g_active_agent == this)
+        g_active_agent = nullptr;
+}
+
+void AssistantAgentController::run_goal(const std::string& user_goal, const std::vector<AssistantMessage>& conversation,
+                                     AssistantExecutionPolicy policy, wxWindow* parent,
                                      AssistantAgentCallbacks callbacks, int max_steps)
 {
     if (m_running)
-        return;
+        cancel();
     ensure_agent_event_hook();
+    ++m_run_id;
     m_running        = true;
-    m_cancelled      = false;
     m_awaiting_slice = false;
     m_step           = 0;
     m_max_steps      = max_steps > 0 ? max_steps : assistant_assist_max_steps();
@@ -237,21 +250,45 @@ void AssistantAgentController::run_goal(const std::string& user_goal, AssistantE
     m_user_goal      = user_goal;
     m_step_tool_results.clear();
     m_messages.clear();
-    m_pending_assistant_msg.clear();
-    m_pending_raw_text.clear();
-    m_pending_executed_root = nlohmann::json::object();
-    m_mutations_applied = false;
+    m_notes.clear();
+    m_mutations_applied     = false;
+    m_asked_once            = false;
+    m_refused_replies       = 0;
+    m_empty_replies         = 0;
+    m_readonly_steps        = 0;
     m_readonly_stall_nudged = false;
-    m_applied_action_fingerprint.clear();
+    m_applied_fingerprint.clear();
+    m_last_actions.clear();
 
-    const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-    m_prefetch = AssistContextBuilder::prefetch_for_goal(user_goal, ko);
-    m_messages.push_back({"system", build_assist_loop_system_prompt(ko)});
+    guarded([&]() {
+        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
+        m_prefetch = AssistContextBuilder::prefetch_for_goal(user_goal, ko);
+        m_messages.push_back({"system", build_assist_loop_system_prompt(ko)});
+        // "Yes, do it" and "a bit more" only make sense with what was said before.
+        m_messages.insert(m_messages.end(), conversation.begin(), conversation.end());
+        m_messages.push_back(
+            {"user", AssistContextBuilder::build_initial_user_block(user_goal, nlohmann::json::object(), m_prefetch, ko)});
+        begin_step();
+    });
+}
 
-    m_messages.push_back(
-        {"user", AssistContextBuilder::build_initial_user_block(user_goal, nlohmann::json::object(), m_prefetch, ko)});
-
-    begin_step();
+void AssistantAgentController::guarded(const std::function<void()>& step)
+{
+    // Replies are handled on the wx main thread. An uncaught throw (JSON type errors,
+    // mesh/plater edge cases in a tool) would unwind the wx main loop and terminate the
+    // app, or leave the run without an end. End the turn with a message instead.
+    const auto alive = m_alive;
+    try {
+        step();
+        return;
+    } catch (const std::exception& ex) {
+        BOOST_LOG_TRIVIAL(error) << "Assistant agent step failed: " << ex.what();
+    } catch (...) {
+        BOOST_LOG_TRIVIAL(error) << "Assistant agent step failed: unknown error";
+    }
+    AIGuiOrchestrator::instance().on_chat_apply_end(false);
+    if (alive->load())
+        fail_turn_after_exception();
 }
 
 void AssistantAgentController::refresh_print_intent_and_proposal(bool korean)
@@ -275,53 +312,51 @@ void AssistantAgentController::refresh_print_intent_and_proposal(bool korean)
     }
 }
 
+AssistantAgentRunResult AssistantAgentController::result_so_far() const
+{
+    AssistantAgentRunResult r;
+    r.steps_taken       = m_step;
+    r.step_tool_results = m_step_tool_results;
+    for (const auto& step : m_step_tool_results)
+        for (const auto& row : step)
+            if (row.is_object() && AssistantJson::str(row, "tool") == "set_config" && AssistantJson::flag(row, "changed"))
+                r.settings_changed = true;
+    return r;
+}
+
 void AssistantAgentController::begin_step()
 {
-    if (m_cancelled || !m_alive->load()) {
-        finish({.cancelled = true});
+    if (!m_running || !m_alive->load())
         return;
-    }
     if (m_step >= m_max_steps) {
-        AssistantAgentRunResult r;
-        r.completed     = false;
-        r.blocked       = true;
-        r.steps_taken   = m_step;
-        r.step_tool_results = m_step_tool_results;
-        const bool ko   = wxGetApp().current_language_code().StartsWith("ko");
-        r.final_message = ai_catalog_text("Reached maximum agent steps.");
+        AssistantAgentRunResult r = result_so_far();
+        r.blocked                 = true;
+        r.final_message           = ai_catalog_text("Reached maximum agent steps.");
         finish(std::move(r));
         return;
     }
 
     ++m_step;
-    if (m_step == 1 && m_callbacks.on_thinking) {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
+    if (m_step == 1 && m_callbacks.on_thinking)
         m_callbacks.on_thinking(AiLocale::text("Thinking about how to do this."));
-    }
 
     trim_assist_messages(m_messages);
+    request_reply();
+}
 
-    const auto alive = m_alive;
-    const std::string model = m_model;
-    m_client.chat(model, m_messages,
-                  [this, alive](const std::string& text, const std::string& error) {
-                      post_to_ui([this, alive, text, error]() {
-                          if (!alive->load() || wxGetApp().is_closing())
+void AssistantAgentController::request_reply()
+{
+    const auto     alive = m_alive;
+    const uint64_t run   = m_run_id;
+    m_client.chat(m_model, m_messages,
+                  [this, alive, run](const std::string& text, const std::string& error) {
+                      post_to_ui([this, alive, run, text, error]() {
+                          if (!alive->load() || wxGetApp().is_closing() || run != m_run_id)
                               return;
-                          on_llm_response(text, error);
+                          guarded([&]() { on_llm_response(text, error); });
                       });
                   },
                   AssistantRequestKind::Chat, nullptr, AssistantToolGateway::assistant_tools().dump());
-}
-
-void AssistantAgentController::note_workflow_mutations(const AssistantWorkflowRun& workflow)
-{
-    for (const auto& r : workflow.results) {
-        if (r.success && r.effective_change) {
-            m_mutations_applied = true;
-            return;
-        }
-    }
 }
 
 AssistantPipelineOptions AssistantAgentController::pipeline_options() const
@@ -334,47 +369,34 @@ AssistantPipelineOptions AssistantAgentController::pipeline_options() const
     return opt;
 }
 
-void AssistantAgentController::on_llm_response(const std::string& text, const std::string& error)
+void AssistantAgentController::on_llm_response(const std::string& text, const std::string& given_error)
 {
-    if (m_cancelled) {
-        finish({.cancelled = true, .steps_taken = m_step, .step_tool_results = m_step_tool_results});
-        return;
-    }
-    if (!error.empty()) {
-        AssistantAgentRunResult r;
-        r.blocked           = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = error;
-        finish(std::move(r));
-        return;
-    }
-
-    // Action extraction, normalization, and execution run on the wx main thread. An
-    // uncaught throw (JSON type errors, mesh/plater edge cases in a tool) would unwind
-    // the wx main loop (OnExceptionInMainLoop rethrows) and terminate the whole app.
-    // Contain it here and end the turn gracefully with a user-visible message.
-    try {
+    std::string error = given_error;
+    if (error.empty() && text.find_first_not_of(" \t\r\n") == std::string::npos)
+        error = "Empty assistant response";
+    if (error.empty()) {
         dispatch_llm_actions(text);
-    } catch (const std::exception& ex) {
-        BOOST_LOG_TRIVIAL(error) << "Ollama assist loop: action dispatch failed: " << ex.what();
-        AIGuiOrchestrator::instance().on_chat_apply_end(false);
-        fail_turn_after_exception();
-    } catch (...) {
-        BOOST_LOG_TRIVIAL(error) << "Ollama assist loop: action dispatch failed: unknown error";
-        AIGuiOrchestrator::instance().on_chat_apply_end(false);
-        fail_turn_after_exception();
+        return;
     }
+    if (is_empty_reply_error(error) && m_empty_replies < 2) {
+        ++m_empty_replies;
+        request_reply();
+        return;
+    }
+    AssistantAgentRunResult r = result_so_far();
+    r.blocked                 = true;
+    r.error                   = true;
+    r.final_message           = error;
+    finish(std::move(r));
 }
 
 void AssistantAgentController::fail_turn_after_exception()
 {
-    const bool           ko = wxGetApp().current_language_code().StartsWith("ko");
-    AssistantAgentRunResult r;
-    r.blocked           = true;
-    r.steps_taken       = m_step;
-    r.step_tool_results = m_step_tool_results;
-    r.final_message     = ai_catalog_text("Something went wrong while processing that. Please try again.");
+    if (!m_running)
+        return;
+    AssistantAgentRunResult r = result_so_far();
+    r.blocked                 = true;
+    r.final_message           = ai_catalog_text("Something went wrong while processing that. Please try again.");
     finish(std::move(r));
 }
 
@@ -389,331 +411,272 @@ void AssistantAgentController::dispatch_llm_actions(const std::string& text)
         root = nlohmann::json::object({{"message", text}});
     }
 
+    std::string       assistant_msg = AssistantJson::str(root, "message");
+    const std::string call_error    = AssistantToolGateway::take_error(assistant_msg);
+    root["message"] = assistant_msg;
+
     reorder_actions_readonly_first(root);
+    const AssistantPipelineResult piped = AssistantActionPipeline::process_actions(root, pipeline_options());
+    m_notes.clear();
+    for (const std::string& w : piped.sanitized.warnings)
+        m_notes += "- " + w + "\n";
+    if (!call_error.empty())
+        m_notes += "- " + call_error + "\n";
 
-    AssistantPipelineOptions opt = pipeline_options();
-    AssistantActionPipeline::process_actions(root, opt);
+    const bool has_actions = AssistantActionWorkflow::has_executable_actions(root);
+    if (!has_actions && !m_notes.empty() && !assistant_reply_is_done(root) && m_refused_replies < 3) {
+        // Say why nothing ran, or the model only repeats itself.
+        ++m_refused_replies;
+        m_messages.push_back({"user", "Nothing was run:\n" + m_notes
+                                      + "\nCorrect the call, or tell the user what is not possible and set done:true.\n\nRequest:\n" + m_user_goal});
+        begin_step();
+        return;
+    }
+    switch (assistant_classify_reply(root, has_actions, !m_step_tool_results.empty(), m_asked_once)) {
+    case AssistantReplyKind::AskOnce:
+        m_asked_once = true;
+        m_messages.push_back({"user", "If the request needs a change or a look at the plate, call the tool now. If your answer is complete, "
+                                      "send it again with done:true and no actions.\n\nRequest:\n" + m_user_goal});
+        begin_step();
+        return;
+    case AssistantReplyKind::FinalAnswer: {
+        AssistantAgentRunResult r = result_so_far();
+        r.completed               = true;
+        r.final_message           = assistant_msg;
+        if (r.final_message.empty())
+            r.final_message = verified_message({});
+        finish(std::move(r));
+        return;
+    }
+    case AssistantReplyKind::Actions: break;
+    }
 
-    const std::string assistant_msg = root.value("message", "");
-    if (root_is_done(root) && !AssistantActionWorkflow::has_executable_actions(root)) {
-        AssistantAgentRunResult r;
-        r.completed         = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = assistant_msg.empty() ? text : assistant_msg;
+    // Which model is selected decides what "rotate 45" works on.
+    const std::string fingerprint = AssistantActionPipelineCore::step_fingerprint(
+        root, AssistantActionExecutor::selected_object_ids(), AssistantToolRegistry::is_observation);
+    if (!fingerprint.empty() && fingerprint == m_applied_fingerprint) {
+        AssistantAgentRunResult r = result_so_far();
+        r.completed               = true;
+        r.final_message           = ai_catalog_text("That change is already applied on the plate.");
         finish(std::move(r));
         return;
     }
 
-    if (!AssistantActionWorkflow::has_executable_actions(root)) {
-        if (m_step < m_max_steps) {
-            const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-            std::string nudge = ai_catalog_text("Reply with executable actions JSON. Call get_state first, then set_config/geometry/mesh tools. Do not only explain — return JSON actions.\n\nGoal:\n");
-            nudge += m_user_goal;
-            m_messages.push_back({"user", std::move(nudge)});
-            begin_step();
-            return;
-        }
-        AssistantAgentRunResult r;
-        r.completed         = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = assistant_msg.empty() ? text : assistant_msg;
-        finish(std::move(r));
+    emit_thinking_lines(m_callbacks, assistant_thinking_planned_actions(root, wxGetApp().current_language_code().StartsWith("ko")));
+    // Help pages take seconds to load. The window stays usable and Stop works meanwhile.
+    const auto     alive = m_alive;
+    const uint64_t run   = m_run_id;
+    if (AssistantActionExecutor::fetch_wiki_pages(root, [this, alive, run, assistant_msg, fingerprint](nlohmann::json with_pages) {
+            if (alive->load() && run == m_run_id && !wxGetApp().is_closing())
+                guarded([&]() { run_actions(with_pages, assistant_msg, fingerprint); });
+        }))
         return;
-    }
-
-    const std::string action_fp = mutating_action_fingerprint(root);
-    if (!action_fp.empty() && action_fp == m_applied_action_fingerprint) {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        AssistantAgentRunResult r;
-        r.completed         = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message = ai_catalog_text("That change is already applied on the plate.");
-        finish(std::move(r));
-        return;
-    }
-
-    AIGuiOrchestrator::instance().on_chat_apply_begin();
-    {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        emit_thinking_lines(m_callbacks, assistant_thinking_planned_actions(root, ko));
-    }
-    const AssistantWorkflowRun workflow = AssistantActionWorkflow::execute_with_policy(root, m_parent, m_policy);
-    note_workflow_mutations(workflow);
-    const nlohmann::json    tool_results = assistant_tool_results_from_workflow(root, workflow);
-    m_step_tool_results.push_back(tool_results);
-
-    bool applied = false;
-    for (const auto& r : workflow.results) {
-        if (r.effective_change)
-            applied = true;
-    }
-    AIGuiOrchestrator::instance().on_chat_apply_end(applied, root, "ollama_assist_loop");
-    if (applied) {
-        const std::string fp = mutating_action_fingerprint(root);
-        if (!fp.empty())
-            m_applied_action_fingerprint = fp;
-    }
-
-    schedule_post_apply_verification(root, assistant_msg, text, applied, std::move(workflow));
+    run_actions(root, assistant_msg, fingerprint);
 }
 
-void AssistantAgentController::schedule_post_apply_verification(const nlohmann::json& root,
-                                                             const std::string& assistant_msg,
-                                                             const std::string& raw_text, bool applied,
-                                                             AssistantWorkflowRun workflow)
+void AssistantAgentController::run_actions(const nlohmann::json& root, const std::string& assistant_msg, const std::string& fingerprint)
 {
-    const auto alive = m_alive;
-    post_to_ui([this, alive, root, assistant_msg, raw_text, applied, workflow = std::move(workflow)]() mutable {
-        if (!alive->load() || wxGetApp().is_closing() || !m_running || m_cancelled)
+    // The review dialog and some tools let the app handle events, so Stop, a new
+    // message or closing the panel can happen inside this call.
+    const auto     alive = m_alive;
+    const uint64_t run   = m_run_id;
+    AIGuiOrchestrator::instance().on_chat_apply_begin();
+    AssistantWorkflowRun workflow = AssistantActionWorkflow::execute_with_policy(root, m_parent, m_policy);
+    const bool applied = std::any_of(workflow.results.begin(), workflow.results.end(), [](const AssistantActionResult& r) {
+        return r.success && r.effective_change;
+    });
+    AIGuiOrchestrator::instance().on_chat_apply_end(applied, root, "ollama_assist_loop");
+    if (!alive->load() || run != m_run_id)
+        return;
+
+    m_step_tool_results.push_back(assistant_tool_results_from_workflow(root, workflow));
+    if (applied) {
+        m_mutations_applied = true;
+        if (!fingerprint.empty())
+            m_applied_fingerprint = fingerprint;
+    }
+
+    // Checked after the events the change queued.
+    post_to_ui([this, alive, run, root, assistant_msg, workflow = std::move(workflow)]() {
+        if (!alive->load() || wxGetApp().is_closing() || run != m_run_id)
             return;
-        handle_post_apply_verification(root, assistant_msg, raw_text, applied, workflow);
+        guarded([&]() { handle_post_apply_verification(root, assistant_msg, workflow); });
     });
 }
 
-void AssistantAgentController::handle_post_apply_verification(const nlohmann::json& root,
-                                                           const std::string& assistant_msg,
-                                                           const std::string& raw_text, bool applied,
+std::string AssistantAgentController::verified_message(const std::string& assistant_msg) const
+{
+    return assistant_verified_user_message(m_step_tool_results, assistant_msg, wxGetApp().current_language_code().StartsWith("ko"));
+}
+
+void AssistantAgentController::handle_post_apply_verification(const nlohmann::json& root, const std::string& assistant_msg,
                                                            const AssistantWorkflowRun& workflow)
 {
-    AssistantConfigVerifyReport report = AssistantAgentStateService::verify_set_config_actions(root, m_user_goal);
+    // The user said no. That is an answer, not a change that failed to stick.
+    if (workflow.cancelled || workflow.preview_only) {
+        AssistantAgentRunResult r = result_so_far();
+        r.blocked                 = true;
+        r.cancelled               = workflow.cancelled;
+        if (m_mutations_applied)
+            r.final_message = verified_message({}) + "\n" + ai_catalog_text("The last change was not applied.");
+        else
+            r.final_message = ai_catalog_text("Cancelled — nothing was changed.");
+        finish(std::move(r));
+        return;
+    }
+
+    const AssistantConfigVerifyReport report =
+        AssistantAgentStateService::verify_set_config_actions(root, m_user_goal, workflow.results);
     if (!m_step_tool_results.empty() && report.tool_results.is_array() && !report.tool_results.empty())
         m_step_tool_results.back().insert(m_step_tool_results.back().end(), report.tool_results.begin(),
                                           report.tool_results.end());
-
-    if (handle_verify_report(report, assistant_msg, root, raw_text, applied, workflow))
-        return;
-
-    if (workflow.cancelled || workflow.preview_only) {
-        AssistantAgentRunResult r;
-        r.blocked           = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = assistant_msg.empty() ? "Workflow cancelled or preview only." : assistant_msg;
-        finish(std::move(r));
-        return;
-    }
-
-    const nlohmann::json& tool_results =
-        m_step_tool_results.empty() ? nlohmann::json::array() : m_step_tool_results.back();
-    {
+    if (!report.all_ok) {
         const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        emit_thinking_lines(m_callbacks, assistant_thinking_after_tools(tool_results, ko));
-    }
-
-    if (AssistantAgentGoalPlanner::should_auto_finish_after_apply(m_user_goal, applied, m_step_tool_results)) {
-        AssistantAgentRunResult r;
-        r.completed         = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        const bool ko       = wxGetApp().current_language_code().StartsWith("ko");
-        r.final_message     = pick_user_facing_message(m_step_tool_results, assistant_msg, ko);
-        if (r.final_message.empty())
-            r.final_message = applied
-                ? (ai_catalog_text("Applied the requested changes."))
-                : (ai_catalog_text("Nothing was applied."));
-        finish(std::move(r));
+        m_messages.push_back({"user", AssistantAgentStateService::build_verify_retry_nudge(report, ko) + m_user_goal});
+        begin_step();
         return;
     }
+
+    emit_thinking_lines(m_callbacks, assistant_thinking_after_tools(m_step_tool_results.back(),
+                                                                    wxGetApp().current_language_code().StartsWith("ko")));
 
     m_pending_assistant_msg = assistant_msg;
-    m_pending_raw_text      = raw_text;
     m_pending_executed_root = root;
-    if (update_awaiting_slice_from_results()) {
-        g_active_agent = this;
+    if (wait_for_slice(root))
         return;
-    }
-
-    proceed_after_tool_execution(root, assistant_msg, raw_text);
+    proceed_after_tool_execution(root, assistant_msg);
 }
 
-bool AssistantAgentController::handle_verify_report(const AssistantConfigVerifyReport& report,
-                                               const std::string& assistant_msg, const nlohmann::json& root,
-                                               const std::string& raw_text, bool /*applied*/,
-                                               const AssistantWorkflowRun& /*workflow*/)
+bool AssistantAgentController::wait_for_slice(const nlohmann::json& root)
 {
-    if (report.all_ok)
+    // Only a slice this step started. An older one is over, even if a later change made its result invalid.
+    const nlohmann::json& results = m_step_tool_results.back();
+    const bool started = std::any_of(results.begin(), results.end(), [](const nlohmann::json& r) {
+        return AssistantJson::str(r, "tool") == "slice" && AssistantJson::flag(r, "ok") && AssistantJson::flag(r, "changed");
+    });
+    if (!started || (current_plate_sliced() && !plater_is_slicing())) {
+        if (started)
+            note_slice_finished();
         return false;
-
-    if (m_step < m_max_steps) {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        std::string fb = AssistantAgentStateService::build_verify_retry_nudge(report, ko);
-        fb += m_user_goal;
-        m_messages.push_back({"user", std::move(fb)});
-        begin_step();
-        return true;
     }
 
-    AssistantAgentRunResult r;
-    r.blocked           = true;
-    r.steps_taken       = m_step;
-    r.step_tool_results = m_step_tool_results;
-    if (!assistant_msg.empty())
-        r.final_message = assistant_msg;
-    else if (!report.mismatches.empty())
-        r.final_message = "Config verification failed: " + report.mismatches.front();
-    else
-        r.final_message = "Config verification failed.";
-    finish(std::move(r));
-    (void) root;
-    (void) raw_text;
+    m_slice_all_plates = std::any_of(root["actions"].begin(), root["actions"].end(), [](const nlohmann::json& a) {
+        return AssistantJson::str(a, "type") == "slice" && AssistantJson::str(a, "scope") == "all";
+    });
+    m_awaiting_slice   = true;
+    g_active_agent     = this;
+    m_slice_idle_polls = 0;
+    const auto alive = m_alive;
+    m_slice_watch    = std::make_unique<SliceWatch>([this, alive]() {
+        if (!alive->load() || !m_awaiting_slice || wxGetApp().is_closing())
+            return;
+        // Between two plates the slicer is idle for a moment.
+        m_slice_idle_polls = plater_is_slicing() ? 0 : m_slice_idle_polls + 1;
+        if (m_slice_idle_polls >= 3) {
+            const uint64_t run = m_run_id;
+            // Not from inside the timer: continuing destroys it.
+            post_to_ui([this, alive, run]() {
+                if (alive->load() && run == m_run_id && m_awaiting_slice)
+                    guarded([&]() { continue_after_slice(current_plate_sliced()); });
+            });
+        }
+    });
+    m_slice_watch->Start(1000);
     return true;
 }
 
-bool AssistantAgentController::update_awaiting_slice_from_results()
+void AssistantAgentController::note_slice_finished()
 {
-    const nlohmann::json state = AssistantAgentStateService::snapshot();
-    const bool           plate_sliced =
-        state.contains("slice_state") && state["slice_state"].value("current_plate_sliced", false);
-    if (plate_sliced) {
-        m_awaiting_slice = false;
-        return false;
-    }
-
-    bool slice_started = false;
-    for (const auto& step : m_step_tool_results) {
-        if (!step.is_array())
-            continue;
-        for (const auto& r : step) {
-            if (r.is_object() && r.value("tool", "") == "slice" && r.value("ok", false))
-                slice_started = true;
-        }
-    }
-    m_awaiting_slice = slice_started;
-    return m_awaiting_slice;
+    for (auto& r : m_step_tool_results.back())
+        if (AssistantJson::str(r, "tool") == "slice")
+            r["message"] = "Slicing finished";
 }
 
 void AssistantAgentController::handle_agent_event(const AssistantAgentEvent& evt)
 {
     if (evt.kind != AssistantAgentEventKind::SliceDone || !m_awaiting_slice)
         return;
-    continue_after_slice(evt.payload.value("success", false));
+    // A failure may belong to an older slice this one replaced, and with all plates one plate
+    // done is not the end. In both cases the watch notices when the slicer stops.
+    if (!AssistantJson::flag(evt.payload, "success") || m_slice_all_plates)
+        return;
+    guarded([&]() { continue_after_slice(true); });
 }
 
 void AssistantAgentController::continue_after_slice(bool slice_ok)
 {
-    if (!m_running || m_cancelled)
+    if (!m_running)
         return;
 
     m_awaiting_slice = false;
+    m_slice_watch.reset();
     if (g_active_agent == this)
         g_active_agent = nullptr;
 
     if (!slice_ok) {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        AssistantAgentRunResult r;
-        r.blocked           = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = ai_catalog_text("Slicing failed.");
+        AssistantAgentRunResult r = result_so_far();
+        r.blocked                 = true;
+        r.final_message           = ai_catalog_text("Slicing failed.");
         finish(std::move(r));
         return;
     }
 
-    const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-    m_messages.push_back({"user", ai_catalog_text("Slicing finished. Call get_state to verify slice_state, then continue.\n\nGoal:\n") + m_user_goal});
-    begin_step();
+    note_slice_finished();
+    proceed_after_tool_execution(m_pending_executed_root, m_pending_assistant_msg);
 }
 
-void AssistantAgentController::proceed_after_tool_execution(const nlohmann::json& executed_root,
-                                                         const std::string& assistant_msg, const std::string& raw_text)
+void AssistantAgentController::proceed_after_tool_execution(const nlohmann::json& executed_root, const std::string& assistant_msg)
 {
-    if (root_is_done(executed_root)) {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        if (!step_has_substantive_change(m_step_tool_results)) {
-            if (!m_setting_search_nudged && m_step < m_max_steps) {
-                const std::vector<AssistantSettingSearchHit> hits = AssistantSettingSearch::search(m_user_goal, 2, 5);
-                if (!hits.empty() && hits.front().score >= 60) {
-                    m_setting_search_nudged = true;
-                    std::vector<std::string> keys;
-                    for (const AssistantSettingSearchHit& hit : hits)
-                        keys.push_back(hit.key);
-                    const DynamicPrintConfig* print_cfg = nullptr;
-                    const DynamicPrintConfig* filament_cfg = nullptr;
-                    if (wxGetApp().preset_bundle) {
-                        print_cfg    = &wxGetApp().preset_bundle->prints.get_edited_preset().config;
-                        filament_cfg = &wxGetApp().preset_bundle->filaments.get_edited_preset().config;
-                    }
-                    const nlohmann::json found = AssistantSettingSearch::lookup(keys, print_cfg, filament_cfg, ko);
-                    std::string nudge = ai_catalog_text("No setting has changed yet. Call set_config with key, preset, and an enum_values entry from the matches. To turn a feature on, do not pick a value that starts with 'no '. Set done:true only after it changes.\n");
-                    nudge += found.dump(2);
-                    nudge += "\n\nGoal:\n";
-                    nudge += m_user_goal;
-                    m_messages.push_back({"user", std::move(nudge)});
-                    begin_step();
-                    return;
-                }
-            }
-        }
-        AssistantAgentRunResult r;
-        r.completed         = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = pick_user_facing_message(m_step_tool_results, assistant_msg, ko);
-        if (r.final_message.empty()) {
-            if (!m_step_tool_results.empty())
-                r.final_message = ai_catalog_text("Nothing was applied.");
-            else
-                r.final_message = assistant_msg.empty() ? raw_text : assistant_msg;
-        }
-        finish(std::move(r));
-        return;
-    }
+    const nlohmann::json& tool_results = m_step_tool_results.back();
+    const bool            readonly     = tool_step_is_readonly(tool_results);
 
-    if (m_step_tool_results.size() >= 2
-        && m_step_tool_results.back() == m_step_tool_results[m_step_tool_results.size() - 2]) {
-        const bool readonly = tool_step_is_readonly(m_step_tool_results.back());
-        if (readonly && !m_readonly_stall_nudged && m_step < m_max_steps) {
-            m_readonly_stall_nudged = true;
-            const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-            m_messages.push_back({"user", ai_catalog_text("The same read result repeated. Do not call get_state, list_objects, select_object, wiki_search, or find_setting again. You already have the state. Apply the goal now with set_config or a geometry tool. If you cannot, return done:true and the reason only.\n\nGoal:\n") + m_user_goal});
-            begin_step();
-            return;
-        }
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        AssistantAgentRunResult r;
-        r.blocked           = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        if (m_mutations_applied)
-            r.final_message = ai_catalog_text("Applied the changes that went through. Stopped because the same result repeated.");
-        else
-            r.final_message = ai_catalog_text("No setting was changed. Stopped after the same state was read again. Say the value you want more specifically.");
-        finish(std::move(r));
-        return;
-    }
-
-    const nlohmann::json& tool_results =
-        m_step_tool_results.empty() ? nlohmann::json::array() : m_step_tool_results.back();
-    if (m_mutations_applied && tool_step_is_readonly(tool_results)) {
-        const bool ko = wxGetApp().current_language_code().StartsWith("ko");
-        AssistantAgentRunResult r;
-        r.completed         = true;
-        r.steps_taken       = m_step;
-        r.step_tool_results = m_step_tool_results;
-        r.final_message     = pick_user_facing_message(m_step_tool_results, assistant_msg, ko);
+    // done:true sent together with actions counts only when they worked and there is nothing
+    // the model has not seen yet.
+    if (assistant_reply_is_done(executed_root) && !readonly && !step_has_failure(tool_results) && m_notes.empty()) {
+        AssistantAgentRunResult r = result_so_far();
+        r.completed               = true;
+        r.final_message           = verified_message(assistant_msg);
         if (r.final_message.empty())
             r.final_message = ai_catalog_text("The request is applied.");
         finish(std::move(r));
         return;
     }
-    std::string           feedback     = std::string("Tool results (JSON):\n") + tool_results.dump(2);
-    for (const auto& r : tool_results) {
-        if (!r.is_object() || r.value("ok", true))
-            continue;
-        if (r.contains("blocker") && r["blocker"].is_string())
-            feedback += std::string("\nBlocker: ") + r["blocker"].get<std::string>();
-        if (r.value("tool", "") == "verify_config" && r.contains("data") && r["data"].is_object()
-            && r["data"].contains("config_digest") && r["data"]["config_digest"].is_object()
-            && !r["data"]["config_digest"].empty()) {
-            feedback += std::string("\n\nConfig digest (JSON):\n") + r["data"]["config_digest"].dump(2);
+
+    // Asking for the same thing with the same result again, or looking around without acting.
+    const std::string actions = executed_root.contains("actions") ? executed_root["actions"].dump() : std::string();
+    const bool        repeated = actions == m_last_actions && m_step_tool_results.size() >= 2
+        && tool_results == m_step_tool_results[m_step_tool_results.size() - 2];
+    m_last_actions   = actions;
+    m_readonly_steps = readonly ? m_readonly_steps + 1 : 0;
+    if (repeated || m_readonly_steps >= kMaxReadonlySteps) {
+        if (readonly && !m_readonly_stall_nudged) {
+            m_readonly_stall_nudged = true;
+            m_readonly_steps        = 0;
+            m_messages.push_back({"user", "Tool results (JSON):\n" + tool_results.dump(2)
+                                          + "\n\nYou have read enough. Now make the change the user asked for, or answer with done:true "
+                                            "and the reason you cannot.\n\nRequest:\n" + m_user_goal});
+            begin_step();
+            return;
         }
+        AssistantAgentRunResult r = result_so_far();
+        r.blocked                 = true;
+        r.final_message           = m_mutations_applied
+            ? verified_message({}) + "\n" + ai_catalog_text("Applied the changes that went through. Stopped because the same result repeated.")
+            : ai_catalog_text("No setting was changed. Stopped after the same state was read again. Say the value you want more specifically.");
+        finish(std::move(r));
+        return;
     }
+
+    std::string feedback = std::string("Tool results (JSON):\n") + tool_results.dump(2);
+    for (const auto& r : tool_results)
+        if (r.is_object() && !r.value("ok", true) && r.contains("blocker") && r["blocker"].is_string())
+            feedback += std::string("\nBlocker: ") + r["blocker"].get<std::string>();
+    if (!m_notes.empty())
+        feedback += "\n\nNot run or adjusted:\n" + m_notes;
     if (!assistant_msg.empty())
         feedback += std::string("\n\nAssistant note:\n") + assistant_msg;
-    feedback += std::string("\n\nIf the request is already satisfied, return done:true and stop. Do not keep tuning.\nGoal:\n") + m_user_goal;
+    feedback += std::string("\n\nIf every part of the request is done, return done:true with a short summary and stop. Do not keep tuning. "
+                            "If a part is still open, do it now.\nRequest:\n") + m_user_goal;
     m_messages.push_back({"user", std::move(feedback)});
 
     begin_step();
@@ -721,12 +684,11 @@ void AssistantAgentController::proceed_after_tool_execution(const nlohmann::json
 
 void AssistantAgentController::finish(AssistantAgentRunResult result)
 {
-    m_running        = false;
-    m_awaiting_slice = false;
-    if (g_active_agent == this)
-        g_active_agent = nullptr;
-    if (m_callbacks.on_finished)
-        m_callbacks.on_finished(result);
+    const auto on_finished = std::move(m_callbacks.on_finished);
+    end_run();
+    m_callbacks = {};
+    if (on_finished)
+        on_finished(result);
 }
 
 }} // namespace

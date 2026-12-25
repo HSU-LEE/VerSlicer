@@ -74,7 +74,7 @@ BambuSmartPrintWorkflowDialog::BambuSmartPrintWorkflowDialog(wxWindow* parent, c
         wxStaticText* warn_txt = nullptr;
         auto* warn = create_banner(scroll, &warn_txt, BannerKind::Warning);
         warn_txt->SetLabel(wxString::Format(
-            _L("Active filament (%s) differs from geometry recommendation (%s)."),
+            _L("The filament preset is %s, but the printer has %s loaded."),
             wxString::FromUTF8(content.active_filament),
             wxString::FromUTF8(content.suggested_material)));
         body->Add(warn, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);
@@ -160,7 +160,7 @@ BambuSmartPrintWorkflowDialog::BambuSmartPrintWorkflowDialog(wxWindow* parent, c
     wxBoxSizer* btn_row = nullptr;
     auto* footer = create_modal_footer(this, &btn_row);
 
-    auto* btn_later = new Button(footer, _L("Not now"));
+    auto* btn_later = new Button(footer, content.is_one_click_print ? _L("Print without changes") : _L("Not now"));
     style_dialog_button(btn_later, false);
     size_action_button(footer, btn_later);
 
@@ -176,8 +176,8 @@ BambuSmartPrintWorkflowDialog::BambuSmartPrintWorkflowDialog(wxWindow* parent, c
             : _L("Got it");
     else if (content.is_failure_workflow)
         apply_label = has_changes
-            ? _L("Apply fixes & reprint")
-            : _L("Reprint");
+            ? _L("Apply fixes & slice")
+            : _L("Got it");
     else
         apply_label = has_changes
             ? _L("Apply & slice")
@@ -194,7 +194,8 @@ BambuSmartPrintWorkflowDialog::BambuSmartPrintWorkflowDialog(wxWindow* parent, c
     root->Add(new wxStaticLine(this), 0, wxEXPAND);
     root->Add(footer, 0, wxEXPAND);
 
-    btn_later->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_apply = false; EndModal(wxID_CANCEL); });
+    const int later = content.is_one_click_print ? wxID_NO : wxID_CANCEL;
+    btn_later->Bind(wxEVT_BUTTON, [this, later](wxCommandEvent&) { m_apply = false; EndModal(later); });
     btn_preview->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_preview = true; EndModal(wxID_OK); });
     btn_apply->Bind(wxEVT_BUTTON, [this, has_changes](wxCommandEvent&) {
         m_apply = has_changes;

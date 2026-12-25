@@ -1,6 +1,10 @@
 #include "MaterialAdvisor.hpp"
 #include "PrintReadinessEngine.hpp"
 
+#include "libslic3r/I18N.hpp"
+
+#include <boost/format.hpp>
+
 #include <algorithm>
 #include <cctype>
 
@@ -63,21 +67,26 @@ void MaterialAdvisor::annotate_filament_readiness(const ModelAnalysis& model, co
 {
     report.active_filament_hint    = detect_filament_family(config);
     report.suggested_filament_hint = model.suggested_material;
-    report.filament_mismatch = !families_compatible(report.active_filament_hint, report.suggested_filament_hint);
+    // Only what the printer has loaded can contradict the preset; the shape of a model cannot.
+    report.filament_mismatch = !model.loaded_material.empty() && !report.active_filament_hint.empty()
+        && model.loaded_material != report.active_filament_hint;
+    if (!report.filament_mismatch)
+        return;
 
-    if (report.filament_mismatch && !report.active_filament_hint.empty()) {
-        report.score = std::max(5.f, report.score - 8.f);
-        report.tier  = PrintReadinessEngine::tier_from_score(report.score);
-        PrintInsight ins;
-        ins.label    = "Filament";
-        ins.detail   = "Active " + report.active_filament_hint + " vs suggested "
-                     + report.suggested_filament_hint + " — verify preset before printing";
-        ins.severity = RiskSeverity::High;
-        report.insights.insert(report.insights.begin(), ins);
-        report.action_items.insert(report.action_items.begin(),
-            "Switch filament preset to " + report.suggested_filament_hint + " or confirm material choice");
-    }
+    report.suggested_filament_hint = model.loaded_material;
+    report.score = std::max(5.f, report.score - 8.f);
+    report.tier  = PrintReadinessEngine::tier_from_score(report.score);
+    PrintInsight ins;
+    ins.label    = _u8L("Filament");
+    ins.detail   = (boost::format(_u8L("The filament preset is %1%, but the printer has %2% loaded"))
+                    % report.active_filament_hint % model.loaded_material).str();
+    ins.severity = RiskSeverity::High;
+    report.insights.insert(report.insights.begin(), ins);
+    report.action_items.insert(report.action_items.begin(),
+        (boost::format(_u8L("Use a %1% preset, or load %2%")) % model.loaded_material % report.active_filament_hint).str());
 }
+
+std::string MaterialAdvisor::family_of(const std::string& filament_type) { return family_from_string(filament_type); }
 
 } // namespace BambuSmartPrint
 } // namespace Slic3r

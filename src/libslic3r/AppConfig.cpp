@@ -454,8 +454,8 @@ void AppConfig::set_defaults()
         set("privacy_version", "00.00.00.00");
     }
 
-    if (get("language").empty())
-        set("language", "en");
+    // VerSlicer: "language" stays empty until chosen, so the first launch follows the
+    // system language (GUI_App::load_language).
 
     if (get("region").empty())
         set("region", "Asia-Pacific");

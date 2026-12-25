@@ -3,6 +3,8 @@
 
 #include <boost/algorithm/string.hpp>
 
+#include <cmath>
+
 namespace Slic3r {
 namespace BambuSmartPrint {
 
@@ -23,45 +25,29 @@ ProfileApplyResult OrcaProfileMapper::map_auto_result_to_config(const DynamicPri
 }
 
 std::string OrcaProfileMapper::suggest_printer_preset_name(const PresetBundle& bundle,
-                                                           const std::string& printer_model)
+                                                           const std::string& printer_model, double nozzle_mm)
 {
-    if (printer_model.empty()) return {};
-    std::string model = printer_model;
-    boost::to_upper(model);
+    if (printer_model.empty())
+        return {};
 
     std::string best;
-    int best_score = 0;
+    int         best_score = 0;
     for (const Preset& p : bundle.printers) {
-        if (!p.is_visible || !p.vendor || p.vendor->id != "BBL")
+        if (!p.is_visible)
             continue;
-        std::string name = p.name;
-        boost::to_upper(name);
-        int score = 0;
-        if (name.find(model) != std::string::npos)
-            score += 10;
-        if (model.find("P2") != std::string::npos && name.find("P2") != std::string::npos)
-            score += 8;
-        if (model.find("P1") != std::string::npos && name.find("P1") != std::string::npos)
-            score += 8;
-        if (model.find("X1") != std::string::npos && name.find("X1") != std::string::npos)
-            score += 8;
-        if (model.find("A1") != std::string::npos && name.find("A1") != std::string::npos)
-            score += 8;
+        const auto* model  = p.config.option<ConfigOptionString>("printer_model");
+        const auto* nozzle = p.config.option<ConfigOptionFloats>("nozzle_diameter");
+        if (!model || !boost::iequals(model->value, printer_model))
+            continue;
+        const double mm    = nozzle && !nozzle->values.empty() ? nozzle->values.front() : 0.;
+        const int    score = 1 + (std::abs(mm - nozzle_mm) < 0.01 ? 4 : 0) + (std::abs(mm - 0.4) < 0.01 ? 2 : 0)
+            + (p.is_system ? 1 : 0);
         if (score > best_score) {
             best_score = score;
-            best = p.name;
+            best       = p.name;
         }
     }
     return best;
-}
-
-bool OrcaProfileMapper::apply_printer_preset(PresetBundle& bundle, const std::string& preset_name)
-{
-    if (preset_name.empty()) return false;
-    if (bundle.printers.find_preset(preset_name) == nullptr)
-        return false;
-    bundle.printers.select_preset_by_name(preset_name, true);
-    return true;
 }
 
 } // namespace BambuSmartPrint

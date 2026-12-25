@@ -52,8 +52,9 @@ public:
     // Invalidate in-flight async searches; their completion callbacks are dropped.
     void cancel_pending();
 
-    ModelImportPayload resolve_import(const ModelCandidate& candidate) const;
-    ModelImportPayload resolve_import_from_url(const std::string& url) const;
+    // Worker thread, with a context built on the main thread.
+    ModelImportPayload resolve_import(const ModelCandidate& candidate, const ModelSearchContext& ctx) const;
+    ModelImportPayload resolve_import_from_url(const std::string& url, const ModelSearchContext& ctx) const;
 
     std::string search_page_url(const ModelSearchQuery& query,
                                 ModelProviderId         provider = ModelProviderId::MakerWorld) const;

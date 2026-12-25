@@ -1,6 +1,7 @@
 #ifndef slic3r_AssistantActionExecutor_hpp_
 #define slic3r_AssistantActionExecutor_hpp_
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,17 @@ struct AssistantActionResult
     bool        success{false};
     bool        effective_change{false};
     std::string message;
+    int         action_index{-1}; // position in root["actions"]; slice runs last
+};
+
+/** One setting a set_config action would change, as the preset stores it. */
+struct AssistantConfigChange
+{
+    std::string key;
+    std::string old_value;
+    std::string new_value;
+    std::string preset; // "print", "filament" or "printer"
+    std::string preset_name;
 };
 
 struct AssistantSetConfigDryRunResult
@@ -62,8 +74,21 @@ public:
     static void augment_actions_from_user_text(nlohmann::json& root, const std::string& user_request);
     static void boost_actions_from_user_text(nlohmann::json& root, const std::string& user_request);
 
-    /** Attach object_id to geometry actions when the target object is unambiguous. */
-    static void augment_geometry_object_targets(nlohmann::json& root, const std::string& user_request);
+    /** What the set_config actions in root would change, each against the preset it writes to. */
+    static std::vector<AssistantConfigChange> preview_config_changes(const nlohmann::json& root);
+
+    /** Fetch the pages of the wiki_search actions in root on another thread, then call done on the
+     *  UI thread with root and the pages in it. Returns false, without calling, when there are none. */
+    static bool fetch_wiki_pages(const nlohmann::json& root, std::function<void(nlohmann::json)> done);
+
+    /** Names of the models an action works on ("" when none). */
+    static std::string describe_target(const nlohmann::json& action);
+
+    /** Object numbers selected in the 3D view, as "0,2". */
+    static std::string selected_object_ids();
+
+    /** Make a running execute() stop before its next action (Stop pressed during a slow one). */
+    static void abort_running_batch();
 
     /** Merge values/settings/params aliases into options on a set_config action. */
     static void coalesce_set_config_action_options(nlohmann::json& action);
@@ -75,7 +100,7 @@ public:
     static std::vector<std::string> verify_set_config_applied(const nlohmann::json& action,
                                                               const DynamicPrintConfig* live_cfg = nullptr);
 
-    /** Live serialized values for keys touched by set_config actions in root. */
+    /** Live values for keys touched by set_config actions in root; a few common ones when there are none. */
     static nlohmann::json config_digest_for_set_config_actions(const nlohmann::json& root,
                                                                const std::string& user_goal_hint = {});
 

@@ -14,6 +14,9 @@ bool assistant_voice_transcript_acceptable(const std::string& text, float avg_co
 /** User-facing hint when a transcript is rejected (translated). */
 std::string assistant_voice_transcript_reject_message();
 
+/** Listening ended without any speech. */
+std::string assistant_voice_no_speech_message();
+
 }} // namespace
 
 #endif

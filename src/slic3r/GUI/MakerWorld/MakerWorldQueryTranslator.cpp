@@ -77,6 +77,9 @@ struct TranslationCacheEntry
 };
 
 constexpr auto kTranslationCacheTtl = std::chrono::hours(6);
+// A failed translation is remembered only long enough that one search, which asks for
+// it several times, does not wait for the same failure again and again.
+constexpr auto kTranslationFailureTtl = std::chrono::seconds(60);
 
 std::mutex& translation_cache_mutex()
 {
@@ -88,6 +91,19 @@ std::map<std::string, TranslationCacheEntry>& translation_cache()
 {
     static std::map<std::string, TranslationCacheEntry> cache;
     return cache;
+}
+
+bool find_cached_translation(const std::string& trimmed, std::string& value)
+{
+    std::lock_guard<std::mutex> lock(translation_cache_mutex());
+    const auto                  it = translation_cache().find(trimmed);
+    if (it == translation_cache().end())
+        return false;
+    const auto age = std::chrono::steady_clock::now() - it->second.at;
+    if (it->second.value.empty() ? age >= kTranslationFailureTtl : age >= kTranslationCacheTtl)
+        return false;
+    value = it->second.value;
+    return true;
 }
 
 std::string assistant_translate_sync(const std::string& host, const std::string& model, const std::string& query)
@@ -125,28 +141,25 @@ std::string translate_search_query_to_english(const std::string& query)
     if (trimmed.empty() || !search_text_contains_cjk(trimmed))
         return {};
 
-    const auto now = std::chrono::steady_clock::now();
-    {
-        std::lock_guard<std::mutex> lock(translation_cache_mutex());
-        const auto                  it = translation_cache().find(trimmed);
-        if (it != translation_cache().end() && now - it->second.at < kTranslationCacheTtl)
-            return it->second.value;
-    }
+    std::string known;
+    if (find_cached_translation(trimmed, known))
+        return known;
 
     const std::string translated = assistant_translate_sync(assistant_host_from_config(), assistant_model_from_config(), trimmed);
     if (translated.empty())
         MakerWorldTelemetry::translation_failed(trimmed);
     {
         std::lock_guard<std::mutex> lock(translation_cache_mutex());
-        translation_cache()[trimmed] = {translated, now};
+        translation_cache()[trimmed] = {translated, std::chrono::steady_clock::now()};
     }
     return translated;
 }
 
-void invalidate_search_translation_cache()
+std::string cached_search_translation(const std::string& query)
 {
-    std::lock_guard<std::mutex> lock(translation_cache_mutex());
-    translation_cache().clear();
+    std::string known;
+    find_cached_translation(boost::algorithm::trim_copy(query), known);
+    return known;
 }
 
 }} // namespace

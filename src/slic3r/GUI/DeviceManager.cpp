@@ -8,6 +8,7 @@
 #include "GUI_App.hpp"
 #include "MsgDialog.hpp"
 #include "DeviceErrorDialog.hpp"
+#include "BambuSmartPrint/BambuSmartPrintService.hpp"
 #include "Plater.hpp"
 #include "GUI_App.hpp"
 #include "ReleaseNote.hpp"
@@ -3782,6 +3783,8 @@ int MachineObject::parse_json(std::string tunnel, std::string payload, bool key_
                         parse_new_info(jj);
                     } catch (...) {}
 #pragma endregion
+                    // Last, so that job id, error code and HMS belong to the reported state.
+                    GUI::BambuSmartPrintService::instance().on_printer_status(this);
                 } else if (jj["command"].get<std::string>() == "gcode_line") {
                     //ack of gcode_line
                     BOOST_LOG_TRIVIAL(debug) << "parse_json, ack of gcode_line = " << j.dump(4);

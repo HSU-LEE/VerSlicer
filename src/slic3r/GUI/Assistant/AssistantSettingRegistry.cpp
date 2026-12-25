@@ -2,6 +2,7 @@
 
 #include "AssistantSettingCatalogBuilder.hpp"
 #include "AssistantConfig.hpp"
+#include "AssistantJsonUtil.hpp"
 #include "AssistantSettingSearch.hpp"
 
 #ifndef ASSISTANT_HEADLESS_TEST
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -49,9 +51,9 @@ const AssistantSettingSpec kSpecs[] = {
      "Infill pattern name", "string: grid, cubic, gyroid, etc.", "infill pattern"},
     {"wall_loops", "count", "loops", 1, 20,
      "Number of perimeter shells", "integer", "walls, wall"},
-    {"top_shell_layers", "count", "layers", 1, 20,
+    {"top_shell_layers", "count", "layers", 0, 20,
      "Solid top layers", "integer", "top layers"},
-    {"bottom_shell_layers", "count", "layers", 1, 20,
+    {"bottom_shell_layers", "count", "layers", 0, 20,
      "Solid bottom layers", "integer", "bottom layers"},
     {"enable_support", "bool", "", 0, 1,
      "Build supports for overhangs", "true/false", "support, overhang"},
@@ -91,10 +93,10 @@ const AssistantSettingSpec kSpecs[] = {
      "Support top gap", "number", "support top distance"},
     {"support_bottom_z_distance", "mm", "mm", 0, 5,
      "Support bottom gap", "number", "support bottom distance"},
-    {"retraction_length", "mm", "mm", 0, 10,
+    {"filament_retraction_length", "mm", "mm", 0, 10,
      "Filament retraction distance", "number mm", "retraction, stringing",
      "filament"},
-    {"retraction_speed", "speed", "mm/s", 1, 100,
+    {"filament_retraction_speed", "speed", "mm/s", 1, 100,
      "Filament retraction speed", "number", "retraction speed",
      "filament"},
     {"nozzle_temperature", "temp", "C", 150, 300,
@@ -118,7 +120,7 @@ std::vector<AssistantSettingSpec> build_specs()
     for (AssistantSettingSpec& sp : specs) {
         if (std::strcmp(sp.key, "enable_brim") == 0)
             sp.virtual_key = true;
-        if (std::strcmp(sp.key, "retraction_length") == 0 || std::strcmp(sp.key, "retraction_speed") == 0
+        if (std::strcmp(sp.key, "filament_retraction_length") == 0 || std::strcmp(sp.key, "filament_retraction_speed") == 0
             || std::strcmp(sp.key, "nozzle_temperature") == 0)
             sp.preset_scope = "filament";
         if (is_high_priority_key(sp.key))
@@ -195,81 +197,116 @@ bool AssistantSettingRegistry::is_allowed_key(const std::string& key, const std:
     return false;
 }
 
+std::string AssistantSettingRegistry::scope_for_key(const std::string& key)
+{
+    if (const AssistantSettingSpec* sp = find_spec(key))
+        return sp->preset_scope;
+    if (assistant_auto_catalog_enabled())
+        for (const char* scope : {"print", "filament", "printer"})
+            if (auto_allows_key(key, scope))
+                return scope;
+    return {};
+}
+
+namespace {
+
+struct ValueRange
+{
+    std::string type;
+    double      min_v;
+    double      max_v;
+};
+
+std::optional<ValueRange> range_for_key(const std::string& key)
+{
+    if (const AssistantSettingSpec* sp = AssistantSettingRegistry::find_spec(key))
+        return sp->virtual_key ? std::nullopt : std::optional<ValueRange>({sp->value_type, sp->min_v, sp->max_v});
+    if (!assistant_auto_catalog_enabled())
+        return std::nullopt;
+    const AssistantAutoSettingSpec* asp = AssistantSettingCatalogBuilder::find(key);
+    return !asp || asp->virtual_key ? std::nullopt : std::optional<ValueRange>({asp->value_type, asp->min_v, asp->max_v});
+}
+
+double clamp_to(const ValueRange& r, double v)
+{
+    const double clamped = clamp_double(v, r.min_v, r.max_v);
+    return r.type == "count" || r.type == "temp" ? std::lround(clamped) : clamped;
+}
+
+// Numbers written as text, one or a list. Entries that are not plain numbers
+// ("nil", "50%" of a width) stay as they are.
+bool clamp_text(const ValueRange& r, std::string& text)
+{
+    bool        changed = false;
+    std::string out;
+    for (size_t start = 0; start <= text.size();) {
+        const size_t end = std::min(text.find(',', start), text.size());
+        std::string  one = AssistantJson::lower_trim(text.substr(start, end - start));
+        const bool   pct = r.type == "percent" && !one.empty() && one.back() == '%';
+        if (const auto v = AssistantJson::whole_number(pct ? one.substr(0, one.size() - 1) : one)) {
+            const double c = clamp_to(r, *v);
+            if (c != *v) {
+                std::ostringstream oss;
+                oss << c << (r.type == "percent" ? "%" : "");
+                one     = oss.str();
+                changed = true;
+            }
+        }
+        out += (start ? "," : "") + one;
+        start = end + 1;
+    }
+    if (changed)
+        text = out;
+    return changed;
+}
+
+// "No limit" is infinity, which JSON cannot hold; leave the limit out.
+void add_range(nlohmann::json& e, double min_v, double max_v)
+{
+    if (std::isfinite(min_v) && !(min_v == 0.0 && max_v == 0.0))
+        e["min"] = min_v;
+    if (std::isfinite(max_v) && !(min_v == 0.0 && max_v == 0.0))
+        e["max"] = max_v;
+}
+
+} // namespace
+
 bool AssistantSettingRegistry::clamp_json_value(const std::string& key, nlohmann::json& value)
 {
-    const AssistantSettingSpec* sp = find_spec(key);
-    if (sp) {
-        if (sp->virtual_key)
-            return false;
-        const std::string vt = sp->value_type;
-        if (vt == "mm" || vt == "speed") {
-            if (!value.is_number())
-                return false;
-            const double clamped = clamp_double(value.get<double>(), sp->min_v, sp->max_v);
-            if (clamped != value.get<double>()) {
-                value = clamped;
-                return true;
-            }
-            return false;
-        }
-        if (vt == "percent" && value.is_number()) {
-            const double clamped = clamp_double(value.get<double>(), sp->min_v, sp->max_v);
-            value              = std::to_string(static_cast<int>(std::lround(clamped))) + "%";
-            return true;
-        }
-        if (vt == "count" && value.is_number_integer()) {
-            const int clamped = static_cast<int>(clamp_double(value.get<int>(), sp->min_v, sp->max_v));
-            if (clamped != value.get<int>()) {
-                value = clamped;
-                return true;
-            }
-            return false;
-        }
-        if (vt == "temp" && value.is_number()) {
-            const int clamped = static_cast<int>(clamp_double(value.get<double>(), sp->min_v, sp->max_v));
-            value             = clamped;
-            return true;
-        }
-        if (vt == "bool" && value.is_number()) {
-            value = value.get<double>() != 0.0;
-            return true;
-        }
+    const auto range = range_for_key(key);
+    if (!range)
         return false;
-    }
-
-    if (!assistant_auto_catalog_enabled())
-        return false;
-    const AssistantAutoSettingSpec* asp = AssistantSettingCatalogBuilder::find(key);
-    if (!asp || asp->virtual_key)
-        return false;
-    const std::string vt = asp->value_type;
-    if ((vt == "mm" || vt == "speed" || vt == "temp" || vt == "count") && asp->max_v > asp->min_v) {
+    const std::string& vt = range->type;
+    if (vt == "bool") {
         if (!value.is_number())
             return false;
-        const double clamped = clamp_double(value.get<double>(), asp->min_v, asp->max_v);
-        if (vt == "count" || vt == "temp") {
-            const int as_int = static_cast<int>(std::lround(clamped));
-            if (value.get<double>() != as_int) {
-                value = as_int;
-                return true;
-            }
-            return false;
-        }
-        if (clamped != value.get<double>()) {
-            value = clamped;
-            return true;
-        }
-    }
-    if (vt == "percent" && value.is_number() && asp->max_v >= asp->min_v) {
-        const double clamped = clamp_double(value.get<double>(), asp->min_v, asp->max_v);
-        value                = std::to_string(static_cast<int>(std::lround(clamped))) + "%";
-        return true;
-    }
-    if (vt == "bool" && value.is_number()) {
         value = value.get<double>() != 0.0;
         return true;
     }
-    return false;
+    if (vt != "mm" && vt != "speed" && vt != "temp" && vt != "count" && vt != "percent")
+        return false;
+    if (value.is_string()) {
+        std::string text = value.get<std::string>();
+        if (!clamp_text(*range, text))
+            return false;
+        value = text;
+        return true;
+    }
+    if (!value.is_number())
+        return false;
+    const double given   = value.get<double>();
+    const double clamped = clamp_to(*range, given);
+    if (vt == "percent") {
+        std::ostringstream oss;
+        oss << clamped << "%";
+        value = oss.str();
+        return clamped != given;
+    }
+    if (vt == "count" || vt == "temp")
+        value = static_cast<int>(clamped);
+    else if (clamped != given)
+        value = clamped;
+    return clamped != given;
 }
 
 nlohmann::json AssistantSettingRegistry::build_catalog(const DynamicPrintConfig* cfg, bool ko_ui)
@@ -284,8 +321,7 @@ nlohmann::json AssistantSettingRegistry::build_catalog(const DynamicPrintConfig*
         e["key"]         = sp.key;
         e["value_type"]  = sp.value_type;
         e["unit"]        = sp.unit;
-        e["min"]         = sp.min_v;
-        e["max"]         = sp.max_v;
+        add_range(e, sp.min_v, sp.max_v);
         e["description"] = localized_description(sp.desc_en, ko_ui);
         e["format"]      = sp.format;
         e["aliases"]     = sp.aliases;
@@ -321,8 +357,7 @@ nlohmann::json AssistantSettingRegistry::build_priority_catalog(const DynamicPri
             e["key"]         = sp->key;
             e["value_type"]  = sp->value_type;
             e["unit"]        = sp->unit;
-            e["min"]         = sp->min_v;
-            e["max"]         = sp->max_v;
+            add_range(e, sp->min_v, sp->max_v);
             e["description"] = sp->tooltip.empty() ? sp->label : sp->tooltip;
             e["format"]      = sp->format;
             e["preset_scope"] = sp->preset_scope;
@@ -355,8 +390,7 @@ nlohmann::json AssistantSettingRegistry::build_priority_catalog(const DynamicPri
         e["key"]         = sp->key;
         e["value_type"]  = sp->value_type;
         e["unit"]        = sp->unit;
-        e["min"]         = sp->min_v;
-        e["max"]         = sp->max_v;
+        add_range(e, sp->min_v, sp->max_v);
         e["description"] = localized_description(sp->desc_en, ko_ui);
         e["format"]      = sp->format;
         e["aliases"]     = sp->aliases;
@@ -404,8 +438,7 @@ nlohmann::json AssistantSettingRegistry::lookup_catalog_keys(const DynamicPrintC
         e["key"]         = sp->key;
         e["value_type"]  = sp->value_type;
         e["unit"]        = sp->unit;
-        e["min"]         = sp->min_v;
-        e["max"]         = sp->max_v;
+        add_range(e, sp->min_v, sp->max_v);
         e["description"] = localized_description(sp->desc_en, ko_ui);
         e["format"]      = sp->format;
         e["preset_scope"] = sp->preset_scope;

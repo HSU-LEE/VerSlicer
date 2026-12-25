@@ -1,9 +1,12 @@
 #include "AssistantActionJsonExtract.hpp"
+#include "AssistantJsonUtil.hpp"
 
 #include <boost/algorithm/string.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -117,11 +120,6 @@ static const char* kSalvageConfigKeys[] = {
     "support_type", "elefant_foot_compensation", "ironing_type",
 };
 
-static bool is_config_key_char(char c)
-{
-    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-}
-
 static nlohmann::json parse_salvaged_scalar(std::string val)
 {
     boost::trim(val);
@@ -157,74 +155,34 @@ static nlohmann::json parse_salvaged_scalar(std::string val)
     return val;
 }
 
+// Only a line that is nothing but "key: value" counts. A sentence that mentions a
+// setting ("layer_height: 0.2 before, I left it") is an explanation, not a change.
 static nlohmann::json salvage_options_from_text(const std::string& text)
 {
-    nlohmann::json options = nlohmann::json::object();
-
-    for (const char* key : kSalvageConfigKeys) {
-        if (options.contains(key))
+    nlohmann::json     options = nlohmann::json::object();
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+        boost::trim(line);
+        if (!line.empty() && (line[0] == '-' || line[0] == '*'))
+            boost::trim_left(line.erase(0, 1));
+        const size_t sep = line.find_first_of(":=");
+        if (sep == std::string::npos)
             continue;
-        const std::string needle = key;
-        size_t            pos    = 0;
-        while ((pos = text.find(needle, pos)) != std::string::npos) {
-            if (pos > 0 && is_config_key_char(text[pos - 1])) {
-                ++pos;
-                continue;
-            }
-            size_t i = pos + needle.size();
-            while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
-                ++i;
-            if (i >= text.size() || (text[i] != ':' && text[i] != '=')) {
-                ++pos;
-                continue;
-            }
-            ++i;
-            while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
-                ++i;
-            if (i < text.size() && text[i] == '"') {
-                ++i;
-                const size_t q = text.find('"', i);
-                if (q == std::string::npos)
-                    break;
-                options[key] = text.substr(i, q - i);
-                break;
-            }
-            size_t j = i;
-            while (j < text.size() && text[j] != ',' && text[j] != '\n' && text[j] != '\r' && text[j] != '}'
-                   && text[j] != ']')
-                ++j;
-            const nlohmann::json val = parse_salvaged_scalar(text.substr(i, j - i));
-            if (!val.is_null())
-                options[key] = val;
-            break;
-        }
+        std::string key = line.substr(0, sep);
+        std::string val = line.substr(sep + 1);
+        boost::trim_if(key, [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == '"' || c == '`'; });
+        boost::trim_right_if(val, [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == ',' || c == ';'; });
+        boost::trim_if(val, [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == '"' || c == '`'; });
+        if (val.empty() || val.find_first_of(" \t,{}[]\"") != std::string::npos)
+            continue;
+        const bool known = std::any_of(std::begin(kSalvageConfigKeys), std::end(kSalvageConfigKeys),
+                                       [&key](const char* k) { return key == k; });
+        if (!known || options.contains(key))
+            continue;
+        const nlohmann::json parsed = parse_salvaged_scalar(val);
+        if (!parsed.is_null())
+            options[key] = parsed;
     }
-
-    // "wall_loops": 3 style fragments
-    for (const char* key : kSalvageConfigKeys) {
-        if (options.contains(key))
-            continue;
-        const std::string quoted = std::string("\"") + key + "\"";
-        const size_t      pos      = text.find(quoted);
-        if (pos == std::string::npos)
-            continue;
-        size_t i = pos + quoted.size();
-        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
-            ++i;
-        if (i >= text.size() || text[i] != ':')
-            continue;
-        ++i;
-        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
-            ++i;
-        size_t j = i;
-        while (j < text.size() && text[j] != ',' && text[j] != '\n' && text[j] != '\r' && text[j] != '}'
-               && text[j] != ']')
-            ++j;
-        const nlohmann::json val = parse_salvaged_scalar(text.substr(i, j - i));
-        if (!val.is_null())
-            options[key] = val;
-    }
-
     return options;
 }
 
@@ -260,17 +218,21 @@ static std::string salvage_message_from_text(const std::string& text)
     std::string msg = prose.str();
     boost::trim(msg);
     if (msg.size() > 240)
-        msg = msg.substr(0, 240) + "…";
+        msg = assistant_utf8_prefix(msg, 240) + "…";
     return msg;
 }
 
-static bool is_useful_action_root(const nlohmann::json& root)
+static bool has_actions(const nlohmann::json& root)
 {
-    if (!root.is_object())
-        return false;
-    if (root.contains("actions") && root["actions"].is_array() && !root["actions"].empty())
-        return true;
-    return false;
+    return root.is_object() && root.contains("actions") && root["actions"].is_array() && !root["actions"].empty();
+}
+
+// A finished reply has no actions: {"message":"...","done":true,"actions":[]}.
+static bool is_reply_root(const nlohmann::json& root)
+{
+    return root.is_object()
+        && (has_actions(root) || root.contains("done") || root.contains("status")
+            || (root.contains("message") && root["message"].is_string()));
 }
 
 static nlohmann::json parse_json_slice(const std::string& slice)
@@ -287,6 +249,7 @@ static nlohmann::json try_parse_any_json_object(std::string text)
     text = repair_json_es6_unicode_escapes(std::move(text));
     text = sanitize_invalid_json_escapes(std::move(text));
 
+    nlohmann::json reply; // first object without actions
     size_t search_from = 0;
     while (search_from < text.size()) {
         const size_t brace = text.find('{', search_from);
@@ -327,11 +290,10 @@ static nlohmann::json try_parse_any_json_object(std::string text)
 
         try {
             nlohmann::json root = parse_json_slice(text.substr(brace, end - brace));
-            if (is_useful_action_root(root))
+            if (has_actions(root))
                 return root;
-            if (root.is_object() && root.contains("message") && root["message"].is_string()
-                && !root["message"].get<std::string>().empty() && is_useful_action_root(root))
-                return root;
+            if (reply.is_null() && is_reply_root(root))
+                reply = std::move(root);
         } catch (...) {
             // Expected: the scanner probes successive {...} slices and most are
             // not valid JSON. Silence is intentional; the caller reports when no
@@ -341,92 +303,14 @@ static nlohmann::json try_parse_any_json_object(std::string text)
         search_from = end;
     }
 
-    return nlohmann::json();
+    return reply;
 }
 
-} // namespace
-
-nlohmann::json try_salvage_assistant_action_json(const std::string& assistant_text)
-{
-    const nlohmann::json options = salvage_options_from_text(assistant_text);
-    if (options.empty())
-        return nlohmann::json();
-
-    nlohmann::json root = nlohmann::json::object();
-    std::string    msg  = salvage_message_from_text(assistant_text);
-    if (msg.empty())
-        msg = "Applying recovered settings from the assistant reply.";
-    root["message"] = msg;
-    root["actions"] = nlohmann::json::array({
-        nlohmann::json{{"type", "set_config"}, {"preset", "print"}, {"options", options}},
-    });
-    return root;
-}
-
-std::string repair_assistant_json_text(std::string text)
-{
-    text = repair_json_es6_unicode_escapes(std::move(text));
-    boost::trim(text);
-    if (text.empty())
-        return text;
-
-    for (int pass = 0; pass < 4; ++pass) {
-        std::string next;
-        next.reserve(text.size());
-        for (size_t i = 0; i < text.size(); ++i) {
-            const char c = text[i];
-            if (c == ',' && i + 1 < text.size()) {
-                size_t j = i + 1;
-                while (j < text.size() && (text[j] == ' ' || text[j] == '\n' || text[j] == '\r' || text[j] == '\t'))
-                    ++j;
-                if (j < text.size() && (text[j] == '}' || text[j] == ']'))
-                    continue;
-            }
-            next += c;
-        }
-        text.swap(next);
-    }
-
-    const auto brace = text.find('{');
-    if (brace == std::string::npos)
-        return text;
-
-    bool in_str = false;
-    bool esc    = false;
-    int  depth  = 0;
-    for (size_t i = brace; i < text.size(); ++i) {
-        const char c = text[i];
-        if (esc) {
-            esc = false;
-            continue;
-        }
-        if (c == '\\' && in_str) {
-            esc = true;
-            continue;
-        }
-        if (c == '"')
-            in_str = !in_str;
-        if (in_str)
-            continue;
-        if (c == '{')
-            ++depth;
-        else if (c == '}' && depth > 0)
-            --depth;
-    }
-    while (depth > 0) {
-        text += '}';
-        --depth;
-    }
-    return text;
-}
-
-nlohmann::json extract_assistant_action_json(const std::string& assistant_text)
+// The text inside the first code fence, or all of it.
+static std::string without_fence(const std::string& assistant_text)
 {
     std::string text = assistant_text;
     boost::trim(text);
-    if (text.empty())
-        throw std::runtime_error("Empty assistant response");
-
     const std::string fence = "```json";
     const auto pos          = text.find(fence);
     if (pos != std::string::npos) {
@@ -446,8 +330,97 @@ nlohmann::json extract_assistant_action_json(const std::string& assistant_text)
     boost::trim(text);
     if (text.empty())
         throw std::runtime_error("Empty assistant response");
+    return text;
+}
 
-    if (auto root = try_parse_any_json_object(text); !root.is_null())
+} // namespace
+
+nlohmann::json try_salvage_assistant_action_json(const std::string& assistant_text)
+{
+    const nlohmann::json options = salvage_options_from_text(assistant_text);
+    if (options.empty())
+        return nlohmann::json();
+
+    nlohmann::json root = nlohmann::json::object();
+    std::string    msg  = salvage_message_from_text(assistant_text);
+    if (msg.empty())
+        msg = "Applying recovered settings from the assistant reply.";
+    root["message"]   = msg;
+    root["recovered"] = true; // read from plain text, not from a JSON reply
+    root["actions"] = nlohmann::json::array({
+        nlohmann::json{{"type", "set_config"}, {"preset", "print"}, {"options", options}},
+    });
+    return root;
+}
+
+std::string repair_assistant_json_text(std::string text)
+{
+    text = repair_json_es6_unicode_escapes(std::move(text));
+    boost::trim(text);
+    const auto brace = text.find('{');
+    if (brace == std::string::npos)
+        return text;
+
+    // Drop commas before a closing bracket and add the brackets that are missing,
+    // in the right order and never inside a string.
+    std::string out;
+    out.reserve(text.size() + 8);
+    std::string open; // stack of the closers still needed
+    bool        in_str = false;
+    bool        esc    = false;
+    const auto  drop_trailing_comma = [&out]() {
+        const size_t last = out.find_last_not_of(" \t\r\n");
+        if (last != std::string::npos && out[last] == ',')
+            out.erase(last, 1);
+    };
+    for (size_t i = brace; i < text.size(); ++i) {
+        const char c = text[i];
+        if (in_str) {
+            if (esc)
+                esc = false;
+            else if (c == '\\')
+                esc = true;
+            else if (c == '"')
+                in_str = false;
+            out += c;
+            continue;
+        }
+        if (c == '"') {
+            in_str = true;
+        } else if (c == '{' || c == '[') {
+            open += c == '{' ? '}' : ']';
+        } else if (c == '}' || c == ']') {
+            drop_trailing_comma();
+            while (!open.empty() && open.back() != c) {
+                if (open.find(c) == std::string::npos)
+                    break;
+                out += open.back();
+                open.pop_back();
+            }
+            if (open.empty() || open.back() != c)
+                continue; // closes nothing
+            open.pop_back();
+        }
+        out += c;
+        if (open.empty() && c == '}')
+            return text.substr(0, brace) + out + text.substr(i + 1);
+    }
+    if (in_str) {
+        if (esc)
+            out.pop_back();
+        out += '"';
+    }
+    drop_trailing_comma();
+    while (!open.empty()) {
+        out += open.back();
+        open.pop_back();
+    }
+    return text.substr(0, brace) + out;
+}
+
+nlohmann::json extract_assistant_action_json(const std::string& assistant_text)
+{
+    if (auto root = try_parse_any_json_object(without_fence(assistant_text)); !root.is_null())
         return root;
 
     if (auto salvaged = try_salvage_assistant_action_json(assistant_text); !salvaged.empty())
@@ -458,39 +431,38 @@ nlohmann::json extract_assistant_action_json(const std::string& assistant_text)
 
 nlohmann::json extract_assistant_action_json_with_repair(const std::string& assistant_text)
 {
-    try {
-        return extract_assistant_action_json(assistant_text);
-    } catch (const std::exception&) {
-        if (auto salvaged = try_salvage_assistant_action_json(assistant_text); !salvaged.empty())
-            return salvaged;
+    const std::string text = without_fence(assistant_text);
+    if (auto root = try_parse_any_json_object(text); !root.is_null())
+        return root;
 
-        std::string text = assistant_text;
-        boost::trim(text);
-        const std::string fence = "```json";
-        const auto        pos   = text.find(fence);
-        if (pos != std::string::npos) {
-            const auto start = pos + fence.size();
-            const auto end   = text.find("```", start);
-            if (end != std::string::npos)
-                text = text.substr(start, end - start);
-        }
-        boost::trim(text);
-        text = repair_json_es6_unicode_escapes(std::move(text));
-        const auto brace = text.find('{');
-        if (brace != std::string::npos)
-            text = repair_assistant_json_text(text.substr(brace));
-        text = sanitize_invalid_json_escapes(std::move(text));
+    const auto brace = text.find('{');
+    if (brace != std::string::npos) {
         try {
-            nlohmann::json root = nlohmann::json::parse(text);
-            if (root.is_object())
+            nlohmann::json root =
+                nlohmann::json::parse(sanitize_invalid_json_escapes(repair_assistant_json_text(text.substr(brace))));
+            if (is_reply_root(root) || root.contains("candidate_keys"))
                 return root;
         } catch (const std::exception&) {
         }
-
-        if (auto salvaged = try_salvage_assistant_action_json(assistant_text); !salvaged.empty())
-            return salvaged;
-        throw;
     }
+    return extract_assistant_action_json(assistant_text); // salvages, or throws with the reason
+}
+
+bool assistant_reply_is_done(const nlohmann::json& root)
+{
+    const std::string status = AssistantJson::lower_trim(AssistantJson::str(root, "status"));
+    return AssistantJson::flag(root, "done") || status == "complete" || status == "completed" || status == "done";
+}
+
+AssistantReplyKind assistant_classify_reply(const nlohmann::json& root, bool has_actions, bool tools_ran, bool nudged)
+{
+    if (has_actions)
+        return AssistantReplyKind::Actions;
+    // Plain prose after looking at the plate is an answer. Before that, ask once
+    // whether a tool is needed; never push a finished reply back to the model.
+    if (assistant_reply_is_done(root) || tools_ran || nudged)
+        return AssistantReplyKind::FinalAnswer;
+    return AssistantReplyKind::AskOnce;
 }
 
 }} // namespace

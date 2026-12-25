@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -108,7 +109,7 @@ int priority_for(const std::string& key, AssistantSettingTier tier)
     static const std::unordered_set<std::string> high = {
         "layer_height", "enable_support", "brim_width", "brim_type", "sparse_infill_density",
         "sparse_infill_pattern", "wall_loops", "initial_layer_print_height", "raft_layers",
-        "support_type", "retraction_length", "nozzle_temperature",
+        "support_type", "filament_retraction_length", "nozzle_temperature",
     };
     if (high.count(key))
         return 100;
@@ -163,8 +164,9 @@ std::vector<AssistantAutoSettingSpec> build_auto_specs()
         sp.preset_scope = scope;
         sp.value_type   = value_type_for_def(*def);
         sp.unit         = def->sidetext;
-        sp.min_v        = def->min > -1e30f ? def->min : 0.0;
-        sp.max_v        = def->max < 1e30f ? def->max : 0.0;
+        // Many options have no upper limit; 0 would read as "at most 0".
+        sp.min_v        = def->min > -1e30f ? def->min : -std::numeric_limits<double>::infinity();
+        sp.max_v        = def->max < 1e30f ? def->max : std::numeric_limits<double>::infinity();
         sp.label        = def->label.empty() ? key : def->label;
         sp.category     = def->category;
         sp.tooltip      = def->tooltip;
@@ -215,8 +217,10 @@ nlohmann::json spec_to_json(const AssistantAutoSettingSpec& sp, const DynamicPri
     e["key"]          = sp.key;
     e["value_type"]   = sp.value_type;
     e["unit"]         = sp.unit;
-    e["min"]          = sp.min_v;
-    e["max"]          = sp.max_v;
+    if (std::isfinite(sp.min_v))
+        e["min"] = sp.min_v;
+    if (std::isfinite(sp.max_v))
+        e["max"] = sp.max_v;
     e["label"]        = sp.label;
     e["category"]     = sp.category;
     e["format"]       = sp.format;

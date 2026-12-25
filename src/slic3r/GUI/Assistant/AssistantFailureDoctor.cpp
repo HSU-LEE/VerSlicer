@@ -55,9 +55,9 @@ nlohmann::json AssistantFailureDoctor::printer_diagnostics_json()
 
     HMSQuery* hms_query = wxGetApp().get_hms_query();
     out["connected"]     = obj->is_online();
-    out["printer"]       = obj->get_dev_name();
+    // The user's names for the printer and the job stay here: the privacy notice
+    // does not list them, and the diagnosis does not need them.
     out["print_status"]  = obj->print_status;
-    out["task"]          = obj->subtask_name;
     out["progress_pct"]  = obj->mc_print_percent;
     out["stage"]         = obj->get_curr_stage().utf8_string();
 

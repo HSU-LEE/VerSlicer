@@ -27,6 +27,7 @@ private:
     void show_success_detail(size_t success_index);
     void on_failure_selection(wxListEvent& evt);
     void on_success_selection(wxListEvent& evt);
+    void give_feedback(const std::string& feedback);
     void on_helpful(wxCommandEvent&);
     void on_not_helpful(wxCommandEvent&);
     void on_reapply(wxCommandEvent&);

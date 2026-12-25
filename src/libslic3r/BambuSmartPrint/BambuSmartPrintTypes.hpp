@@ -26,6 +26,9 @@ enum class FailureCategory : int {
     Gcode,
     Network,
     UserCancelled,
+    // Neither of these is caused by print settings, so nothing is learned from them.
+    FilamentFeed, // AMS, spool or feeding path
+    Hardware,     // homing, heaters, fans, calibration
 };
 
 enum class RiskSeverity : int {
@@ -55,15 +58,19 @@ struct PendingLearningItem {
     int64_t     created_ms{ 0 };
 };
 
+// Measured on the placed model (rotation, scale and mirroring included). With several
+// objects or copies every value is the worst single one, except volume_mm3 (the total).
 struct ModelAnalysis {
     double volume_mm3{ 0.0 };
+    double max_part_volume_mm3{ 0.0 };  // largest single object
     double height_mm{ 0.0 };
     double max_xy_mm{ 0.0 };
-    double overhang_ratio{ 0.0 };       // 0..1 (mesh face ratio)
-    double overhang_face_ratio{ 0.0 };  // 0..1 area-weighted steep faces
-    double max_overhang_angle_deg{ 0.0 };
-    double min_xy_footprint_mm2{ 0.0 };
-    double first_layer_contact_ratio{ 0.0 }; // 0..1
+    double overhang_ratio{ 0.0 };       // same as overhang_face_ratio
+    double overhang_face_ratio{ 0.0 };  // 0..1, share of the surface that needs support (0 for a cube)
+    double max_overhang_angle_deg{ 0.0 }; // 0 = no overhang, 90 = flat ceiling
+    double min_xy_footprint_mm2{ 0.0 }; // outline seen from above
+    double first_layer_contact_ratio{ 0.0 }; // 0..1, share of the outline that rests on the bed; 0 = not analyzed
+    bool   large_flat_top{ false };
     bool   needs_brim{ false };
     bool   tall_narrow{ false };
     double aspect_ratio{ 0.0 };       // height / max_xy
@@ -73,7 +80,8 @@ struct ModelAnalysis {
     bool   fits_bed{ true };
     double bed_scale_factor{ 1.0 }; // 1.0 = fits; lower means scale down needed
     std::string suggested_orientation_hint;
-    std::string suggested_material; // PLA, PETG, ABS, TPU
+    std::string suggested_material; // the active filament's family, or a guess from the shape when unknown
+    std::string loaded_material;    // family the printer reports as loaded; empty = unknown (set by the GUI)
 
     // Phase 5 stability mirror fields (populated by GeometryAssessmentProducer; additive).
     bool   stability_known{ false };      // false => leave stability-based scoring untouched
@@ -113,7 +121,7 @@ struct PlateBatchEntry {
 struct PlateBatchSummary {
     std::vector<PlateBatchEntry> plates;
     int  plates_with_models{ 0 };
-    int  best_plate_index{ -1 };      // most changes or lowest readiness
+    int  best_plate_index{ -1 };      // most suggested changes; -1 when no plate has any
     int  highest_readiness_plate{ -1 };
     int  lowest_readiness_plate{ -1 };
     float average_readiness{ 0.f };
@@ -187,6 +195,12 @@ struct PrintFailureRecord {
     std::string failure_log_bundle_dir; // auto-captured artifacts on failure
 };
 
+// What Smart Print last wrote to a setting, so the next run does not adjust it again.
+struct AppliedSetting {
+    std::string value;       // serialized, as read back from the full config
+    float       bias{ 0.f }; // the learned adjustment included in it
+};
+
 struct PrinterLearningProfile {
     std::string printer_id;
     int total_prints{ 0 };
@@ -205,6 +219,14 @@ struct PrinterLearningProfile {
     int64_t last_failure_ms{ 0 };
     int64_t last_success_ms{ 0 };
     int64_t last_bias_decay_ms{ 0 };
+    std::map<std::string, AppliedSetting> applied_settings; // option key -> last applied value
+
+    // The latest print counted above. A report from the user corrects this print instead of adding one.
+    std::string last_job_key;
+    bool        last_job_failed{ false };
+    int64_t     last_job_ms{ 0 };
+    std::vector<std::string> last_job_reports;    // what the user already said about it
+    std::vector<std::string> last_job_categories; // failure categories already counted for it
 };
 
 } // namespace BambuSmartPrint

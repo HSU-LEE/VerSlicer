@@ -142,6 +142,14 @@ int main()
         lim.online = false;
         expect_true(!ok(R"({"type":"printer_control","target":"bed_temp","value":60})"), "pc offline");
         expect_true(AssistantActionRegistry::is_allowed_type("printer_control"), "pc registered");
+
+        // On a printer with two nozzles the text names the one that is heated.
+        PrinterControlRequest nozzle{PrinterControlTarget::NozzleTemp, 220};
+        const std::string plain = AssistantPrinterControl::describe(nozzle, false);
+        nozzle.extruder = 1;
+        expect_true(AssistantPrinterControl::describe(nozzle, false) == plain + " (left nozzle)", "pc names the left nozzle");
+        nozzle.extruder = 0;
+        expect_true(AssistantPrinterControl::describe(nozzle, false) == plain + " (right nozzle)", "pc names the right nozzle");
     }
 
     // Failure doctor: error codes map to the module that raised them.
@@ -170,9 +178,14 @@ int main()
         }
         const int min_pass = std::getenv("ASSISTANT_EVAL_MIN_PASS") ? std::atoi(std::getenv("ASSISTANT_EVAL_MIN_PASS")) : -1;
         std::cout << "model accuracy over " << cases.size() << " golden cases (" << records.size() << " log records)\n";
-        for (const auto& [model, s] : AssistantEvalGrader::score_log(cases, records)) {
-            const int pct = s.total ? s.passed * 100 / s.total : 0;
-            std::cout << "  " << std::left << std::setw(24) << model << s.passed << "/" << s.total << "  (" << pct << "%)\n";
+        const auto log_scores = AssistantEvalGrader::score_log(cases, records);
+        // A wrong path or a log of other requests must not count as a pass.
+        expect_true(!log_scores.empty(), "ASSISTANT_EVAL_LOG has no reply to a golden case");
+        for (const auto& [model, s] : log_scores) {
+            // Unanswered cases count as failed, so three right answers are not 100%.
+            const int pct = cases.empty() ? 0 : s.passed * 100 / int(cases.size());
+            std::cout << "  " << std::left << std::setw(24) << model << s.passed << "/" << cases.size() << "  (" << pct << "%, " << s.total
+                      << " answered)\n";
             for (const auto& [id, reason] : s.failures)
                 std::cout << "      - " << id << ": " << reason << '\n';
             if (min_pass >= 0 && pct < min_pass) {

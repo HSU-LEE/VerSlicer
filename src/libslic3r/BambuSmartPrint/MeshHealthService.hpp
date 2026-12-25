@@ -19,6 +19,7 @@ namespace BambuSmartPrint {
 /** Health of one model volume. */
 struct MeshHealthVolumeReport {
     std::string                   volume_name;
+    int                           volume_index{ -1 }; // position in ModelObject::volumes
     MeshAssist::MeshHealthReport  report;
 };
 

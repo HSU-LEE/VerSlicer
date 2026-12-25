@@ -11,13 +11,20 @@
 #include "../I18N.hpp"
 #include "../MainFrame.hpp"
 #include "../MakerWorld/MakerWorldSearchService.hpp"
+#include "../PartPlate.hpp"
 #include "../Plater.hpp"
 #include "AssistantActionWorkflow.hpp"
 #include "AssistantActionExecutor.hpp"
 
+#include <chrono>
+
 namespace Slic3r { namespace GUI {
 
 namespace {
+
+// When this process started.
+const int64_t s_session_start_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+    std::chrono::system_clock::now().time_since_epoch()).count();
 
 static const char* kStepNames[] = { "printer", "plugin", "connect", "model" };
 
@@ -258,8 +265,12 @@ AssistantActionResult AssistantUserFlow::apply_flow_action(const nlohmann::json&
         return result;
     }
     if (type == "export_gcode") {
-        if (plater)
-            wxPostEvent(plater, SimpleEvent(EVT_GLTOOLBAR_EXPORT_GCODE));
+        PartPlate* plate = plater ? plater->get_partplate_list().get_curr_plate() : nullptr;
+        if (!plate || !plate->is_slice_result_valid()) {
+            result.message = "The plate is not sliced yet. Slice it first.";
+            return result;
+        }
+        wxPostEvent(plater, SimpleEvent(EVT_GLTOOLBAR_EXPORT_GCODE));
         BeginnerJourney::on_sent_or_exported();
         result.success          = true;
         result.effective_change = true;
@@ -271,7 +282,8 @@ AssistantActionResult AssistantUserFlow::apply_flow_action(const nlohmann::json&
             result.message = "Plater not available";
             return result;
         }
-        if (BambuSmartPrintService::instance().rollback_last_apply(plater)) {
+        // The list of changes is kept on disk. What an earlier session changed is not "the last change".
+        if (BambuSmartPrintService::instance().rollback_last_apply(plater, s_session_start_ms)) {
             refresh_smart_print_from_goal_session(plater);
             result.success          = true;
             result.effective_change = true;

@@ -41,18 +41,28 @@ MakerWorldCandidate to_scoring_candidate(const ModelCandidate& c)
     mc.design_id      = c.id;
     mc.title          = c.title;
     mc.author         = c.author;
+    mc.search_text    = c.search_text;
     mc.download_count = c.downloads;
     mc.login_required = c.login_required;
     return mc;
 }
 
-int legacy_raw_score(const ModelCandidate&           c,
-                     const std::vector<std::string>& tokens,
-                     const std::string&              phrase_lower,
-                     bool                            deprioritize_login_required)
+std::string ascii_lower(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return s;
+}
+
+/** Text score for the query, or for its English translation when that fits better:
+ *  a Korean query shares no words with an English title. */
+int legacy_raw_score(const ModelCandidate& c, const ModelSearchQuery& query, bool deprioritize_login_required)
 {
     const MakerWorldCandidate mc = to_scoring_candidate(c);
-    return score_candidate(mc, tokens, phrase_lower, deprioritize_login_required);
+    int score = score_candidate(mc, tokenize_query(query.normalized_text), ascii_lower(query.normalized_text), deprioritize_login_required);
+    if (!query.translated_english.empty())
+        score = std::max(score, score_candidate(mc, tokenize_query(query.translated_english), ascii_lower(query.translated_english),
+                                                deprioritize_login_required));
+    return score;
 }
 
 std::string format_count(int n)
@@ -184,13 +194,9 @@ double CandidateRanker::normalize_ai_confidence(double ai_confidence)
 
 double CandidateRanker::score_text_relevance(const ModelCandidate& candidate, const ModelSearchQuery& query)
 {
-    const auto  tokens = tokenize_query(query.normalized_text);
-    std::string phrase = query.normalized_text;
-    std::transform(phrase.begin(), phrase.end(), phrase.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     // deprioritize_login_required = false: login handling is a separate,
     // configurable term in multi-signal mode (login_penalty).
-    const int raw = legacy_raw_score(candidate, tokens, phrase, false);
+    const int raw = legacy_raw_score(candidate, query, false);
     return clamp01(static_cast<double>(raw) / kTextScoreScale);
 }
 
@@ -201,19 +207,15 @@ void CandidateRanker::rank_in_place(std::vector<ModelCandidate>& candidates,
     if (candidates.empty())
         return;
 
-    const auto  tokens = tokenize_query(query.normalized_text);
-    std::string phrase = query.normalized_text;
-    std::transform(phrase.begin(), phrase.end(), phrase.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     const bool korean = query.contains_cjk;
 
     for (auto& c : candidates) {
         if (config.legacy_mode) {
             // Exact legacy ordering: raw MakerWorld score with login penalty baked
             // in (deprioritize == true), tie-broken by downloads below.
-            c.composite_score = static_cast<double>(legacy_raw_score(c, tokens, phrase, true));
+            c.composite_score = static_cast<double>(legacy_raw_score(c, query, true));
         } else {
-            const double t   = clamp01(static_cast<double>(legacy_raw_score(c, tokens, phrase, false)) / kTextScoreScale);
+            const double t   = clamp01(static_cast<double>(legacy_raw_score(c, query, false)) / kTextScoreScale);
             const double d   = normalize_downloads(c.downloads);
             const double l   = normalize_likes(c.likes);
             const double r   = normalize_recency(c.update_date);

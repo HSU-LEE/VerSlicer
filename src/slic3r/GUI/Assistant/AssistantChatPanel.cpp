@@ -6,6 +6,7 @@
 #include "AssistantActionExecutor.hpp"
 #include "AssistantActionPipeline.hpp"
 #include "AssistantIntentContext.hpp"
+#include "AssistantJsonUtil.hpp"
 #include "AssistantModelPick.hpp"
 #include "AssistantActionWorkflow.hpp"
 #include "AssistantAgentGoalPlanner.hpp"
@@ -63,9 +64,9 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#include <regex>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 
 namespace Slic3r { namespace GUI {
 
@@ -77,15 +78,6 @@ constexpr const char* kModeAssist        = "assist";
 constexpr const char* kModeQuestion      = "question";
 constexpr int         kMaxModelPollFailures = 12;
 constexpr size_t      kMaxContextChars      = 48000;
-
-std::string extract_first_url_from_text(const std::string& text)
-{
-    static const std::regex link_re(R"((https?://[^\s]+))", std::regex::icase);
-    std::smatch m;
-    if (std::regex_search(text, m, link_re))
-        return m[1].str();
-    return {};
-}
 
 std::string last_user_request_text(const std::vector<AssistantMessage>& messages)
 {
@@ -595,14 +587,13 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
     ChatGptAccountBar::Callbacks account_cb;
     account_cb.notify = [this](const wxString& text) {
         append_chat(_L("System"), text);
-        set_status_text(text);
+        set_status_text(text.BeforeFirst('\n'));
     };
     account_cb.format_error = [](const std::string& raw) { return format_chat_error(raw); };
     account_cb.signed_in    = [this]() {
-        const wxString ready = AiLocale::text("ChatGPT is connected. Describe the result you want and send it.\nTry: \"Make this stronger\" · \"Rotate it 45 degrees\" · \"Turn on supports\" · \"Print me a dragon\" · \"My print failed\"");
-        append_chat(_L("System"), ready);
+        refresh_connected_ui();
         update_system_welcome_in_chat();
-        set_status_text(ready);
+        set_status_text(_L("Ready"));
         m_model_poll_failures = 0;
         refresh_models();
         focus_input();
@@ -611,6 +602,7 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
         m_available_models.clear();
         m_model.clear();
         update_model_label_ui();
+        refresh_connected_ui();
         update_system_welcome_in_chat();
         set_status_text(AiLocale::text("ChatGPT signed out."));
     };
@@ -621,19 +613,19 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
     m_account_bar = std::make_unique<ChatGptAccountBar>(m_body, row_h, std::move(account_cb));
 
     auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
-    m_mode_label = new wxStaticText(m_body, wxID_ANY, _L("Mode"));
-    m_mode_label->SetForegroundColour(SlicePilotUi::Theme::text_muted());
-    m_mode_label->SetFont(Label::Body_13);
-    m_mode_combo = new ComboBox(m_body, wxID_ANY, wxEmptyString, wxDefaultPosition,
-                                wxDefaultSize, 0, nullptr, wxCB_READONLY);
-    SlicePilotUi::style_orca_combobox(m_mode_combo);
-    m_mode_combo->SetFont(Label::Body_13);
-    m_mode_combo->GetDropDown().SetFont(Label::Body_13);
-    m_mode_combo->SetMinSize(wxSize(FromDIP(88), row_h));
-    m_mode_combo->SetMaxSize(wxSize(-1, row_h));
-    m_mode_combo->Append(AiLocale::text("Question"));
-    m_mode_combo->Append(AiLocale::text("Apply"));
-    SlicePilotUi::sync_combobox_selection(m_mode_combo, 1);
+    // Two buttons side by side, like the Global / Objects switch: both choices are always visible.
+    const auto mode_button = [&](const wxString& label, const wxString& tip, bool apply) {
+        auto* btn = new Button(m_body, label);
+        btn->SetToolTip(tip);
+        btn->SetMinSize(wxSize(FromDIP(64), row_h));
+        btn->Bind(wxEVT_BUTTON, [this, apply](wxCommandEvent&) {
+            if (!m_busy)
+                set_assistant_mode(apply);
+        });
+        return btn;
+    };
+    m_explain_btn = mode_button(_L("Explain"), _L("Only explains. Nothing in the slicer is changed."), false);
+    m_change_btn  = mode_button(_L("Change"), _L("Makes the changes you ask for. You see settings before they are applied."), true);
 
     m_reset_btn = new Button(m_body, AiLocale::text("New chat"));
     SlicePilotUi::style_secondary_button(m_reset_btn);
@@ -649,9 +641,6 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
         const int reset_w = std::max(te.x + FromDIP(20), FromDIP(56));
         m_reset_btn->SetMinSize(wxSize(reset_w, row_h));
     }
-    const int label_w = std::max(model_key->GetBestSize().x, m_mode_label->GetBestSize().x);
-    model_key->SetMinSize(wxSize(label_w, -1));
-    m_mode_label->SetMinSize(wxSize(label_w, -1));
     const int reset_w = std::max(m_reset_btn->GetMinSize().x, m_reset_btn->GetBestSize().x);
     m_reset_btn->SetMinSize(wxSize(reset_w, row_h));
 
@@ -659,11 +648,10 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
     // The text labels move into tooltips so the narrow docked panel keeps
     // its height for the conversation.
     model_key->Hide();
-    m_mode_label->Hide();
-    m_mode_combo->SetToolTip(AiLocale::text("Question: explanations only. Apply: the assistant changes the slicer."));
     m_model_combo->SetToolTip(AiLocale::text("ChatGPT model"));
     (void) model_row;
-    mode_row->Add(m_mode_combo, 2, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+    mode_row->Add(m_explain_btn, 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+    mode_row->Add(m_change_btn, 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
     mode_row->AddSpacer(gap);
     mode_row->Add(m_model_combo, 3, wxEXPAND | wxALIGN_CENTER_VERTICAL);
     mode_row->AddSpacer(gap);
@@ -871,15 +859,6 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
     if (m_collapse_btn)
         m_collapse_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { set_collapsed(!m_collapsed); });
 
-    m_mode_combo->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent& e) {
-        m_apply_mode = e.GetSelection() != 0;
-        save_settings();
-        refresh_mode_ui();
-        if (!m_messages.empty())
-            m_messages.front() = {"system", AssistantActionExecutor::build_system_prompt(m_apply_mode)};
-        update_system_welcome_in_chat();
-        e.Skip();
-    });
     m_model_combo->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent& e) {
         const int sel = e.GetSelection();
         if (sel >= 0 && sel < static_cast<int>(m_model_combo->GetCount())) {
@@ -894,6 +873,7 @@ AssistantChatPanel::AssistantChatPanel(wxWindow* parent, bool show_header)
     m_pipeline_stop_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { cancel_inflight(); });
 
     load_settings();
+    refresh_connected_ui();
     update_send_button_chrome();
     refresh_voice_button();
     reset_conversation();
@@ -1006,13 +986,34 @@ void AssistantChatPanel::commit_thinking_block()
         m_history_list->commit_pending();
 }
 
+namespace {
+bool s_next_submit_only_explains = false;
+} // namespace
+
+void AssistantChatPanel::next_submit_only_explains()
+{
+    s_next_submit_only_explains = true;
+}
+
 void AssistantChatPanel::submit_text_and_send(const wxString& text)
 {
+    const bool only_explain = std::exchange(s_next_submit_only_explains, false);
     if (!m_input_ctrl)
         return;
+    if (m_busy) {
+        // Sending now would press Stop on the running job.
+        append_chat(_L("System"), _L("The assistant is still working. Ask this again when it is done."));
+        return;
+    }
+    const wxString draft = m_input_ctrl->GetValue();
     m_input_ctrl->SetValue(text);
+    m_only_explain_once = only_explain;
     wxCommandEvent evt;
     on_send(evt);
+    m_only_explain_once = false;
+    // Sent: give back what the user was typing.
+    if (!draft.empty() && m_input_ctrl->GetValue().empty())
+        m_input_ctrl->SetValue(draft);
 }
 
 void AssistantChatPanel::set_input_text(const wxString& text)
@@ -1089,8 +1090,6 @@ void AssistantChatPanel::load_settings()
         m_apply_mode = false;
     else
         m_apply_mode = true;
-    if (m_mode_combo)
-        SlicePilotUi::sync_combobox_selection(m_mode_combo, m_apply_mode ? 1 : 0);
     refresh_mode_ui();
 }
 
@@ -1107,20 +1106,29 @@ void AssistantChatPanel::save_settings()
 wxString AssistantChatPanel::system_welcome_message() const
 {
     if (!ChatGptAccount::linked()) {
-        return AiLocale::text("Connect a ChatGPT account to start. Press Connect ChatGPT, sign in in the browser, then allow access.");
+        return _L("The assistant answers questions about printing and changes settings for you. It uses your ChatGPT Plus or Pro "
+                  "account: press Connect ChatGPT above to start.");
     }
     if (m_apply_mode) {
-        return _L("Apply mode: say what you want — rotate, resize, make it stronger, fix warping, and more.");
+        return _L("Say what you want: rotate it, make it stronger, stop the corners lifting. You see settings before they are applied.");
     }
-    return _L("Question mode: ask anything about printing. Nothing will be changed — you'll get a plain-language explanation.");
+    return _L("Ask anything about printing. Nothing will be changed.");
 }
 
 void AssistantChatPanel::refresh_mode_ui()
 {
-    if (m_mode_combo) {
-        const int sel = m_apply_mode ? 1 : 0;
-        if (m_mode_combo->GetSelection() != sel)
-            SlicePilotUi::sync_combobox_selection(m_mode_combo, sel);
+    for (Button* btn : {m_explain_btn, m_change_btn}) {
+        if (!btn)
+            continue;
+        const bool selected = (btn == m_change_btn) == m_apply_mode;
+        if (selected)
+            SlicePilotUi::style_primary_button(btn);
+        else
+            SlicePilotUi::style_secondary_button(btn);
+        btn->SetStyle(selected ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Parameter);
+        btn->SetFont(Label::Body_13);
+        btn->SetMinSize(wxSize(FromDIP(64), FromDIP(28)));
+        btn->Refresh();
     }
     if (m_input_ctrl) {
         if (m_apply_mode) {
@@ -1148,10 +1156,55 @@ void AssistantChatPanel::update_input_hint()
     m_input_ctrl->SetToolTip(hint == m_input_hint_full ? wxString{} : m_input_hint_full);
 }
 
-void AssistantChatPanel::set_status_text(const wxString& text)
+void AssistantChatPanel::refresh_connected_ui()
+{
+    // Before the account is connected there is one thing to do, and the connect
+    // button already says it: no model list and no status line.
+    const bool linked = ChatGptAccount::linked();
+    if (m_model_combo)
+        m_model_combo->Show(linked);
+    if (m_status_host)
+        m_status_host->Show(linked && !m_busy);
+    if (m_body)
+        m_body->Layout();
+}
+
+void AssistantChatPanel::show_examples()
+{
+    if (!m_history_list)
+        return;
+    const std::vector<wxString> examples = m_apply_mode
+        ? std::vector<wxString>{_L("Will this print well?"), _L("Make it stronger"), _L("Rotate it 45 degrees")}
+        : std::vector<wxString>{_L("What is a brim?"), _L("When do I need supports?"), _L("Why do corners lift?")};
+    m_history_list->set_quick_replies(examples, [this](const wxString& text) { submit_text_and_send(text); });
+}
+
+void AssistantChatPanel::undo_last_change()
+{
+    if (m_busy)
+        return;
+    const AssistantActionResult r = AssistantUserFlow::apply_flow_action({{"type", "rollback_apply"}}, wxGetApp().plater());
+    if (r.success) {
+        const wxString note = _L("Put the last settings back.");
+        append_chat(_L("Assistant"), note);
+        remember_turn("assistant", into_u8(note));
+    }
+}
+
+void AssistantChatPanel::remember_turn(const char* role, const std::string& text)
+{
+    constexpr size_t kTurns = 8, kChars = 1500;
+    m_conversation.push_back({role, assistant_utf8_prefix(text, kChars)});
+    if (m_conversation.size() > kTurns)
+        m_conversation.erase(m_conversation.begin(), m_conversation.end() - kTurns);
+}
+
+void AssistantChatPanel::set_status_text(const wxString& text, bool show_unlinked)
 {
     if (!m_status)
         return;
+    if (m_status_host && !m_busy && !ChatGptAccount::linked())
+        m_status_host->Show(show_unlinked);
     // Single-line status; long text ellipsizes (wxST_ELLIPSIZE_END) with the
     // full message available as a tooltip.
     wxString label = text;
@@ -1174,9 +1227,9 @@ void AssistantChatPanel::set_assistant_mode(bool apply_mode)
     m_apply_mode = apply_mode;
     save_settings();
     refresh_mode_ui();
-    if (!m_messages.empty())
-        m_messages.front() = {"system", AssistantActionExecutor::build_system_prompt(m_apply_mode)};
     update_system_welcome_in_chat();
+    if (m_conversation.empty())
+        show_examples();
 }
 
 void AssistantChatPanel::update_system_welcome_in_chat()
@@ -1191,14 +1244,20 @@ void AssistantChatPanel::reset_conversation()
     ++m_request_gen;
     if (m_assist_controller && m_assist_controller->is_running())
         m_assist_controller->cancel();
+    // Before the history is cleared: it says "Cancelled." in the chat. A job that waits for
+    // an answer would take the next message as that answer.
+    if (m_orchestrator && m_orchestrator->is_active())
+        m_orchestrator->cancel();
     set_busy(false);
     hide_pipeline_progress();
+    m_conversation.clear();
     m_messages.clear();
     m_messages.push_back({"system", AssistantActionExecutor::build_system_prompt(m_apply_mode)});
     m_stream_buf.clear();
     if (m_history_list)
         m_history_list->clear();
     append_chat(_L("System"), system_welcome_message());
+    show_examples();
     if (!ChatGptAccount::linked())
         set_status_text(AiLocale::text("Connect a ChatGPT account."));
     else
@@ -1207,10 +1266,8 @@ void AssistantChatPanel::reset_conversation()
 
 void AssistantChatPanel::ensure_assistant_ready()
 {
-    if (!ChatGptAccount::linked()) {
-        set_status_text(AiLocale::text("Connect a ChatGPT account."));
+    if (!ChatGptAccount::linked())
         return;
-    }
     refresh_models();
 }
 
@@ -1277,7 +1334,7 @@ MakerWorldFlowUiCallbacks AssistantChatPanel::makerworld_flow_callbacks()
             if (auto* panel = weak.get()) {
                 const wxString last = panel->m_history_list ? panel->m_history_list->last_assistant_text()
                                                             : wxString{};
-                panel->set_status_text(completion_status_for_reply(last, panel->m_apply_mode));
+                panel->set_status_text(completion_status_for_reply(last, panel->m_turn_apply));
             }
         });
     };
@@ -1334,7 +1391,7 @@ AIPipeline::PrintJobUiCallbacks AssistantChatPanel::orchestrator_ui_callbacks()
                 panel->hide_pipeline_progress();
                 const wxString last = panel->m_history_list ? panel->m_history_list->last_assistant_text()
                                                             : wxString{};
-                panel->set_status_text(completion_status_for_reply(last, panel->m_apply_mode));
+                panel->set_status_text(completion_status_for_reply(last, panel->m_turn_apply));
             }
         });
     };
@@ -1402,7 +1459,7 @@ bool AssistantChatPanel::start_orchestrator_find_and_print(const std::string& qu
         m_orchestrator = std::make_unique<AIPipeline::PrintJobOrchestrator>();
     if (m_orchestrator->is_active())
         return false;
-    return m_orchestrator->start(query, this, m_apply_mode, orchestrator_ui_callbacks());
+    return m_orchestrator->start(query, this, m_turn_apply, orchestrator_ui_callbacks());
 }
 
 bool AssistantChatPanel::maybe_start_orchestrator_job(nlohmann::json& root, const std::string& user_req)
@@ -1432,7 +1489,7 @@ bool AssistantChatPanel::maybe_start_orchestrator_job(nlohmann::json& root, cons
 
         const std::string query     = action.value("query", std::string{});
         const std::string utterance  = query.empty() ? user_req : query;
-        if (m_orchestrator->start(utterance, this, m_apply_mode, orchestrator_ui_callbacks()))
+        if (m_orchestrator->start(utterance, this, m_turn_apply, orchestrator_ui_callbacks()))
             started = true;
         else
             kept.push_back(action);
@@ -1448,8 +1505,9 @@ void AssistantChatPanel::set_busy(bool busy)
         update_send_button_chrome();
     if (m_reset_btn)
         m_reset_btn->Enable(!busy);
-    if (m_mode_combo)
-        m_mode_combo->Enable(!busy);
+    for (Button* btn : {m_explain_btn, m_change_btn})
+        if (btn)
+            btn->Enable(!busy);
     if (m_model_combo)
         m_model_combo->Enable(!busy);
     if (m_account_bar)
@@ -1477,7 +1535,7 @@ void AssistantChatPanel::set_busy(bool busy)
         // and the token preview, which the final reply replaces.
         commit_thinking_block();
         if (m_status_host) {
-            m_status_host->Show(true);
+            m_status_host->Show(ChatGptAccount::linked());
             if (m_body)
                 m_body->Layout();
         }
@@ -1551,10 +1609,10 @@ std::string AssistantChatPanel::build_send_user_message(const wxString& user_tex
             ++user_turns;
 
     const bool attach_context =
-        (user_turns == 0) || (m_apply_mode ? (user_turns % 2 == 0) : (user_turns % 4 == 0));
+        (user_turns == 0) || (m_turn_apply ? (user_turns % 2 == 0) : (user_turns % 4 == 0));
 
     std::string user_msg = user_text.utf8_string();
-    if (!m_apply_mode) {
+    if (!m_turn_apply) {
         const bool ko = AiLocale::korean();
         user_msg = ai_catalog_text("Question (explain only — do not change slicer settings):\n") + user_msg;
     }
@@ -1566,7 +1624,7 @@ std::string AssistantChatPanel::build_send_user_message(const wxString& user_tex
         context = AssistantActionExecutor::fit_context_json_to_limit(std::move(context), kMaxContextChars);
         user_msg = std::string("Current slicer context (JSON):\n") + context + "\n\nUser request:\n" + user_msg;
     }
-    if (m_apply_mode) {
+    if (m_turn_apply) {
         try {
             const nlohmann::json digest = AssistantAgentStateService::config_digest(user_utf8);
             user_msg += std::string("\n\nConfig digest (JSON):\n") + digest.dump(2);
@@ -1577,11 +1635,33 @@ std::string AssistantChatPanel::build_send_user_message(const wxString& user_tex
     return user_msg;
 }
 
-bool AssistantChatPanel::route_assist_loop(const std::string& user_msg, const std::string& user_utf8, bool plate_has_model)
+bool AssistantChatPanel::route_model_link(const wxString& user_text)
 {
-    if (!AssistRouter::should_use_assist_loop(user_utf8, m_apply_mode, plate_has_model))
+    // A pasted model link is a request to open it; that needs no AI. The import asks before it downloads.
+    // A question about a link, or a link with other wishes, goes to the assistant.
+    const std::string text = user_text.utf8_string();
+    const std::string url  = first_link(text);
+    if (url.empty() || !(is_makerworld_host_url(url) || is_direct_model_url(url)) || (m_orchestrator && m_orchestrator->is_active()))
         return false;
-    m_messages.push_back({"user", user_msg});
+    std::string rest = text;
+    boost::erase_first(rest, url);
+    boost::trim(rest);
+    if (rest.size() > 24 || AssistantModeJudge::judge(rest, /*apply_mode*/ true) == std::optional<bool>(false))
+        return false;
+    m_input_ctrl->Clear();
+    append_chat(_L("You"), user_text);
+    remember_turn("user", text);
+    m_turn_apply = true;
+    MakerWorldImportFlow::run_import_from_user_text(this, url, /*apply_mode*/ true, makerworld_flow_callbacks());
+    return true;
+}
+
+bool AssistantChatPanel::route_assist_loop(const std::string& user_utf8, bool plate_has_model)
+{
+    if (!AssistRouter::should_use_assist_loop(user_utf8, m_turn_apply, plate_has_model))
+        return false;
+    // The agent builds its own message; keep the plain words for later questions.
+    m_messages.push_back({"user", user_utf8});
     trim_message_history();
     start_assist_loop_turn(user_utf8);
     return true;
@@ -1594,7 +1674,7 @@ void AssistantChatPanel::dispatch_single_shot_chat(const std::string& user_msg, 
 
     set_busy(true);
     const bool ko_fast = AiLocale::korean();
-    if (m_apply_mode) {
+    if (m_turn_apply) {
         append_thinking_line(wxString::FromUTF8(assistant_thinking_goal_intro(user_utf8, ko_fast)));
         append_thinking_line(AiLocale::text("Preparing and applying changes…"));
     } else {
@@ -1672,7 +1752,7 @@ void AssistantChatPanel::toggle_voice()
     if (!app.assistant_voice_input)
         app.assistant_voice_input = create_assistant_voice_input();
     if (!app.assistant_voice_input) {
-        set_status_text(_L("Voice input is only available on macOS."));
+        set_status_text(_L("Voice input is only available on macOS."), /*show_unlinked*/ true);
         return;
     }
 
@@ -1685,7 +1765,7 @@ void AssistantChatPanel::toggle_voice()
             auto* panel = dynamic_cast<AssistantChatPanel*>(weak.get());
             if (!panel)
                 return;
-            panel->set_status_text(wxString::FromUTF8(err));
+            panel->set_status_text(wxString::FromUTF8(err), /*show_unlinked*/ true);
             panel->refresh_voice_button();
         });
     });
@@ -1700,17 +1780,18 @@ void AssistantChatPanel::toggle_voice()
                 return;
             panel->refresh_voice_button();
             panel->set_input_text(wxString::FromUTF8(text));
-            panel->set_status_text(_L("Voice text is in the box. Check it, then send."));
+            panel->set_status_text(_L("Voice text is in the box. Check it, then send."), /*show_unlinked*/ true);
             panel->focus_input();
         });
     });
 
     if (app.assistant_voice_input->is_listening()) {
         app.assistant_voice_input->stop();
-        set_status_text(_L("Processing voice…"));
+        set_status_text(_L("Processing voice…"), /*show_unlinked*/ true);
     } else {
         app.assistant_voice_input->start();
-        set_status_text(_L("Listening… Tap Mic again when you are done."));
+        if (app.assistant_voice_input->is_listening())
+            set_status_text(_L("Listening… Tap Mic again when you are done."), /*show_unlinked*/ true);
     }
     refresh_voice_button();
 }
@@ -1725,7 +1806,13 @@ void AssistantChatPanel::on_send(wxCommandEvent&)
     if (user_text.empty())
         return;
 
+    if (route_model_link(user_text))
+        return;
+
     if (!ChatGptAccount::linked()) {
+        // Pressing Send again while the browser is open must not cancel the sign-in.
+        if (m_account_bar->signing_in())
+            return;
         append_chat(_L("System"), AiLocale::text("ChatGPT is not connected yet. Your text stays in the box while the browser opens."));
         m_account_bar->toggle();
         return;
@@ -1750,23 +1837,28 @@ void AssistantChatPanel::on_send(wxCommandEvent&)
         return;
     (void) plate_has_model;
 
-    // The selected mode stays the user's default, but the request decides:
-    // a change request in Question mode or a pure question in Apply mode
-    // switches the mode (visible in the selector) before sending.
-    if (const auto want_apply = AssistantModeJudge::judge(user_utf8, m_apply_mode)) {
-        set_assistant_mode(*want_apply);
-        append_thinking_line(*want_apply ? AiLocale::text("Switched to Apply mode for this request.")
-                                         : AiLocale::text("Switched to Question mode: this only needs an answer."));
+    // The selected mode is the user's default. The request decides for this one
+    // message: a change request is carried out and a pure question is only answered.
+    m_turn_apply = m_apply_mode;
+    if (m_only_explain_once) {
+        m_turn_apply = false;
+    } else if (const auto want_apply = AssistantModeJudge::judge(user_utf8, m_apply_mode)) {
+        m_turn_apply = *want_apply;
+        append_thinking_line(*want_apply ? _L("This asks for a change, so I will make it.")
+                                         : _L("This only needs an answer. Nothing will be changed."));
     }
-
-    std::string user_msg = build_send_user_message(user_text, user_utf8);
+    if (!m_messages.empty())
+        m_messages.front() = {"system", AssistantActionExecutor::build_system_prompt(m_turn_apply)};
 
     if (!m_available_models.empty())
         m_model = resolve_installed_model(m_available_models, m_model);
 
-    if (route_assist_loop(user_msg, user_utf8, plate_has_model))
+    if (route_assist_loop(user_utf8, plate_has_model)) {
+        remember_turn("user", user_utf8);
         return;
-    dispatch_single_shot_chat(user_msg, user_utf8);
+    }
+    dispatch_single_shot_chat(build_send_user_message(user_text, user_utf8), user_utf8);
+    remember_turn("user", user_utf8);
 }
 
 void AssistantChatPanel::start_assist_loop_turn(const std::string& user_utf8)
@@ -1782,7 +1874,7 @@ void AssistantChatPanel::start_assist_loop_turn(const std::string& user_utf8)
 
     const auto alive = m_alive;
     m_assist_controller->run_goal(
-        user_utf8, assistant_execution_policy_for_assist_loop(), this,
+        user_utf8, m_conversation, assistant_execution_policy_for_assist_loop(), this,
         AssistantAgentCallbacks{
             [alive, this](const wxString& line) {
                 if (!alive->load())
@@ -1805,7 +1897,19 @@ void AssistantChatPanel::on_assist_loop_finished(const AssistantAgentRunResult& 
 
     set_busy(false);
 
-    const bool ko = AiLocale::korean();
+    if (result.error) {
+        const wxString text = format_chat_error(result.final_message);
+        append_chat_message(ChatMessageRole::Assistant, text, ChatMessageKind::Error);
+        set_status_text(text);
+        // The saved sign-in may just have been rejected: offer Connect again.
+        if (m_account_bar)
+            m_account_bar->refresh();
+        refresh_connected_ui();
+        if (result.settings_changed)
+            m_history_list->set_quick_replies({_L("Undo")}, [this](const wxString&) { undo_last_change(); });
+        return;
+    }
+
     wxString   display;
     const std::string visible = chat_visible_reply(result.final_message);
     if (!visible.empty())
@@ -1819,8 +1923,11 @@ void AssistantChatPanel::on_assist_loop_finished(const AssistantAgentRunResult& 
 
     m_messages.push_back({"assistant", into_u8(display)});
     trim_message_history();
+    remember_turn("assistant", into_u8(display));
     append_chat(_L("Assistant"), display);
-    set_status_text(completion_status_for_reply(display, m_apply_mode));
+    if (result.settings_changed)
+        m_history_list->set_quick_replies({_L("Undo")}, [this](const wxString&) { undo_last_change(); });
+    set_status_text(result.cancelled ? _L("Cancelled.") : completion_status_for_reply(display, m_turn_apply));
 }
 
 void AssistantChatPanel::retry_last_chat_simple()
@@ -1868,8 +1975,9 @@ void AssistantChatPanel::on_models_loaded(const std::vector<std::string>& models
             // instead of retrying with a dead token.
             if (m_account_bar)
                 m_account_bar->refresh();
+            refresh_connected_ui();
             update_system_welcome_in_chat();
-            set_status_text(format_chat_error(error));
+            set_status_text(format_chat_error(error), /*show_unlinked*/ true);
             return;
         }
         ++m_model_poll_failures;
@@ -1932,7 +2040,11 @@ void AssistantChatPanel::on_chat_response_impl(const std::string& assistant_text
             retry_last_chat_simple();
             return;
         }
-        append_chat(_L("Assistant"), format_chat_error(error));
+        append_chat_message(ChatMessageRole::Assistant, format_chat_error(error), ChatMessageKind::Error);
+        // The saved sign-in may just have been rejected: offer Connect again.
+        if (m_account_bar)
+            m_account_bar->refresh();
+        refresh_connected_ui();
         set_status_text(format_chat_error(error));
         return;
     }
@@ -1958,41 +2070,44 @@ void AssistantChatPanel::on_chat_response_impl(const std::string& assistant_text
     wxString display;
     try {
         nlohmann::json root;
-        if (!m_apply_mode) {
+        if (!m_turn_apply) {
             try {
                 root = AssistantActionPipeline::extract_from_assistant_text(assistant_text);
             } catch (...) {
                 display = wxString::FromUTF8(assistant_text);
-                push_assistant_history_stub(m_messages,
-                    "(question mode — assistant reply omitted from history due to parse error)");
+                push_assistant_history_stub(m_messages, assistant_text);
                 trim_message_history();
+                remember_turn("assistant", assistant_text);
                 append_chat(_L("Assistant"), display);
-                set_status_text(completion_status_for_reply(display, m_apply_mode));
+                set_status_text(completion_status_for_reply(display, m_turn_apply));
                 return;
             }
         } else {
             root = AssistantActionPipeline::extract_from_assistant_text(assistant_text);
         }
         const std::string user_req = last_user_request_text(m_messages);
-        if (m_apply_mode)
+        if (m_turn_apply)
             BambuSmartPrint::PrintGoalSession::instance().merge_goal(
                 BambuSmartPrint::PrintPlanner::parse_goal(user_req));
         AssistantPipelineOptions opt;
-        opt.apply_mode          = m_apply_mode;
+        opt.apply_mode          = m_turn_apply;
         opt.include_makerworld  = true;
-        opt.question_mode_strip = !m_apply_mode;
+        opt.question_mode_strip = !m_turn_apply;
         opt.user_request        = user_req;
         const AssistantPipelineResult piped = AssistantActionPipeline::process_actions(root, opt);
         const AssistantActionSanitizeResult& sanitized = piped.sanitized;
-        if (!m_apply_mode)
+        if (!m_turn_apply)
             AssistantActionPipeline::strip_actions_for_question_history(root);
 
-        if (root.contains("message") && root["message"].is_string()) {
+        if (!m_turn_apply && root.contains("recovered")) {
+            // Not a JSON reply but an explanation that lists settings: show it as written.
+            display = wxString::FromUTF8(assistant_text);
+        } else if (root.contains("message") && root["message"].is_string()) {
             display = wxString::FromUTF8(root["message"].get<std::string>());
         } else {
             display = _L("OK.");
         }
-        m_messages.push_back({"assistant", assistant_history_content(assistant_text, m_apply_mode)});
+        m_messages.push_back({"assistant", assistant_history_content(assistant_text, m_turn_apply)});
         trim_message_history();
 
         // Phase 3 (flag-gated): a full "find and print" intent is driven end-to-end
@@ -2005,17 +2120,17 @@ void AssistantChatPanel::on_chat_response_impl(const std::string& assistant_text
         }
 
         const auto mw_callbacks         = makerworld_flow_callbacks();
-        const bool makerworld_handled = process_makerworld_actions(root, this, m_apply_mode, user_req, mw_callbacks);
+        const bool makerworld_handled = process_makerworld_actions(root, this, m_turn_apply, user_req, mw_callbacks);
 
         if (makerworld_handled
             && (!root.contains("actions") || !root["actions"].is_array() || root["actions"].empty())) {
             append_chat(_L("Assistant"), display);
             if (!m_busy)
-                set_status_text(completion_status_for_reply(display, m_apply_mode));
+                set_status_text(completion_status_for_reply(display, m_turn_apply));
             return;
         }
 
-        if (m_apply_mode) {
+        if (m_turn_apply) {
             const AssistantExecutionPolicy policy = assistant_execution_policy_for_assist_mode();
             nlohmann::json              exec_root = root;
             if (sanitized.blocked_count > 0
@@ -2057,13 +2172,14 @@ void AssistantChatPanel::on_chat_response_impl(const std::string& assistant_text
             display += "\n\n" + question_mode_actions_skipped_msg();
         }
     } catch (const std::exception& e) {
-        display = format_assistant_failure(e.what(), assistant_text, m_apply_mode);
+        display = format_assistant_failure(e.what(), assistant_text, m_turn_apply);
         push_assistant_history_stub(m_messages, parse_failure_history_stub(e.what()));
     }
 
     trim_message_history();
+    remember_turn("assistant", into_u8(display));
     append_chat(_L("Assistant"), display);
-    set_status_text(completion_status_for_reply(display, m_apply_mode));
+    set_status_text(completion_status_for_reply(display, m_turn_apply));
 }
 
 }} // namespace

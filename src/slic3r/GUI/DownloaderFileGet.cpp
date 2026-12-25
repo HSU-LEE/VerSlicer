@@ -215,6 +215,7 @@ void FileGet::priv::get_perform()
 		size_t written_previously = m_written;
 		size_t written_this_session = 0;
 		Http::get(m_url)
+			.tls_verify(true)
 			.size_limit(DOWNLOAD_SIZE_LIMIT) //more?
 		.set_range(range_string)
 		.on_header_callback([&](std::string header) {

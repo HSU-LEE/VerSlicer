@@ -1,6 +1,7 @@
 #include "PrintReadinessGate.hpp"
 #include "SlicePilotSetupHub.hpp"
 
+#include "../BambuConnect.hpp"
 #include "../DeviceCore/DevManager.h"
 #include "../GUI_App.hpp"
 #include "../GUI_Utils.hpp"
@@ -10,11 +11,10 @@
 #include "BambuSmartPrintService.hpp"
 #include "FirstPrintExperience.hpp"
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/BambuSmartPrint/AutoSettingsEngine.hpp"
 #include "libslic3r/PresetBundle.hpp"
 
 #include <wx/msgdlg.h>
-
-#include <cctype>
 
 namespace Slic3r { namespace GUI {
 
@@ -23,6 +23,12 @@ bool PrintReadinessGate::network_plugin_ready()
     if (!wxGetApp().app_config || !wxGetApp().app_config->get_bool("installed_networking"))
         return false;
     return wxGetApp().getAgent() != nullptr;
+}
+
+bool PrintReadinessGate::needs_network_plugin()
+{
+    // Bambu Connect sends the print itself: no plug-in and no printer bound in this app.
+    return !BambuConnect::preferred();
 }
 
 bool PrintReadinessGate::has_bound_printer()
@@ -42,40 +48,10 @@ bool PrintReadinessGate::try_fix_filament_mismatch(Plater* plater)
     if (!ready.filament_mismatch)
         return false;
 
-    PresetBundle* bundle = wxGetApp().preset_bundle;
-    const std::string hint = ready.suggested_filament_hint.empty()
-        ? ready.active_filament_hint
-        : ready.suggested_filament_hint;
-    if (hint.empty())
+    const std::string name = BambuSmartPrint::AutoSettingsEngine::suggest_filament_preset_name(
+        *wxGetApp().preset_bundle, BambuSmartPrintService::instance().last_mesh_analysis());
+    if (name.empty() || !BambuSmartPrintService::select_preset(plater, Preset::TYPE_FILAMENT, name))
         return false;
-
-    auto matches_hint = [&](const std::string& preset_name) {
-        if (preset_name.empty())
-            return false;
-        std::string lower = preset_name;
-        std::string h = hint;
-        for (char& c : lower)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        for (char& c : h)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return lower.find(h) != std::string::npos || h.find(lower) != std::string::npos;
-    };
-
-    const Preset* best = nullptr;
-    for (const Preset& p : bundle->filaments) {
-        if (!p.is_compatible)
-            continue;
-        if (matches_hint(p.name)) {
-            best = &p;
-            break;
-        }
-    }
-    if (!best)
-        return false;
-
-    bundle->filaments.select_preset_by_name(best->name, true);
-    plater->on_filament_change(0);
-    plater->update();
     BambuSmartPrintService::instance().refresh_plate_snapshot(plater);
     BambuSmartPrintService::instance().refresh_all_panels();
     return true;
@@ -129,7 +105,7 @@ PrintGateResult PrintReadinessGate::run(Plater* plater, wxWindow* parent)
     }
 
     bool slice_only = false;
-    if (!network_plugin_ready()) {
+    if (needs_network_plugin() && !network_plugin_ready()) {
         wxMessageDialog dlg(parent,
             _L("The Bambu Network plug-in is not installed.\n\n"
                "You can slice and save G-code now, or install the plug-in to send to the printer."),
@@ -147,7 +123,7 @@ PrintGateResult PrintReadinessGate::run(Plater* plater, wxWindow* parent)
         }
     }
 
-    if (!slice_only && network_plugin_ready() && !has_bound_printer()) {
+    if (!slice_only && needs_network_plugin() && !has_bound_printer()) {
         wxMessageDialog dlg(parent,
             _L("No printer is selected in the Device tab.\n\n"
                "Bind or select your printer, then press Print again."),

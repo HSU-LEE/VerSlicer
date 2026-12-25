@@ -7,6 +7,10 @@
 namespace Slic3r {
 namespace BambuSmartPrint {
 
+// Stable text key of a category ("adhesion"), used in every stored file.
+const char* failure_category_key(FailureCategory c);
+FailureCategory failure_category_from_key(const std::string& key);
+
 nlohmann::json diagnosis_to_json(const FailureDiagnosis& d);
 FailureDiagnosis diagnosis_from_json(const nlohmann::json& j);
 

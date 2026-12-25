@@ -1,5 +1,7 @@
 #include "SettingsOptimizer.hpp"
 #include "AutoSettingsEngine.hpp"
+#include "ConfigOptionRead.hpp"
+#include "PrinterLearningStore.hpp"
 #include "libslic3r/PrintConfig.hpp"
 
 #include <cstdlib>
@@ -8,48 +10,38 @@
 namespace Slic3r {
 namespace BambuSmartPrint {
 
-static bool apply_setting_change(DynamicPrintConfig& cfg, const SettingChange& fix, SettingChange& applied_out)
+// Applies one recommended fix. "+5" adds to every element; a plain value never undoes a more careful
+// setting the user already has (a slower speed, a wider brim).
+static void apply_fix(DynamicPrintConfig& cfg, const SettingChange& fix, std::vector<SettingChange>& changes)
 {
-    if (fix.key.empty() || !cfg.has(fix.key))
-        return false;
+    if (fix.key.empty() || fix.new_value.empty())
+        return;
+    const bool  relative = fix.new_value[0] == '+' || fix.new_value[0] == '-';
+    const float value    = float(std::atof(fix.new_value.c_str()));
 
-    std::string new_val = fix.new_value;
-    if (new_val.empty())
-        return false;
+    for (const std::string& key : smart_print_option_keys(cfg, fix.key)) {
+        SettingChange applied;
+        applied.key       = key;
+        applied.old_value = cfg.option(key)->serialize();
+        applied.reason    = fix.reason;
 
-    applied_out.key       = fix.key;
-    applied_out.old_value = cfg.option(fix.key)->serialize();
-    applied_out.reason    = fix.reason;
-
-    if (!new_val.empty() && new_val[0] == '+') {
-        const float delta = float(std::atof(new_val.c_str() + 1));
-        if (cfg.option(fix.key)->is_scalar()) {
-            switch (cfg.option(fix.key)->type()) {
-            case coFloat:
-            case coPercent: {
-                float v = float(cfg.opt_float(fix.key)) + delta;
-                cfg.set_key_value(fix.key, new ConfigOptionFloat(v));
-                applied_out.new_value = std::to_string(v);
-                return true;
-            }
-            case coInt: {
-                int v = cfg.opt_int(fix.key) + int(delta);
-                cfg.set_key_value(fix.key, new ConfigOptionInt(v));
-                applied_out.new_value = std::to_string(v);
-                return true;
-            }
-            default:
-                break;
+        const bool speed = key.find("speed") != std::string::npos;
+        if (relative)
+            config_shift(cfg, key, value, 0., 1000.);
+        else if (speed || key == "brim_width") {
+            const float now = config_get_float(cfg, key);
+            if (speed ? value < now : value > now)
+                config_shift(cfg, key, value - now, 0., 1000.);
+        } else {
+            try {
+                cfg.set_deserialize_strict(key, fix.new_value);
+            } catch (const std::exception&) {
+                continue;
             }
         }
-    }
-
-    applied_out.new_value = new_val;
-    try {
-        cfg.set_deserialize_strict(fix.key, new_val);
-        return true;
-    } catch (...) {
-        return false;
+        applied.new_value = cfg.option(key)->serialize();
+        if (applied.new_value != applied.old_value)
+            changes.push_back(std::move(applied));
     }
 }
 
@@ -59,7 +51,7 @@ static bool is_conservative_allowed_key(const std::string& key)
 {
     static const std::unordered_set<std::string> kAllowed = {
         "brim_type", "brim_width", "enable_support", "support_type", "support_on_build_plate_only",
-        "support_threshold_angle", "elephant_foot_compensation", "initial_layer_height",
+        "support_threshold_angle", "elefant_foot_compensation", "initial_layer_print_height",
         "sparse_infill_density", "detect_thin_wall",
     };
     return kAllowed.count(key) > 0;
@@ -78,31 +70,29 @@ AutoSettingsResult SettingsOptimizer::optimize_from_diagnosis(const DynamicPrint
     for (const SettingChange& fix : diagnosis.recommended_fixes) {
         if (conservative && !is_conservative_allowed_key(fix.key))
             continue;
-        if (SettingChange applied; apply_setting_change(cfg, fix, applied))
-            result.changes.push_back(applied);
+        apply_fix(cfg, fix, result.changes);
     }
 
-    if (learning) {
-        const bool adhesion_paused = learning->category_bias_paused.count("adhesion")
-            && learning->category_bias_paused.at("adhesion");
-        if (!adhesion_paused && diagnosis.category == FailureCategory::Adhesion && cfg.has("initial_layer_speed")) {
-            float v = std::max(15.f, float(cfg.opt_float("initial_layer_speed")) - 10.f);
-            SettingChange applied;
-            applied.key       = "initial_layer_speed";
-            const ConfigOption* old_opt = current.option("initial_layer_speed");
-            applied.old_value = old_opt ? old_opt->serialize() : "";
-            applied.new_value = std::to_string(v);
-            applied.reason    = "Learning: slower first layer after adhesion failures";
-            cfg.set_key_value("initial_layer_speed", new ConfigOptionFloat(v));
-            result.changes.push_back(applied);
-        }
+    // The fix list above already slows the first layer. Only when it could not (unverified snapshot),
+    // use what this printer taught.
+    const bool slowed = config_get_float(cfg, "initial_layer_speed") < config_get_float(current, "initial_layer_speed");
+    if (learning && diagnosis.category == FailureCategory::Adhesion && !slowed) {
+        PrinterLearningProfile adhesion;
+        adhesion.failures_by_category = learning->failures_by_category;
+        adhesion.category_bias_paused = learning->category_bias_paused;
+        adhesion.applied_settings     = learning->applied_settings;
+        if (const auto it = learning->setting_adjustments.find("initial_layer_speed"); it != learning->setting_adjustments.end())
+            adhesion.setting_adjustments.insert(*it);
+        PrinterLearningStore::apply_profile(adhesion, current, cfg, &result.changes);
     }
 
     result.config_delta = std::move(cfg);
-    result.summary = "Suggested " + std::to_string(result.changes.size()) + " fixes based on: " + diagnosis.title;
+    result = AutoSettingsEngine::apply_safe_mode_to_suggestions(current, std::move(result));
+    std::string summary = "Suggested " + std::to_string(result.changes.size()) + " fixes based on: " + diagnosis.title;
     if (conservative && !result.changes.empty())
-        result.summary += " (conservative — settings snapshot unverified)";
-    return AutoSettingsEngine::apply_safe_mode_to_suggestions(current, std::move(result));
+        summary += " (conservative — settings snapshot unverified)";
+    result.summary = summary + result.summary;
+    return result;
 }
 
 } // namespace BambuSmartPrint

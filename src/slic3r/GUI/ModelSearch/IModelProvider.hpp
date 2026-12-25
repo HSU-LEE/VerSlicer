@@ -18,9 +18,9 @@ namespace Slic3r { namespace GUI {
 //    captured into ModelSearchContext on the main thread beforehand.
 //  - prefetch() may spawn its own background work; it must be safe to call
 //    from any thread and return quickly.
-//  - resolve_import(), resolve_import_from_url(), search_page_url(),
-//    is_provider_url() follow the wrapped backend's existing threading model
-//    (MakerWorld invokes these from the main thread today).
+//  - resolve_import() and resolve_import_from_url() are the same: worker thread,
+//    with a context from the main thread.
+//  - search_page_url() and is_provider_url() send nothing; main thread.
 class IModelProvider
 {
 public:
@@ -38,8 +38,9 @@ public:
     /** Warm any provider-side caches in the background. Non-blocking. */
     virtual void prefetch(const ModelSearchContext& ctx) const = 0;
 
-    virtual ModelImportPayload resolve_import(const ModelCandidate& candidate) const = 0;
-    virtual ModelImportPayload resolve_import_from_url(const std::string& url) const = 0;
+    /** Worker-thread, like search_sync(). */
+    virtual ModelImportPayload resolve_import(const ModelCandidate& candidate, const ModelSearchContext& ctx) const = 0;
+    virtual ModelImportPayload resolve_import_from_url(const std::string& url, const ModelSearchContext& ctx) const = 0;
 
     /** Browser fallback search page for this provider. */
     virtual std::string search_page_url(const ModelSearchQuery& query) const = 0;

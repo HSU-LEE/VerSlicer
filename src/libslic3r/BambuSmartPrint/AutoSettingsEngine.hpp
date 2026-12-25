@@ -21,6 +21,8 @@ public:
                                                            const PrinterLearningProfile* learning = nullptr,
                                                            const SliceAnalysis* slice = nullptr,
                                                            int plate_index = -1);
+    // A preset for the filament the printer reports as loaded (ModelAnalysis::loaded_material); empty when
+    // the current preset already fits, nothing is reported or no compatible preset is installed.
     static std::string suggest_filament_preset_name(const PresetBundle& bundle, const ModelAnalysis& analysis);
     static std::string suggested_orientation_hint(const ModelAnalysis& analysis);
     static AutoSettingsResult apply_safe_mode_to_suggestions(const DynamicPrintConfig& base_config,

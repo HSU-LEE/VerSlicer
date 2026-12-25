@@ -28,7 +28,6 @@ class BambuSmartPrintPanel;
 namespace SlicePilotUi {
 
 /** Auto-dismiss Smart Print choice dialogs after this delay (default: dismiss, not apply). */
-constexpr int SMART_PRINT_DIALOG_AUTO_MS = 10000;
 
 enum class BannerKind { Info, Warning, Success };
 
@@ -208,16 +207,9 @@ wxPanel* add_insight_list(wxPanel* card, wxBoxSizer* card_sz,
                           const std::vector<BambuSmartPrint::PrintInsight>& insights,
                           size_t max_items = 5);
 
-/**
- * Show a modal dialog; if the user does not click within @p timeout_ms, end with @p default_modal_result.
- * Closing the window (X) is not treated as a timeout — it uses the dialog's cancel path.
- */
-int show_modal_with_auto_default(wxDialog* dlg, int default_modal_result,
-                                 int timeout_ms = SMART_PRINT_DIALOG_AUTO_MS);
-
-/** Yes/No message with the same auto-default behavior (default is wxYES or wxNO). */
-int show_timed_message_box(wxWindow* parent, const wxString& message, const wxString& caption,
-                           long style, int default_button, int timeout_ms = SMART_PRINT_DIALOG_AUTO_MS);
+/** Shows the dialog and waits for the user. Dialogs that approve something used to answer themselves after
+ *  ten seconds; the unused parameters are only here for the callers that still pass them. */
+int show_modal_with_auto_default(wxDialog* dlg, int default_modal_result = wxID_CANCEL, int timeout_ms = 0);
 
 } // namespace SlicePilotUi
 

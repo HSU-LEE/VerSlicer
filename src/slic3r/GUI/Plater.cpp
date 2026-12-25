@@ -75,7 +75,6 @@
 #include "GUI.hpp"
 #include "GUI_App.hpp"
 #include "BambuSmartPrint/BambuSmartPrintService.hpp"
-#include "Assistant/AssistantModelLoadAdvisor.hpp"
 #include "Assistant/AssistantActionExecutor.hpp"
 #include "Assistant/AssistantChatPanel.hpp"
 #include "Assistant/AiLocale.hpp"
@@ -86,6 +85,7 @@
 #include "MakerWorld/MakerWorldImportFlow.hpp"
 #include "AIPipeline/PrintJobOrchestrator.hpp"
 #include "MakerWorld/MakerWorldSearchService.hpp"
+#include "MakerWorld/MakerWorldUrl.hpp"
 #include "slic3r/Utils/Http.hpp"
 #include "AICoach/BeginnerTour.hpp"
 #include "libslic3r/SlicePilot/SlicePilotRestrictions.hpp"
@@ -12287,12 +12287,9 @@ int Plater::new_project(bool skip_confirm, bool silent, const wxString& project_
 LoadType determine_load_type(std::string filename, std::string override_setting = "");
 
 // BBS: FIXME, missing resotre logic
-void Plater::load_project(wxString const& filename2,
+bool Plater::load_project(wxString const& filename2,
     wxString const& originfile)
 {
-    model().calib_pa_pattern.reset(nullptr);
-    model().plates_custom_gcodes.clear();
-
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "filename is: " << filename2 << "and originfile is: " << originfile;
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__;
     auto filename = filename2;
@@ -12310,7 +12307,7 @@ void Plater::load_project(wxString const& filename2,
     // BSS: save project, force close
     int result;
     if ((result = close_with_confirm(check)) == wxID_CANCEL) {
-        return;
+        return false;
     }
 
     // BBS
@@ -12318,10 +12315,12 @@ void Plater::load_project(wxString const& filename2,
         //some error cases happens
         //return directly
         BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(": current loading other project, return directly");
-        return;
+        return false;
     }
     else
         m_loading_project = true;
+    // Also on an early return or exception; a flag left set blocks every later load.
+    ScopeGuard loading_guard([this]() { m_loading_project = false; });
 
     m_only_gcode = false;
     m_exported_file = false;
@@ -12347,10 +12346,14 @@ void Plater::load_project(wxString const& filename2,
         switch (determine_load_type(filename.ToStdString())) {
             case LoadType::OpenProject: break; // Do nothing
             case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
-            default: return; // User cancelled
+            default: return false; // User cancelled
         }
     }
     bool load_restore = strategy & LoadStrategy::Restore;
+
+    // Only now is the old project given up; Cancel above must not change it.
+    model().calib_pa_pattern.reset(nullptr);
+    model().plates_custom_gcodes.clear();
 
     // Take the Undo / Redo snapshot.
     reset();
@@ -12417,6 +12420,7 @@ void Plater::load_project(wxString const& filename2,
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << __LINE__ << " load project done";
     m_loading_project = false;
     GUI::AssistantActionExecutor::notify_plater_context_changed(true);
+    return !res.empty() || using_exported_file();
 }
 
 // BBS: save logic
@@ -12492,6 +12496,8 @@ void Plater::import_model_id(wxString download_info)
             fs::path download_path = fs::path(download_origin_url.wx_str());
             download_url = download_origin_url;
             filename = download_path.filename().string();
+            if (is_direct_model_url(download_url.utf8_string()))
+                filename = wxString::FromUTF8(model_file_name_from_url(download_url.utf8_string())); // without the query
         }
 
     }
@@ -12500,7 +12506,21 @@ void Plater::import_model_id(wxString download_info)
         //wxString sError = error.what();
     }
 
-    bool download_ok = false;
+    // Whoever started the import waits for exactly one answer, whatever happens here.
+    // An active Phase 3 orchestrator import takes it; otherwise the legacy MakerWorld flow.
+    bool reported = false;
+    auto report_done = [&reported](bool ok, const std::string& detail) {
+        if (reported)
+            return;
+        reported = true;
+        if (AIPipeline::PrintJobOrchestrator::has_active_import())
+            AIPipeline::PrintJobOrchestrator::dispatch_import_done(ok, detail);
+        else
+            MakerWorldImportFlow::notify_plater_import_done(ok, detail);
+    };
+    ScopeGuard report_guard([&report_done]() { report_done(false, _u8L("The model could not be opened.")); });
+
+    std::atomic<bool> download_ok { false };
     int retry_count = 0;
     const int max_retries = 3;
 
@@ -12508,13 +12528,19 @@ void Plater::import_model_id(wxString download_info)
     wxGetApp().mainframe->select_tab((size_t)MainFrame::TabPosition::tp3DEditor);
 
     /* prepare progress dialog */
-    bool cont = true;
+    std::atomic<bool> cont { true };
     bool cont_dlg = true;
     bool cancel = false;
+    // The download thread writes the message while the dialog shows it.
+    std::mutex msg_mutex;
     wxString msg;
+    auto set_msg = [&msg_mutex, &msg](const wxString& text) {
+        std::lock_guard<std::mutex> lock(msg_mutex);
+        msg = text;
+    };
     wxString dlg_title = _L("Importing Model");
 
-    int percent = 0;
+    std::atomic<int> percent { 0 };
     ProgressDialog dlg(dlg_title,
         wxString(' ', 100) + "\n\n\n\n",
         100,    // range
@@ -12525,12 +12551,15 @@ void Plater::import_model_id(wxString download_info)
         wxPD_SMOOTH);
 
     boost::filesystem::path target_path;
-
-    //reset params
-    p->project.reset();
+    const std::string url = download_url.utf8_string();
+    // Read here on the UI thread; only Bambu Lab's own hosts get it.
+    const std::string access_token = is_bambu_token_url(url) ? MakerWorldSearchService::download_access_token() : std::string();
 
     /* prepare project and profile */
-    boost::thread import_thread = Slic3r::create_thread([&percent, &cont, &cancel, &retry_count, max_retries, &msg, &target_path, &download_ok, download_url, &filename] {
+    boost::thread import_thread = Slic3r::create_thread([&percent, &cont, &retry_count, max_retries, &set_msg, &target_path, &download_ok, url, access_token, &filename] {
+        // The dialog waits for `cont`; an exception on this thread would end the app.
+        ScopeGuard done_guard([&cont]() { cont = false; });
+        try {
 
         // Orca: NetworkAgent is not needed and only prevents this from running
 //        NetworkAgent* m_agent = Slic3r::GUI::wxGetApp().getAgent();
@@ -12539,7 +12568,7 @@ void Plater::import_model_id(wxString download_info)
         int res = 0;
         std::string http_body;
 
-        msg = _L("Preparing 3MF file...");
+        set_msg(_L("Preparing 3MF file..."));
 
         //gets the number of files with the same name
         std::vector<wxString>   vecFiles;
@@ -12551,12 +12580,14 @@ void Plater::import_model_id(wxString download_info)
         try
         {
             vecFiles.clear();
-            wxString extension = fs::path(filename.wx_str()).extension().c_str();
+            // The name comes from a server or a link: only a plain file name may reach the folder.
+            filename = from_path(into_path(filename).filename());
+            wxString extension = from_path(into_path(filename).extension());
 
 
             //check file suffix
-            if (!extension.Contains(".3mf")) {
-                msg = _L("Download failed, unknown file format.");
+            if (extension.Lower() != ".3mf") {
+                set_msg(_L("Download failed, unknown file format."));
                 return;
             }
 
@@ -12582,13 +12613,13 @@ void Plater::import_model_id(wxString download_info)
 
         //update filename
         if (is_already_exist && vecFiles.size() >= 1) {
-            wxString extension = fs::path(filename.wx_str()).extension().c_str();
+            wxString extension = from_path(into_path(filename).extension());
             wxString name = filename.substr(0, filename.length() - extension.length());
-            filename = wxString::Format("%s(%d)%s", name, vecFiles.size() + 1, extension).ToStdString();
+            filename = wxString::Format("%s(%d)%s", name, int(vecFiles.size()) + 1, extension);
         }
 
 
-        msg = _L("Downloading project...");
+        set_msg(_L("Downloading project..."));
 
         //target_path = wxStandardPaths::Get().GetTempDir().utf8_str().data();
 
@@ -12602,20 +12633,24 @@ void Plater::import_model_id(wxString download_info)
         }
 
         //target_path /= (boost::format("%1%_%2%.3mf") % filename % unique).str();
-        target_path /= fs::path(filename.wc_str());
+        target_path /= into_path(filename);
 
         fs::path tmp_path = target_path;
         tmp_path += format(".%1%", ".download");
 
-        auto filesize = 0;
+        boost::system::error_code folder_ec;
+        fs::create_directories(target_path.parent_path(), folder_ec);
+
+        size_t filesize = 0;
         bool size_limit = false;
-        auto http = Http::get(download_url.ToStdString());
-        if (MakerWorldSearchService::download_url_needs_auth(download_url.ToStdString()))
-            MakerWorldSearchService::apply_download_http_headers(http);
+        auto http = Http::get(url);
+        http.tls_verify(boost::istarts_with(url, "https://"));
+        if (!access_token.empty())
+            http.header("accept", "application/json").header("Authorization", "Bearer " + access_token);
 
         while (cont && retry_count < max_retries) {
             retry_count++;
-            http.on_progress([&percent, &cont, &msg, &filesize, &size_limit](Http::Progress progress, bool& cancel) {
+            http.on_progress([&percent, &cont, &set_msg, &filesize, &size_limit](Http::Progress progress, bool& cancel) {
 
                     if (!cont) cancel = true;
                     if (progress.dltotal != 0) {
@@ -12633,42 +12668,67 @@ void Plater::import_model_id(wxString download_info)
                     }
 
                     if (size_limit) {
-                        msg = _L("Download failed, File size exception.");
+                        set_msg(_L("Download failed, File size exception."));
                     }
                     else {
-                        msg = wxString::Format(_L("Project downloaded %d%%"), percent);
+                        set_msg(wxString::Format(_L("Project downloaded %d%%"), percent.load()));
                     }
                 })
-                .on_error([&msg, &cont, &retry_count, max_retries](std::string body, std::string error, unsigned http_status) {
+                .on_error([&set_msg, &cont, &retry_count, max_retries](std::string body, std::string error, unsigned http_status) {
                     (void)body;
                     BOOST_LOG_TRIVIAL(error) << format("Error getting: `%1%`: HTTP %2%, %3%",
                         body,
                         http_status,
                         error);
 
-                    if (retry_count == max_retries) {
-                        msg = _L("Importing to VerSlicer failed. Please download the file and manually import it.");
+                    if (Http::is_tls_error(error)) {
+                        set_msg(_L("The secure connection to the download server could not be verified, so nothing was downloaded. "
+                                   "Check the date and time on this Mac. On a company or school network that inspects traffic, use another network."));
+                        cont = false;
+                    }
+                    else if (retry_count == max_retries) {
+                        set_msg(_L("Importing to VerSlicer failed. Please download the file and manually import it."));
                         cont = false;
                     }
                 })
-                .on_complete([&cont, &download_ok, tmp_path, target_path](std::string body, unsigned /* http_status */) {
+                .on_complete([&cont, &set_msg, &download_ok, tmp_path, target_path](std::string body, unsigned /* http_status */) {
                         fs::fstream file(tmp_path, std::ios::out | std::ios::binary | std::ios::trunc);
                         file.write(body.c_str(), body.size());
                         file.close();
-                        fs::rename(tmp_path, target_path);
+                        boost::system::error_code ec;
+                        if (file.good())
+                            fs::rename(tmp_path, target_path, ec);
+                        if (!file.good() || ec) {
+                            BOOST_LOG_TRIVIAL(error) << "import_model_id: cannot write " << target_path.string() << " " << ec.message();
+                            set_msg(wxString::Format(_L("The model could not be saved in %s. Check the download folder in Preferences and the free space on the disk."),
+                                                     from_path(target_path.parent_path())));
+                            fs::remove(tmp_path, ec);
+                        } else {
+                            download_ok = true;
+                        }
                         cont = false;
-                        download_ok = true;
                 }).perform_sync();
 
                 // for break while
                 //cont = false;
+        }
+        if (cont) // no answer that counts as success or error, e.g. a redirect to nowhere
+            set_msg(_L("Importing to VerSlicer failed. Please download the file and manually import it."));
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "import_model_id: " << e.what();
+            set_msg(_L("Importing to VerSlicer failed. Please download the file and manually import it."));
         }
 
     });
 
     while (cont && cont_dlg) {
         wxMilliSleep(50);
-        cont_dlg = dlg.Update(percent, msg);
+        wxString shown;
+        {
+            std::lock_guard<std::mutex> lock(msg_mutex);
+            shown = msg;
+        }
+        cont_dlg = dlg.Update(std::min(percent.load(), 100), shown);
         if (!cont_dlg) {
             cont = cont_dlg;
             cancel = true;
@@ -12687,14 +12747,26 @@ void Plater::import_model_id(wxString download_info)
     dlg.Close();
 #endif
 
+    if (cancel) {
+        // The user knows; `msg` still holds the last progress text.
+        report_done(false, _u8L("Import cancelled."));
+        return;
+    }
+
     if (download_ok) {
         BOOST_LOG_TRIVIAL(trace) << "import_model_id: target_path = " << target_path.string();
         /* load project */
         // Orca: If download is a zip file, treat it as if file has been drag and dropped on the plater
+        bool loaded = false;
         if (target_path.extension() == ".zip")
-            { wxArrayString arr; arr.Add(from_path(target_path)); this->load_files(arr); }
+            { wxArrayString arr; arr.Add(from_path(target_path)); loaded = this->load_files(arr); }
         else
-            this->load_project(from_path(target_path));
+            loaded = this->load_project(from_path(target_path));
+        if (!loaded) {
+            // Still the user's own project: do not give it the downloaded file's name.
+            report_done(false, wxString::Format(_L("The model was not opened. The downloaded file is in %s."), from_path(target_path)).utf8_string());
+            return;
+        }
         /*BBS set project info after load project, project info is reset in load project */
         //p->project.project_model_id = model_id;
         //p->project.project_design_id = design_id;
@@ -12706,12 +12778,7 @@ void Plater::import_model_id(wxString download_info)
         // show save new project
         p->set_project_filename(target_path.wstring());
         p->notification_manager->push_import_finished_notification(target_path.string(), target_path.parent_path().string(), false);
-        // Single dispatch gate: an active Phase 3 orchestrator import takes the
-        // callback; otherwise the legacy MakerWorld flow handles it.
-        if (AIPipeline::PrintJobOrchestrator::has_active_import())
-            AIPipeline::PrintJobOrchestrator::dispatch_import_done(true, {});
-        else
-            MakerWorldImportFlow::notify_plater_import_done(true);
+        report_done(true, {});
     }
     else {
         if (!msg.empty()) {
@@ -12719,11 +12786,7 @@ void Plater::import_model_id(wxString download_info)
             msg_wingow.SetSize(wxSize(FromDIP(480), -1));
             msg_wingow.ShowModal();
         }
-        if (AIPipeline::PrintJobOrchestrator::has_active_import())
-            AIPipeline::PrintJobOrchestrator::dispatch_import_done(false, msg.utf8_string());
-        else
-            MakerWorldImportFlow::notify_plater_import_done(false, msg.utf8_string());
-        return;
+        report_done(false, msg.utf8_string());
     }
 }
 //BBS download project by project id

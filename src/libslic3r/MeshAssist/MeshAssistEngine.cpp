@@ -19,6 +19,8 @@ static constexpr double FLOATING_COMPONENT_Z_EPS_MM = 0.30;
 static constexpr double THIN_WALL_RAY_ORIGIN_EPS_MM = 0.03;
 // Thin-wall hits closer than this are ignored as numerical noise.
 static constexpr double THIN_WALL_MIN_VALID_MM = 0.01;
+// Two sides form a wall when they are parallel to about 30 degrees.
+static constexpr double THIN_WALL_MIN_FACING = 0.85;
 
 TriangleMesh make_cylinder_at(const Vec3d& center, double radius_mm, double height_mm)
 {
@@ -105,9 +107,10 @@ double measure_min_wall_thickness(const indexed_triangle_set& its, double thresh
             continue;
         if (hit.id < 0 || size_t(hit.id) >= face_count)
             continue;
-        // The opposite wall should face back toward the origin.
+        // The ray leaves through the opposite wall, which faces about the same way as the ray. The other
+        // side of a sharp edge is close too, but at an angle: that is not a thin wall.
         const Vec3d hit_normal = its_face_normal(its, int(hit.id)).cast<double>();
-        if (hit_normal.dot(dir) >= 0.0)
+        if (hit_normal.dot(dir) < THIN_WALL_MIN_FACING)
             continue;
         min_thickness = std::min(min_thickness, dist);
     }
@@ -147,8 +150,9 @@ MeshHealthReport analyze(const TriangleMesh& mesh, const MeshAnalysisParams& par
 
     // Connected components (patches).
     r.component_count       = int(its_number_of_patches(mesh.its));
-    const int stats_parts   = st.number_of_parts > 1 ? int(st.number_of_parts - 1) : 0;
-    r.disconnected_facets   = std::max(stats_parts, r.component_count > 1 ? r.component_count - 1 : 0);
+    // Several closed shells are normal (print-in-place joints, text). Loose pieces only count as a defect
+    // when the mesh is not closed.
+    r.disconnected_facets   = !r.manifold && r.component_count > 1 ? r.component_count - 1 : 0;
 
     // Floating components (parts not resting on the global bottom).
     if (r.component_count > 1) {
@@ -185,9 +189,9 @@ MeshHealthReport analyze(const TriangleMesh& mesh, const MeshAnalysisParams& par
         r.needs_repair_flag = true;
     }
     if (r.component_count > 1) {
-        add_defect(r, MeshDefectKind::DisconnectedComponents, MeshDefectSeverity::Warning,
+        add_defect(r, MeshDefectKind::DisconnectedComponents, MeshDefectSeverity::Info,
                    r.component_count, 0.0,
-                   "Mesh is split into " + std::to_string(r.component_count) + " disconnected component(s)");
+                   "Mesh consists of " + std::to_string(r.component_count) + " separate part(s)");
     }
     if (r.floating_component_count > 0) {
         add_defect(r, MeshDefectKind::FloatingComponents, MeshDefectSeverity::Critical,
@@ -214,12 +218,15 @@ MeshHealthReport analyze(const TriangleMesh& mesh, const MeshAnalysisParams& par
     }
 
     // Summary line.
-    if (r.defects.empty()) {
+    const auto issues = std::count_if(r.defects.begin(), r.defects.end(), [](const MeshDefect& d) {
+        return d.severity != MeshDefectSeverity::Info;
+    });
+    if (issues == 0) {
         r.summary = "Mesh is manifold and healthy";
     } else if (!r.manifold) {
         r.summary = "Mesh has " + std::to_string(r.open_edges) + " non-manifold edge(s)";
     } else {
-        r.summary = std::to_string(r.defects.size()) + " geometry issue(s) detected";
+        r.summary = std::to_string(issues) + " geometry issue(s) detected";
     }
     return r;
 }

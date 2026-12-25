@@ -106,10 +106,12 @@ MeshHealthObjectReport MeshHealthService::analyze_object(const ModelObject& obj,
     MeshHealthObjectReport o;
     o.object_name = obj.name;
 
-    for (const ModelVolume* vol : obj.volumes) {
+    for (size_t i = 0; i < obj.volumes.size(); ++i) {
+        const ModelVolume* vol = obj.volumes[i];
         if (!vol || !vol->is_model_part())
             continue;
         MeshHealthVolumeReport v = analyze_mesh(vol->mesh(), vol->name, params);
+        v.volume_index = int(i);
         o.total_volume_mm3 += v.report.volume_mm3;
         if (MeshAssist::needs_repair(v.report))
             o.any_needs_repair = true;
@@ -178,6 +180,7 @@ nlohmann::json MeshHealthService::to_json(const MeshHealthPlateReport& report)
         for (const MeshHealthVolumeReport& v : o.volumes) {
             nlohmann::json vj = report_to_json(v.report);
             vj["volume_name"] = v.volume_name;
+            vj["volume_index"] = v.volume_index;
             oj["volumes"].push_back(std::move(vj));
         }
         j["objects"].push_back(std::move(oj));

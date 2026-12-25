@@ -5,11 +5,12 @@ namespace Slic3r {
 namespace BambuSmartPrint {
 
 struct AutoSettingsThresholds {
-    double overhang_moderate{ 0.14 };
-    double overhang_steep{ 0.18 };
-    double overhang_high{ 0.30 };
-    double overhang_fan{ 0.18 };
-    double first_layer_contact_low{ 0.30 };
+    // Share of the model's surface that needs support: a hole or a rounded edge gives 0.01-0.02,
+    // the outstretched arms of a figure 0.05, a table on four legs 0.3.
+    double overhang_moderate{ 0.03 };
+    double overhang_steep{ 0.04 };
+    double overhang_high{ 0.15 };
+    double overhang_fan{ 0.08 };
     double first_layer_brim{ 0.28 };
     double tall_height_mm{ 100.0 };
     double very_tall_height_mm{ 180.0 };

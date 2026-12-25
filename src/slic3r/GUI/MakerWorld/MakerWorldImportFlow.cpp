@@ -11,6 +11,7 @@
 #include "../GLToolbar.hpp"
 #include "../I18N.hpp"
 #include "../Assistant/AssistantAgentEventBus.hpp"
+#include "../Assistant/AssistantJsonUtil.hpp"
 #include "../Assistant/AssistantUserFlow.hpp"
 #include "../Plater.hpp"
 
@@ -20,8 +21,6 @@
 #include <wx/utils.h>
 #include <wx/weakref.h>
 
-#include <boost/algorithm/string.hpp>
-#include <boost/regex.hpp>
 
 #include <atomic>
 #include <mutex>
@@ -70,22 +69,13 @@ bool stash_import_callbacks(MakerWorldFlowUiCallbacks callbacks, bool slice_and_
     return true;
 }
 
-std::string extract_first_url(const std::string& text)
+/** End an import that never reached the plater. */
+void drop_import_callbacks()
 {
-    static const boost::regex link_re(R"((https?://[^\s]+))", boost::regex_constants::icase);
-    boost::smatch m;
-    if (boost::regex_search(text, m, link_re))
-        return m[1].str();
-    return {};
-}
-
-bool is_direct_model_url(const std::string& url)
-{
-    if (url.empty())
-        return false;
-    std::string lower = url;
-    boost::algorithm::to_lower(lower);
-    return lower.find(".3mf") != std::string::npos || lower.find("/download") != std::string::npos;
+    std::lock_guard<std::mutex> lock(pending_import_ui().mutex);
+    pending_import_ui().callbacks                   = {};
+    pending_import_ui().in_progress                 = false;
+    pending_import_ui().slice_and_send_after_import = false;
 }
 
 void chat_notify(const MakerWorldFlowUiCallbacks& cb, const wxString& msg)
@@ -155,12 +145,61 @@ void schedule_slice(MakerWorldFlowUiCallbacks cb)
     wxPostEvent(plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_PLATE));
 }
 
+wxWindow* safe_parent(wxWindow* parent)
+{
+    return parent ? parent : wxGetApp().GetTopWindow();
+}
+
+/** Find the download address off the UI thread, then hand it to the plater. */
+void resolve_and_download(wxWindow* parent, const MakerWorldCandidate& candidate, const MakerWorldFlowUiCallbacks& callbacks,
+                          bool slice_after)
+{
+    // Taken before the requests start, so that a second pick cannot start meanwhile.
+    if (!stash_import_callbacks(callbacks, slice_after)) {
+        chat_notify(callbacks, _L("Another MakerWorld import is already in progress."));
+        finish_flow(callbacks);
+        return;
+    }
+    set_flow_busy(callbacks, true, _L("Resolving download…"));
+
+    wxWeakRef<wxWindow> weak_parent(parent);
+    MakerWorldSearchService::resolve_import_async(candidate, [weak_parent, candidate, callbacks](MakerWorldImportPayload payload) {
+        if (payload.ok) {
+            set_flow_busy(callbacks, true, _L("Downloading model…"));
+            MakerWorldImportFlow::import_download_info(payload.download_info, candidate.design_id);
+            chat_notify(callbacks,
+                wxString::Format(_L("Downloading \"%s\" from MakerWorld…"),
+                    wxString::FromUTF8(candidate.title.empty() ? candidate.design_id : candidate.title)));
+            return;
+        }
+
+        drop_import_callbacks();
+        MakerWorldTelemetry::import_finished(false, candidate.design_id, payload.error);
+        chat_notify(callbacks, wxString::FromUTF8(payload.error));
+        wxWindow* p = safe_parent(weak_parent.get());
+        if (payload.needs_login) {
+            if (wxMessageBox(_L("Bambu Cloud login is required to download this model. Open login now?"),
+                             _L("MakerWorld"), wxYES_NO | wxICON_INFORMATION, p)
+                == wxYES)
+                wxGetApp().request_login(true, BBL_CLOUD_PROVIDER);
+        } else if (!payload.detail_page_url.empty()) {
+            const std::string page = absolute_makerworld_browser_url(payload.detail_page_url);
+            if (wxMessageBox(_L("Open model page in browser?"), _L("MakerWorld"), wxYES_NO | wxICON_WARNING, p) == wxYES)
+                wxLaunchDefaultBrowser(wxString::FromUTF8(page));
+        } else if (!callbacks.append_chat) {
+            // Started by the agent: there is no chat line to show the reason in.
+            wxMessageBox(wxString::FromUTF8(payload.error), _L("MakerWorld"), wxOK | wxICON_WARNING, p);
+        }
+        finish_flow(callbacks);
+    });
+}
+
 bool import_candidate_direct(wxWindow* parent, const MakerWorldCandidate& candidate, bool apply_mode,
                              MakerWorldFlowUiCallbacks callbacks, bool slice_and_send_after)
 {
     if (!apply_mode) {
         chat_notify(callbacks,
-            wxString::Format(_L("Selected: %s (id %s). Switch to Apply mode to import."),
+            wxString::Format(_L("Selected: %s (id %s). Choose Change to import."),
                 wxString::FromUTF8(candidate.title), wxString::FromUTF8(candidate.design_id)));
         finish_flow(callbacks);
         return false;
@@ -172,33 +211,8 @@ bool import_candidate_direct(wxWindow* parent, const MakerWorldCandidate& candid
         return false;
     }
 
-    set_flow_busy(callbacks, true, _L("Resolving download…"));
-
-    const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import(candidate);
-    if (!payload.ok) {
-        MakerWorldTelemetry::import_finished(false, candidate.design_id, payload.error);
-        chat_notify(callbacks, wxString::FromUTF8(payload.error));
-        finish_flow(callbacks);
-        return false;
-    }
-
-    if (!stash_import_callbacks(callbacks, slice_and_send_after)) {
-        chat_notify(callbacks, _L("Another MakerWorld import is already in progress."));
-        finish_flow(callbacks);
-        return false;
-    }
-
-    set_flow_busy(callbacks, true, _L("Downloading model…"));
-    MakerWorldImportFlow::import_download_info(payload.download_info, candidate.design_id);
-    chat_notify(callbacks,
-        wxString::Format(_L("Downloading \"%s\" from MakerWorld…"),
-            wxString::FromUTF8(candidate.title.empty() ? candidate.design_id : candidate.title)));
+    resolve_and_download(parent, candidate, callbacks, slice_and_send_after);
     return true;
-}
-
-wxWindow* safe_parent(wxWindow* parent)
-{
-    return parent ? parent : wxGetApp().GetTopWindow();
 }
 
 } // namespace
@@ -212,11 +226,11 @@ void MakerWorldImportFlow::import_download_info(const std::string& download_info
 void MakerWorldImportFlow::notify_plater_import_done(bool ok, const std::string& detail)
 {
     MakerWorldFlowUiCallbacks cb;
-    bool slice_and_send = false;
+    bool slice_after = false;
     {
         std::lock_guard<std::mutex> lock(pending_import_ui().mutex);
         cb                  = std::move(pending_import_ui().callbacks);
-        slice_and_send      = pending_import_ui().slice_and_send_after_import;
+        slice_after         = pending_import_ui().slice_and_send_after_import;
         pending_import_ui().callbacks                      = {};
         pending_import_ui().in_progress                    = false;
         pending_import_ui().slice_and_send_after_import    = false;
@@ -230,9 +244,9 @@ void MakerWorldImportFlow::notify_plater_import_done(bool ok, const std::string&
         else
             cb.append_chat(_L("Import failed."));
     }
-    if (ok && slice_and_send) {
+    if (ok && slice_after) {
         if (cb.append_chat)
-            cb.append_chat(_L("Slicing and sending to printer…"));
+            cb.append_chat(_L("Slicing…"));
         // finish_flow is deferred until slicing completes (success or failure)
         // so busy state / on_flow_finished do not fire mid-slice.
         schedule_slice(cb);
@@ -246,7 +260,7 @@ bool MakerWorldImportFlow::confirm_and_import(wxWindow* parent, const MakerWorld
 {
     if (!apply_mode) {
         chat_notify(callbacks,
-            wxString::Format(_L("Selected: %s (id %s). Switch to Apply mode to import."),
+            wxString::Format(_L("Selected: %s (id %s). Choose Change to import."),
                 wxString::FromUTF8(candidate.title), wxString::FromUTF8(candidate.design_id)));
         finish_flow(callbacks);
         return false;
@@ -268,39 +282,7 @@ bool MakerWorldImportFlow::confirm_and_import(wxWindow* parent, const MakerWorld
         return false;
     }
 
-    set_flow_busy(callbacks, true, _L("Resolving download…"));
-
-    const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import(candidate);
-    if (!payload.ok) {
-        MakerWorldTelemetry::import_finished(false, candidate.design_id, payload.error);
-        chat_notify(callbacks, wxString::FromUTF8(payload.error));
-        if (payload.needs_login) {
-            if (wxMessageBox(_L("Bambu Cloud login is required to download this model. Open login now?"),
-                             _L("MakerWorld"), wxYES_NO | wxICON_INFORMATION, safe_parent(parent))
-                == wxYES)
-                wxGetApp().request_login(true, BBL_CLOUD_PROVIDER);
-        } else if (!payload.detail_page_url.empty()) {
-            const std::string page = absolute_makerworld_browser_url(payload.detail_page_url);
-            if (wxMessageBox(_L("Open model page in browser?"), _L("MakerWorld"), wxYES_NO | wxICON_WARNING,
-                             safe_parent(parent))
-                == wxYES)
-                wxLaunchDefaultBrowser(wxString::FromUTF8(page));
-        }
-        finish_flow(callbacks);
-        return false;
-    }
-
-    if (!stash_import_callbacks(callbacks, false)) {
-        chat_notify(callbacks, _L("Another MakerWorld import is already in progress."));
-        finish_flow(callbacks);
-        return false;
-    }
-
-    set_flow_busy(callbacks, true, _L("Downloading model…"));
-    import_download_info(payload.download_info, candidate.design_id);
-    chat_notify(callbacks,
-        wxString::Format(_L("Downloading \"%s\" from MakerWorld…"),
-            wxString::FromUTF8(candidate.title.empty() ? candidate.design_id : candidate.title)));
+    resolve_and_download(parent, candidate, callbacks, false);
     return true;
 }
 
@@ -309,7 +291,7 @@ void MakerWorldImportFlow::run_search_from_query(wxWindow* parent, const std::st
 {
     if (!apply_mode) {
         chat_notify(callbacks,
-            _L("Question mode: you can search and pick a model. Switch to Apply mode to import into the plate."));
+            _L("With Explain you can search and pick a model. Choose Change to import into the plate."));
     }
 
     if (!try_begin_model_chooser()) {
@@ -381,10 +363,10 @@ void MakerWorldImportFlow::run_search_from_query(wxWindow* parent, const std::st
 void MakerWorldImportFlow::run_import_from_user_text(wxWindow* parent, const std::string& user_text, bool apply_mode,
                                                    MakerWorldFlowUiCallbacks callbacks)
 {
-    const std::string url = extract_first_url(user_text);
+    const std::string url = first_link(user_text);
     if (!url.empty() && (is_makerworld_host_url(url) || is_direct_model_url(url))) {
         if (!apply_mode) {
-            chat_notify(callbacks, _L("Switch to Apply mode to import a MakerWorld model."));
+            chat_notify(callbacks, _L("Choose Change to import a MakerWorld model."));
             return;
         }
 
@@ -392,17 +374,12 @@ void MakerWorldImportFlow::run_import_from_user_text(wxWindow* parent, const std
         set_flow_busy(callbacks, true, _L("Importing from MakerWorld…"));
         chat_notify(callbacks, _L("Preparing MakerWorld import…"));
 
-        const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import_from_url(url);
-        if (!payload.ok) {
-            chat_notify(callbacks, wxString::FromUTF8(payload.error));
-            finish_flow(callbacks);
-            return;
-        }
-
         const std::string id = parse_design_id_from_url(url);
-        if (wxMessageBox(_L("Import this MakerWorld model into the slicer?"), _L("MakerWorld"), wxYES_NO | wxICON_QUESTION,
-                         safe_parent(parent))
-            != wxYES) {
+        const wxString question = is_makerworld_host_url(url)
+            ? _L("Import this MakerWorld model into the slicer?")
+            : wxString::Format(_L("Download a model file from %s and open it in the slicer?\n\nThis address is not on MakerWorld. Open files only from sites you trust."),
+                               wxString::FromUTF8(url_host(url)));
+        if (wxMessageBox(question, _L("MakerWorld"), wxYES_NO | wxICON_QUESTION, safe_parent(parent)) != wxYES) {
             chat_notify(callbacks, _L("Import cancelled."));
             finish_flow(callbacks);
             return;
@@ -414,8 +391,18 @@ void MakerWorldImportFlow::run_import_from_user_text(wxWindow* parent, const std
             return;
         }
 
-        import_download_info(payload.download_info, id);
-        chat_notify(callbacks, _L("Downloading model from MakerWorld…"));
+        MakerWorldSearchService::resolve_import_from_url_async(url, [callbacks, id](MakerWorldImportPayload payload) {
+            if (!payload.ok) {
+                drop_import_callbacks();
+                chat_notify(callbacks, wxString::FromUTF8(payload.error));
+                if (!callbacks.append_chat)
+                    wxMessageBox(wxString::FromUTF8(payload.error), _L("MakerWorld"), wxOK | wxICON_WARNING, wxGetApp().GetTopWindow());
+                finish_flow(callbacks);
+                return;
+            }
+            import_download_info(payload.download_info, id);
+            chat_notify(callbacks, _L("Downloading model…"));
+        });
         return;
     }
 
@@ -427,7 +414,7 @@ void MakerWorldImportFlow::run_search_and_offer_print(wxWindow* parent, const st
                                                       MakerWorldFlowUiCallbacks callbacks)
 {
     if (!apply_mode) {
-        chat_notify(callbacks, _L("Switch to Apply mode to search MakerWorld and print."));
+        chat_notify(callbacks, _L("Choose Change to search MakerWorld and print."));
         return;
     }
 
@@ -510,14 +497,14 @@ bool MakerWorldImportFlow::run_agent_action(const nlohmann::json& action, wxWind
 
     const std::string type = action["type"].get<std::string>();
     if (type == "makerworld_search") {
-        std::string query = action.value("query", "");
+        std::string query = AssistantJson::str(action, "query");
         if (query.empty())
             query = MakerWorldSearchService::normalize_search_query(user_req);
         run_search_from_query(parent, query, apply_mode, std::move(callbacks));
         return true;
     }
     if (type == "makerworld_find_and_print") {
-        std::string query = action.value("query", "");
+        std::string query = AssistantJson::str(action, "query");
         if (query.empty())
             query = MakerWorldSearchService::normalize_search_query(user_req);
         run_search_and_offer_print(parent, query, apply_mode, std::move(callbacks));
@@ -525,13 +512,13 @@ bool MakerWorldImportFlow::run_agent_action(const nlohmann::json& action, wxWind
     }
     if (type == "import_makerworld") {
         if (!apply_mode) {
-            chat_notify(callbacks, _L("Switch to Apply mode to import a MakerWorld model."));
+            chat_notify(callbacks, _L("Choose Change to import a MakerWorld model."));
         } else if (action.contains("url") && action["url"].is_string()) {
             run_import_from_user_text(parent, action["url"].get<std::string>(), true, std::move(callbacks));
         } else {
             MakerWorldCandidate c;
-            c.design_id = action.value("design_id", "");
-            c.title     = action.value("title", "model_" + c.design_id);
+            c.design_id = AssistantJson::str(action, "design_id");
+            c.title     = AssistantJson::str(action, "title", "model_" + c.design_id);
             if (!c.design_id.empty())
                 confirm_and_import(parent, c, true, std::move(callbacks));
             else

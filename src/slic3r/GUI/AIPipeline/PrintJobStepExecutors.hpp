@@ -51,9 +51,10 @@ public:
 
     // Resolve the download payload for `candidate`. Blocking (sync HTTP);
     // call on a worker thread.
-    static ImportResult resolve_import_blocking(const ModelCandidate& candidate);
+    static ImportResult resolve_import_blocking(const ModelCandidate& candidate, const ModelSearchContext& ctx);
 
-    // ASYNC: resolves the download payload on a detached worker thread and
+    // ASYNC: builds the context on the calling (main) thread, resolves the
+    // download payload on a detached worker thread and
     // delivers the result on the wx main thread. The callback is dropped
     // (never invoked) when the app is shutting down.
     static void resolve_import_async(const ModelCandidate& candidate, std::function<void(ImportResult)> callback);
@@ -87,9 +88,13 @@ public:
                                                                      const BambuSmartPrint::PrintIntent& intent,
                                                                      bool korean);
 
-    // Apply the proposal's set_config actions to the live preset. Returns the
-    // number of set_config actions that were dispatched.
-    static int apply_config_proposal(const BambuSmartPrint::ConfigProposal& proposal);
+    struct ApplyResult {
+        int  changed{ 0 };       // set_config actions that changed something
+        bool cancelled{ false }; // the user kept the current settings
+    };
+    // Show the proposal's setting changes in the review dialog and apply them when
+    // the user agrees. Modal: re-validate the job afterwards.
+    static ApplyResult review_and_apply_proposal(const BambuSmartPrint::ConfigProposal& proposal, wxWindow* parent);
 
     // --- Slice / estimate / send (Phase 1) ---
     // Posts EVT_GLTOOLBAR_SLICE_PLATE. Returns false when no plater is available.

@@ -4,6 +4,7 @@
 #include "AssistantConfig.hpp"
 #include "AssistantConfigProposalCache.hpp"
 #include "AssistantIntentContext.hpp"
+#include "AssistantJsonUtil.hpp"
 #include "AssistantSettingRegistry.hpp"
 #include "AssistantTelemetry.hpp"
 #include "AssistantUserFlow.hpp"
@@ -393,39 +394,11 @@ std::string AssistantContextBuilder::fit_context_json_to_limit(std::string json,
         return json;
     try {
         nlohmann::json ctx = nlohmann::json::parse(json);
-        auto drop_lowest_priority_catalog_entry = [&]() -> bool {
-            if (!ctx.contains("setting_catalog") || !ctx["setting_catalog"].is_array()
-                || ctx["setting_catalog"].empty())
-                return false;
-            auto& catalog = ctx["setting_catalog"];
-            size_t drop_idx = 0;
-            int    lowest   = 1000;
-            for (size_t i = 0; i < catalog.size(); ++i) {
-                if (!catalog[i].is_object() || !catalog[i].contains("key") || !catalog[i]["key"].is_string())
-                    continue;
-                const std::string key = catalog[i]["key"].get<std::string>();
-                int               pri = 50;
-                if (const AssistantSettingSpec* sp = AssistantSettingRegistry::find_spec(key))
-                    pri = sp->context_priority;
-                if (pri < lowest) {
-                    lowest   = pri;
-                    drop_idx = i;
-                }
-            }
-            catalog.erase(drop_idx);
-            return true;
-        };
-
         json = ctx.dump(2);
-        while (json.size() > max_chars && drop_lowest_priority_catalog_entry())
-            json = ctx.dump(2);
-
-        if (json.size() > max_chars && ctx.contains("setting_index") && ctx["setting_index"].is_array()
-            && ctx["setting_index"].size() > 40) {
-            auto& idx = ctx["setting_index"];
-            idx.erase(idx.begin() + idx.size() / 2, idx.end());
-            json = ctx.dump(2);
-        }
+        // The catalogs are the bulk of it, and find_setting gives the same information on demand.
+        for (const char* key : {"setting_catalog", "setting_index", "allowed_config_keys"})
+            if (json.size() > max_chars && ctx.erase(key) > 0)
+                json = ctx.dump(2);
 
         if (json.size() > max_chars && ctx.contains("menu_catalog"))
             ctx.erase("menu_catalog");
@@ -451,7 +424,7 @@ std::string AssistantContextBuilder::fit_context_json_to_limit(std::string json,
         if (cut != std::string::npos && cut > max_chars / 2)
             json = json.substr(0, cut + 1);
         else
-            json = json.substr(0, max_chars);
+            json = assistant_utf8_prefix(json, max_chars);
     }
     return json;
 }

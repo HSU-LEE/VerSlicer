@@ -2,6 +2,7 @@
 
 #include "AssistantActionJsonExtract.hpp"
 #include "AssistantSettingCatalogBuilder.hpp"
+#include "AssistantSettingRegistry.hpp"
 
 #include "libslic3r/PrintConfig.hpp"
 
@@ -15,6 +16,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <unordered_map>
 
@@ -76,6 +78,13 @@ int score_spec(const AssistantAutoSettingSpec& sp, const std::string& query)
     consider_translated(score, sp.tooltip, query);
     if (sp.key.size() >= 4 && boost::icontains(query, sp.key))
         score = std::max(score, 65);
+    // Everyday words for the common settings ("infill 20%", "walls").
+    if (const AssistantSettingSpec* common = AssistantSettingRegistry::find_spec(sp.key)) {
+        std::vector<std::string> words;
+        boost::split(words, std::string(common->aliases), [](char c) { return c == ','; });
+        for (const std::string& word : words)
+            consider_phrase(score, boost::trim_copy(word), query);
+    }
     if (const ConfigOptionDef* def = print_config_def.get(sp.key)) {
         for (const std::string& label : def->enum_labels)
             consider_translated(score, label, query);
@@ -113,7 +122,9 @@ std::vector<AssistantSettingSearchHit> AssistantSettingSearch::search(const std:
     std::sort(hits.begin(), hits.end(), [](const AssistantSettingSearchHit& a, const AssistantSettingSearchHit& b) {
         if (a.score != b.score)
             return a.score > b.score;
-        return a.key < b.key;
+        const int pa = AssistantSettingCatalogBuilder::find(a.key)->context_priority;
+        const int pb = AssistantSettingCatalogBuilder::find(b.key)->context_priority;
+        return pa != pb ? pa > pb : a.key < b.key;
     });
     if (hits.size() > limit)
         hits.resize(limit);
@@ -148,8 +159,10 @@ nlohmann::json AssistantSettingSearch::lookup(const std::vector<std::string>& ke
         e["key"]          = sp->key;
         e["value_type"]   = sp->value_type;
         e["unit"]         = sp->unit;
-        e["min"]          = sp->min_v;
-        e["max"]          = sp->max_v;
+        if (std::isfinite(sp->min_v))
+            e["min"] = sp->min_v;
+        if (std::isfinite(sp->max_v))
+            e["max"] = sp->max_v;
         e["label"]        = sp->label;
         e["category"]     = sp->category;
         e["format"]       = sp->format;

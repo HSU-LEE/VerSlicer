@@ -133,6 +133,73 @@ int main()
     expect_true(!word_ranked.empty() && word_ranked[0].design_id == "21",
                 "word_boundary ranks exact dragon first");
 
+    // Hosts are compared as hosts, never as text somewhere in the URL.
+    expect_eq(url_host("https://MakerWorld.com:443/en/models/1"), "makerworld.com", "url_host lower case, no port");
+    expect_eq(url_host("https://makerworld.com?x"), "makerworld.com", "url_host ends at ?");
+    for (const char* bad : {"", "makerworld.com", "ftp://makerworld.com/x", "https://user@evil.net/x", "https://makerworld.com@evil.net/x",
+                            "https://makerworld.com:443@evil.net/x", "https://makerworld.com\\@evil.net/x", "https:///makerworld.com/x",
+                            "https://maker world.com/x", "https://\xEC\x9A\xA9.com/x"})
+        expect_eq(url_host(bad), "", bad);
+
+    for (const char* ok : {"https://makerworld.com/api/v1/x", "https://api.bambulab.com/v1/x", "https://api.bambulab.cn/v1/x",
+                           "https://www.makerworld.com.cn/x", "HTTPS://API.BAMBULAB.COM/x"})
+        expect_true(is_bambu_token_url(ok), ok);
+    for (const char* no : {"https://files.example.net/x.3mf?ref=makerworld.com", "https://makerworld.com.evil.net/x", "https://evilmakerworld.com/x",
+                           "https://makerworld.com@evil.net/x", "http://makerworld.com/x", "https://evil.net/makerworld.com/x.3mf",
+                           "https://makerworld.bblmw.com/x.3mf", "https://bucket.s3.amazonaws.com/bambulab.com/x.3mf"})
+        expect_true(!is_bambu_token_url(no), no);
+
+    expect_true(!is_makerworld_host_url("https://example.com/?u=https://makerworld.com/models/1"), "MakerWorld only in the query");
+    expect_true(is_makerworld_host_url("https://makerhub-qa.bambu-lab.com/x"), "MakerHub test server");
+    expect_true(is_direct_model_url("https://files.example.net/a/x.3MF?sig=1"), "https .3mf on any host");
+    expect_true(!is_direct_model_url("http://files.example.net/x.3mf"), "plain http is refused");
+    expect_true(!is_direct_model_url("https://files.example.net/x.exe?name=y.3mf"), ".3mf only in the query");
+    expect_true(!is_direct_model_url("https://files.example.net/download/setup"), "download path on a foreign host");
+    expect_true(is_direct_model_url("https://makerworld.com/api/design/1/download"), "MakerWorld download address");
+
+    expect_eq(model_file_name_from_url("https://a.net/b/my%20part.3mf?sig=a/b"), "my part.3mf", "name without the query");
+    expect_eq(model_file_name_from_url("https://a.net/%2e%2e%2f%2e%2e%2fx.3mf"), "_.._x.3mf", "name cannot leave the folder");
+    expect_eq(model_file_name_from_url("https://a.net/download?id=1"), "model.3mf", "no name");
+    expect_eq(model_file_name_from_url("https://a.net"), "model.3mf", "no path");
+
+    expect_eq(first_link("이거 https://makerworld.com/ko/models/123를 가져와"), "https://makerworld.com/ko/models/123", "link before a Korean particle");
+    expect_eq(parse_design_id_from_url(first_link("(https://makerworld.com/ko/models/123).")), "123", "link in brackets");
+    expect_true(text_contains_makerworld_link("see https://makerworld.com/en/models/1"), "text with a link");
+    expect_true(!text_contains_makerworld_link("see https://example.com/makerworld.com"), "text with a foreign link");
+
+    expect_eq(model_file_name("a/b:c", ""), "a_b_c.3mf", "file name without separators");
+    expect_eq(model_file_name("../../x.3MF", ""), "_.._x.3mf", "file name without parent folders");
+    expect_eq(model_file_name("..", "f"), "model.3mf", "dots only");
+    expect_eq(model_file_name("", "model_7"), "model_7.3mf", "fallback name");
+    std::string korean;
+    for (int i = 0; i < 40; ++i)
+        korean += "\xEC\x9A\xA9"; // 용
+    for (int lead = 0; lead < 3; ++lead) {
+        const std::string name = model_file_name(std::string(lead, 'a') + korean, "");
+        const std::string stem = name.substr(lead, name.size() - 4 - lead);
+        expect_true(name.size() <= 84 && stem.size() % 3 == 0 && stem == korean.substr(0, stem.size()), "long Korean title is cut between characters");
+    }
+
+    // Tags and descriptions help ranking but are not part of the author.
+    const auto tagged = parse_hits_json(R"({"hits":[{"id":9,"title":"\u9f99","titleTranslated":"Baby Dragon","designCreator":{"name":"Bob"},
+                                             "tags":["toy","flexi"],"description":"<p>moves</p>"}]})");
+    expect_true(tagged.size() == 1, "tagged hit");
+    expect_eq(tagged[0].author, "Bob", "author is only the author");
+    expect_true(tagged[0].search_text.find("flexi") != std::string::npos, "tags are kept for ranking");
+    expect_true(filter_by_query_scored(tagged, "flexi dragon", 8).size() == 1, "tags and the translated title match");
+    expect_true(parse_hits_json(R"({"total":0,"hits":null})").empty(), "no hits");
+
+    expect_eq(search_query_variants("\xEC\x9A\xA9", "dragon").front(), "dragon", "the translation is searched first");
+    const auto both = rank_and_dedupe(word_pool, std::vector<std::string>{"dragon", "\xEC\x9A\xA9"}, 1, true);
+    expect_true(both.size() == 1 && both[0].design_id == "21", "ranked by the wording that fits best");
+
+    expect_true(classify_search_failure({200, 0}) == SearchFailure::NoMatches, "one search ran: no matches");
+    expect_true(classify_search_failure({0, 0, 0}) == SearchFailure::Unreachable, "offline");
+    expect_true(classify_search_failure({503, 0}) == SearchFailure::ServerTrouble, "server trouble");
+    expect_true(classify_search_failure({401, 401}) == SearchFailure::SignInExpired, "sign-in expired");
+    expect_true(classify_search_failure({401, 200}) == SearchFailure::NoMatches, "worked without the expired sign-in");
+    expect_true(classify_search_failure({}) == SearchFailure::NoMatches, "nothing asked");
+
     if (g_failures == 0) {
         std::cout << "makerworld_search_test: all passed\n";
         return EXIT_SUCCESS;

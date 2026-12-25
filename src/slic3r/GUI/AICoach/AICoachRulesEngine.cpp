@@ -24,7 +24,7 @@ namespace {
 
 constexpr double kTallHeightMm     = 150.0;
 constexpr double kNarrowFootprint  = 400.0; // mm^2 min_xy footprint
-constexpr double kOverhangRatio    = 0.15;
+constexpr double kOverhangRatio    = 0.05; // as in PrintReadinessEngine
 constexpr double kLowBedUtilRatio  = 0.25;
 constexpr float  kAdhesionRiskScore = 55.f;
 

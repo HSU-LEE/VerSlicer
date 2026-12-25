@@ -20,4 +20,9 @@ std::string assistant_voice_transcript_reject_message()
     return _u8L("Could not understand the voice input. Tap the mic again and speak clearly.");
 }
 
+std::string assistant_voice_no_speech_message()
+{
+    return _u8L("No speech was heard. Tap Mic and speak, then tap it again.");
+}
+
 }} // namespace

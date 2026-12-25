@@ -34,6 +34,10 @@ public:
     static bool is_allowed_key(const std::string& key);
     static bool is_allowed_key(const std::string& key, const std::string& preset);
     static bool is_virtual_key(const std::string& key);
+    /** Preset a key belongs to: "print", "filament" or "printer"; empty when not allowed. */
+    static std::string scope_for_key(const std::string& key);
+    /** Limit a value to the setting's range. Reads numbers, numbers written as text and lists.
+     *  Returns true when the value had to change. */
     static bool clamp_json_value(const std::string& key, nlohmann::json& value);
     static nlohmann::json build_catalog(const DynamicPrintConfig* cfg, bool ko_ui);
     static nlohmann::json build_priority_catalog(const DynamicPrintConfig* cfg, bool ko_ui, size_t max_entries = 0);

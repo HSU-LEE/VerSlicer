@@ -1,4 +1,5 @@
 #include "PrintPlanner.hpp"
+#include "AutoSettingsRules.hpp"
 #include "PrintGoalParser.hpp"
 #include "PrintGoalSession.hpp"
 #include "ConfigSnapshot.hpp"
@@ -127,7 +128,7 @@ void PrintPlanner::apply_goal_patches(DynamicPrintConfig& cfg, const PrintGoal& 
             set_opt(cfg, "ironing_type", std::string("top"));
     }
 
-    if (wants_adhesion || mesh.needs_brim) {
+    if (wants_adhesion) { // a brim the geometry asks for is already in cfg (AutoSettingsEngine)
         if (cfg.has("brim_type"))
             set_opt(cfg, "brim_type", std::string("outer_only"));
         if (cfg.has("brim_width")) {
@@ -138,7 +139,7 @@ void PrintPlanner::apply_goal_patches(DynamicPrintConfig& cfg, const PrintGoal& 
     }
 
     const double oh = mesh.overhang_face_ratio > 0 ? mesh.overhang_face_ratio : mesh.overhang_ratio;
-    if ((wants_overhang || oh >= 0.15) && cfg.has("enable_support")) {
+    if ((wants_overhang || oh >= auto_settings_thresholds().overhang_steep) && cfg.has("enable_support")) {
         set_opt(cfg, "enable_support", true);
         if (cfg.has("support_type"))
             set_opt(cfg, "support_type", std::string("tree(auto)"));
@@ -187,12 +188,12 @@ std::vector<PrintRisk> PrintPlanner::build_risks(const PlateContext& ctx)
     const ModelAnalysis& mesh = ctx.mesh;
 
     const double oh = mesh.overhang_face_ratio > 0 ? mesh.overhang_face_ratio : mesh.overhang_ratio;
-    if (oh >= 0.15) {
+    if (oh >= auto_settings_thresholds().overhang_steep) {
         PrintRisk r;
         r.kind                      = PrintRiskKind::Overhang;
         r.label                     = "Steep overhangs";
         r.detail                    = "Overhangs may sag without support.";
-        r.severity                  = oh >= 0.3 ? RiskSeverity::High : RiskSeverity::Medium;
+        r.severity                  = oh >= auto_settings_thresholds().overhang_high ? RiskSeverity::High : RiskSeverity::Medium;
         r.recommended               = RecommendedAction::EnableSupport;
         r.recommended_action_text   = "enable_support";
         r.action_json               = set_config_action("enable_support", true);
@@ -230,7 +231,7 @@ std::vector<PrintRisk> PrintPlanner::build_risks(const PlateContext& ctx)
         PrintRisk r;
         r.kind                    = PrintRiskKind::FilamentMismatch;
         r.label                   = "Filament mismatch";
-        r.detail                  = "Loaded filament may not match model needs.";
+        r.detail                  = "The filament preset does not match what the printer has loaded.";
         r.severity                = RiskSeverity::High;
         r.recommended             = RecommendedAction::None;
         r.recommended_action_text = "check_filament";
@@ -366,6 +367,7 @@ PrintPlan PrintPlanner::plan_without_llm(const PlateContext& ctx, const PrintGoa
     plan.prediction       = ctx.prediction;
     plan.mesh             = ctx.mesh;
     plan.base_config      = ctx.base_config;
+    plan.context_key      = plate_context_key(ctx);
     plan.auto_result      = ctx.auto_result;
     plan.proposed_config  = ctx.proposed_config;
     plan.success_estimate = ctx.prediction.success_rate;

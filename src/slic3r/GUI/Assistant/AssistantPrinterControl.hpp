@@ -40,6 +40,8 @@ struct PrinterControlRequest
 {
     PrinterControlTarget target;
     int                  value; // degrees C, or speed level 1-4 (silent, standard, sport, ludicrous)
+    /** Nozzle to heat on a printer with two: 0 = right, 1 = left. Unset on other printers. */
+    std::optional<int>   extruder;
 };
 
 /** The AI may change a few printer values, and only after the user allows it:

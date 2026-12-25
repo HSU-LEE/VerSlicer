@@ -3,20 +3,19 @@
 
 #include "AssistantActionExecutor.hpp"
 #include "AssistantExecutionPolicy.hpp"
+#include "AssistantJsonUtil.hpp"
+#include "AssistantReviewDialog.hpp"
 #include "AssistantSettingDescriptions.hpp"
 #include "AssistantTelemetry.hpp"
+#include "AssistantTransformMath.hpp"
 
 #include "../BambuSmartPrint/BambuSmartPrintService.hpp"
-#include "../BambuSmartPrint/BambuSmartPrintUi.hpp"
-#include "../BambuSmartPrint/BambuSmartPrintWorkflowDialog.hpp"
 #include "AssistantToolRegistry.hpp"
 #include "../AICoach/AIGuiOrchestrator.hpp"
 #include "../I18N.hpp"
 #include "../GUI_App.hpp"
 #include "../Plater.hpp"
 
-#include "libslic3r/BambuSmartPrint/ConfigSnapshot.hpp"
-#include "libslic3r/BambuSmartPrint/ConfigVersionStack.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/libslic3r.h"
 
@@ -37,13 +36,6 @@ wxWindow* dialog_parent(wxWindow* preferred)
     return wxGetApp().GetTopWindow();
 }
 
-DynamicPrintConfig capture_current_config()
-{
-    if (auto* bundle = wxGetApp().preset_bundle)
-        return bundle->full_config(false);
-    return {};
-}
-
 static bool ui_prefers_korean()
 {
     const wxString code = wxGetApp().current_language_code();
@@ -57,6 +49,11 @@ static bool ui_prefers_korean()
 static bool is_readonly_action(const std::string& type)
 {
     return AssistantToolRegistry::category_for(type) == AssistantToolCategory::Readonly;
+}
+
+static bool is_dangerous_action(const std::string& type)
+{
+    return AssistantToolRegistry::category_for(type) == AssistantToolCategory::Dangerous;
 }
 
 static bool is_workflow_only_action(const std::string& type)
@@ -77,7 +74,8 @@ static bool is_workflow_only_action(const std::string& type)
 static bool is_geometry_action(const std::string& type)
 {
     return type == "rotate" || type == "translate" || type == "scale" || type == "clone_selection"
-        || type == "arrange" || type == "arrange_objects" || type == "split_object" || type == "delete_selection";
+        || type == "arrange" || type == "arrange_objects" || type == "split_object" || type == "delete_selection"
+        || type == "repair_mesh" || type == "mirror_mesh";
 }
 
 std::string describe_action(const nlohmann::json& action, bool ko)
@@ -102,17 +100,25 @@ std::string describe_action(const nlohmann::json& action, bool ko)
         }
         return oss.str();
     }
+    const auto number = [&action](const char* key, double def) { return AssistantJson::number(action, key).value_or(def); };
     if (type == "rotate") {
         return (boost::format(ai_catalog_text("rotate selection (deg %s, %s, %s)"))
-                % action.value("x", 0.0) % action.value("y", 0.0) % action.value("z", 0.0)).str();
+                % number("x", 0.0) % number("y", 0.0) % number("z", 0.0)).str();
     }
     if (type == "translate") {
         return (boost::format(ai_catalog_text("move selection (%s, %s, %s) mm"))
-                % action.value("x", 0.0) % action.value("y", 0.0) % action.value("z", 0.0)).str();
+                % number("x", 0.0) % number("y", 0.0) % number("z", 0.0)).str();
     }
     if (type == "scale") {
-        return (boost::format(ai_catalog_text("scale selection (factor %s)")) % action.value("factor", 1.0)).str();
+        const AssistantTransformMath::ScaleFactors f = AssistantTransformMath::scale_factors(action);
+        return f.x == f.y && f.y == f.z
+            ? (boost::format(ai_catalog_text("scale selection (factor %s)")) % f.x).str()
+            : (boost::format(ai_catalog_text("stretch the model (x%s, x%s, x%s)")) % f.x % f.y % f.z).str();
     }
+    if (type == "repair_mesh")
+        return ai_catalog_text("repair mesh");
+    if (type == "mirror_mesh")
+        return ai_catalog_text("mirror model");
     if (type == "clone_selection")
         return ai_catalog_text("copy (duplicate) selection");
     if (type == "arrange")
@@ -124,7 +130,7 @@ std::string describe_action(const nlohmann::json& action, bool ko)
     if (type == "add_plate")
         return ai_catalog_text("add build plate");
     if (type == "slice")
-        return action.value("scope", "plate") == "all" ? ai_catalog_text("slice all plates")
+        return AssistantJson::str(action, "scope") == "all" ? ai_catalog_text("slice all plates")
                                                         : ai_catalog_text("slice current plate");
     if (type == "ui_select_tab") {
         const std::string tab = action.value("tab", "");
@@ -141,154 +147,77 @@ std::string describe_action(const nlohmann::json& action, bool ko)
     return type;
 }
 
-static std::string describe_config_change(const BambuSmartPrint::SettingChange& ch, bool ko)
+/** What an action that needs the user's approval will do, in full. Empty for the others. */
+wxString describe_dangerous(const nlohmann::json& action)
 {
-    return AssistantSettingDescriptions::preview_line(ch, ko);
-}
-
-static std::string build_summary_text(const std::string& assistant_msg,
-                                      const std::vector<BambuSmartPrint::SettingChange>& config_changes,
-                                      size_t change_count, bool ko)
-{
-    if (!config_changes.empty())
-        return AssistantSettingDescriptions::build_summary(config_changes, assistant_msg, ko);
-
-    if (!assistant_msg.empty())
-        return assistant_msg;
-
-    if (change_count > 0) {
-        return (boost::format(ai_catalog_text("VerSlicer AI proposes %s setting change(s).")) % change_count).str();
+    const std::string type   = AssistantJson::str(action, "type");
+    auto*             bundle = wxGetApp().preset_bundle;
+    Plater*           plater = wxGetApp().plater();
+    if (type == "delete_selection") {
+        const std::string names = AssistantActionExecutor::describe_target(action);
+        return names.empty() ? _L("Delete the selected models.")
+                             : wxString::Format(_L("Delete from the plate: %s"), wxString::FromUTF8(names));
     }
-
-    return ai_catalog_text("Review VerSlicer AI suggestions.");
-}
-
-static void prepend_ai_change_insights(SmartPrintWorkflowContent& content,
-                                       const std::vector<BambuSmartPrint::SettingChange>& config_changes, bool ko)
-{
-    if (config_changes.empty())
-        return;
-
-    BambuSmartPrint::PrintInsight header;
-    header.label    = ai_catalog_text("AI adjustments");
-    header.detail   = ai_catalog_text("VerSlicer AI proposes the settings below — review before applying.");
-    header.severity = BambuSmartPrint::RiskSeverity::Low;
-    content.insights.insert(content.insights.begin(), header);
-
-    for (const std::string& effect : AssistantSettingDescriptions::expected_effects(config_changes, ko)) {
-        BambuSmartPrint::PrintInsight ins;
-        ins.label     = ai_catalog_text("Expected effect");
-        ins.detail    = effect;
-        ins.severity  = BambuSmartPrint::RiskSeverity::Info;
-        content.insights.insert(content.insights.begin() + 1, ins);
+    if (type == "delete_plate")
+        return plater ? wxString::Format(_L("Delete plate %d."), plater->get_partplate_list().get_curr_plate_index() + 1) : wxString();
+    if (type == "export_gcode")
+        return _L("Export the G-code. You choose where to save it.");
+    if (type == "save_project")
+        return _L("Save the project.");
+    if (type == "select_preset" && bundle) {
+        const std::string kind = AssistantJson::str(action, "preset", "print");
+        PresetCollection& presets = kind == "filament" ? bundle->filaments
+                                  : kind == "printer"  ? static_cast<PresetCollection&>(bundle->printers) : bundle->prints;
+        wxString line = wxString::Format(_L("Switch from the preset \"%s\" to \"%s\"."),
+                                         wxString::FromUTF8(presets.get_edited_preset().name),
+                                         wxString::FromUTF8(AssistantJson::str(action, "name")));
+        // The switch does not ask again, so say here what is lost.
+        wxString lost;
+        for (PresetCollection* c : {static_cast<PresetCollection*>(&bundle->prints), static_cast<PresetCollection*>(&bundle->filaments),
+                                    static_cast<PresetCollection*>(&bundle->printers)})
+            if (c->current_is_dirty() && (c == &presets || kind == "printer" || (kind == "print" && c == &bundle->filaments)))
+                lost << (lost.empty() ? "" : ", ") << wxString::FromUTF8(c->get_edited_preset().name);
+        if (!lost.empty())
+            line << " " << wxString::Format(_L("Unsaved changes in %s will be lost."), lost);
+        return line;
     }
+    return {};
 }
 
-std::vector<BambuSmartPrint::SettingChange> diff_with_ai_reasons(
-    const DynamicPrintConfig& before, const DynamicPrintConfig& after);
-
-DynamicPrintConfig simulate_proposed_config_inner(const DynamicPrintConfig& before, const nlohmann::json& root);
-
-SmartPrintWorkflowContent build_workflow_content(const nlohmann::json& root)
+AssistantReviewContent build_review_content(const nlohmann::json& root)
 {
-    SmartPrintWorkflowContent content;
-    content.show_success_gauge   = true;
-    content.is_failure_workflow  = false;
-    content.is_smart_slice_result = false;
+    const bool             ko = ui_prefers_korean();
+    AssistantReviewContent content;
+    content.message = wxString::FromUTF8(AssistantJson::str(root, "message"));
 
-    const bool ko = ui_prefers_korean();
+    std::vector<BambuSmartPrint::SettingChange> changes;
+    const bool several_filaments = wxGetApp().preset_bundle && wxGetApp().preset_bundle->filament_presets.size() > 1;
+    for (const AssistantConfigChange& ch : AssistantActionExecutor::preview_config_changes(root)) {
+        std::string line = AssistantSettingDescriptions::setting_label(ch.key, ko) + ": "
+            + AssistantSettingDescriptions::format_value(ch.key, ch.old_value, ko) + " → "
+            + AssistantSettingDescriptions::format_value(ch.key, ch.new_value, ko);
+        if (ch.preset == "filament" && several_filaments)
+            line += " (" + ch.preset_name + ")";
+        content.settings.push_back(wxString::FromUTF8(line));
+        changes.push_back({ch.key, ch.old_value, ch.new_value, {}});
+    }
+    for (const std::string& effect : AssistantSettingDescriptions::expected_effects(changes, ko))
+        content.effects.push_back(wxString::FromUTF8(effect));
 
-    std::string assistant_msg;
-    if (root.contains("message") && root["message"].is_string())
-        assistant_msg = root["message"].get<std::string>();
-
-    const DynamicPrintConfig before_cfg = capture_current_config();
-    const DynamicPrintConfig after_cfg  = simulate_proposed_config_inner(before_cfg, root);
-    const std::vector<BambuSmartPrint::SettingChange> config_changes =
-        diff_with_ai_reasons(before_cfg, after_cfg);
-
-    for (const auto& ch : config_changes)
-        content.change_preview.push_back(describe_config_change(ch, ko));
-
-    if (root.contains("actions") && root["actions"].is_array()) {
-        for (const auto& action : root["actions"]) {
-            if (!action.is_object())
-                continue;
-            const std::string type = action.value("type", "");
-            if (type == "slice")
-                content.is_smart_slice_result = true;
-            if (type == "set_config" || is_workflow_only_action(type))
-                continue;
-            if (is_geometry_action(type))
-                content.change_preview.push_back(describe_action(action, ko));
+    for (const auto& action : root["actions"]) {
+        const std::string type = action.is_object() ? AssistantJson::str(action, "type") : std::string();
+        if (type.empty() || type == "set_config" || is_readonly_action(type) || type == "select_object")
+            continue;
+        if (is_dangerous_action(type)) {
+            const wxString line = describe_dangerous(action);
+            content.important.push_back(line.empty() ? wxString::FromUTF8(describe_action(action, ko)) : line);
+            continue;
         }
+        content.other.push_back(wxString::FromUTF8(describe_action(action, ko)));
+        if (type == "slice")
+            content.slices = true;
     }
-
-    content.change_count = content.change_preview.size();
-    content.summary      = build_summary_text(assistant_msg, config_changes, content.change_count, ko);
-
-    auto& svc = BambuSmartPrintService::instance();
-    const BambuSmartPrint::ReadinessReport& readiness = svc.last_readiness_report();
-    const BambuSmartPrint::SuccessPrediction& prediction = svc.last_prediction();
-    const BambuSmartPrint::ModelAnalysis& mesh = svc.last_mesh_analysis();
-
-    if (!readiness.headline.empty() || readiness.score > 0.f) {
-        content.readiness_headline = readiness.headline;
-        content.success_rate       = readiness.score > 0.f ? readiness.score : readiness.success_rate;
-        content.insights           = readiness.insights;
-        content.filament_mismatch  = readiness.filament_mismatch;
-        content.active_filament    = readiness.active_filament_hint;
-        if (!readiness.suggested_filament_hint.empty())
-            content.suggested_material = readiness.suggested_filament_hint;
-    } else if (prediction.success_rate > 0.f) {
-        content.success_rate       = prediction.success_rate;
-        content.prediction_summary = prediction.summary;
-        content.risk_factors       = prediction.risk_factors;
-    } else {
-        content.success_rate       = 80.f;
-        content.readiness_headline = ai_catalog_text("Review AI suggestions before applying");
-    }
-
-    if (!config_changes.empty()) {
-        content.readiness_headline = ai_catalog_text("Review AI adjustments");
-
-        std::vector<BambuSmartPrint::PrintInsight> filtered_insights;
-        filtered_insights.reserve(content.insights.size());
-        for (const BambuSmartPrint::PrintInsight& ins : content.insights) {
-            if (boost::icontains(ins.detail, "adjustments are pending"))
-                continue;
-            filtered_insights.push_back(ins);
-        }
-        content.insights = std::move(filtered_insights);
-
-        for (const std::string& effect : AssistantSettingDescriptions::expected_effects(config_changes, ko))
-            content.risk_factors.insert(content.risk_factors.begin(), effect);
-        prepend_ai_change_insights(content, config_changes, ko);
-    }
-
-    if (content.suggested_material.empty() && !mesh.suggested_material.empty())
-        content.suggested_material = mesh.suggested_material;
-    if (mesh.complexity_score > 0)
-        content.complexity_score = mesh.complexity_score;
-
-  if (wxGetApp().preset_bundle) {
-        const std::string filament = wxGetApp().preset_bundle->filaments.get_edited_preset().name;
-        if (!filament.empty() && content.suggested_material.empty())
-            content.suggested_material = filament;
-    }
-
     return content;
-}
-
-std::vector<BambuSmartPrint::SettingChange> diff_with_ai_reasons(
-    const DynamicPrintConfig& before, const DynamicPrintConfig& after)
-{
-    std::vector<BambuSmartPrint::SettingChange> changes = BambuSmartPrint::ConfigSnapshot::diff(before, after);
-    for (auto& ch : changes) {
-        if (ch.reason.empty())
-            ch.reason = AssistantSettingDescriptions::change_reason(ch, ui_prefers_korean());
-    }
-    return changes;
 }
 
 DynamicPrintConfig simulate_proposed_config_inner(const DynamicPrintConfig& before, const nlohmann::json& root)
@@ -296,18 +225,6 @@ DynamicPrintConfig simulate_proposed_config_inner(const DynamicPrintConfig& befo
     DynamicPrintConfig proposed = before;
     AssistantActionExecutor::apply_set_config_actions_to_config(proposed, root);
     return proposed;
-}
-
-void push_config_version_for_assistant_apply()
-{
-    if (!wxGetApp().preset_bundle)
-        return;
-    Plater* plater = wxGetApp().plater();
-    if (!plater)
-        return;
-    const DynamicPrintConfig before = wxGetApp().preset_bundle->full_config(false);
-    const int plate_idx             = plater->get_partplate_list().get_curr_plate_index();
-    BambuSmartPrint::ConfigVersionStack::instance().push("ollama_apply", "local", plate_idx, before);
 }
 
 static bool root_has_set_config(const nlohmann::json& root)
@@ -319,20 +236,6 @@ static bool root_has_set_config(const nlohmann::json& root)
             return true;
     }
     return false;
-}
-
-static bool is_geometry_or_flow_only(const nlohmann::json& root)
-{
-    if (!root.contains("actions") || !root["actions"].is_array() || root["actions"].empty())
-        return false;
-    if (root_has_set_config(root))
-        return false;
-    return true;
-}
-
-static bool is_dangerous_action(const std::string& type)
-{
-    return AssistantToolRegistry::category_for(type) == AssistantToolCategory::Dangerous;
 }
 
 static bool is_inline_chat_apply(const nlohmann::json& root)
@@ -387,8 +290,6 @@ AssistantWorkflowRun AssistantActionWorkflow::execute_inline(const nlohmann::jso
     AssistantWorkflowRun run;
     if (Plater* plater = wxGetApp().plater())
         BambuSmartPrintService::instance().update_plate_assessment_data(plater);
-    if (root_has_set_config(root))
-        push_config_version_for_assistant_apply();
     run.results = AssistantActionExecutor::execute(root);
     AssistantTelemetry::workflow_finished(!run.results.empty(), false, false, static_cast<int>(run.results.size()));
     return run;
@@ -417,45 +318,21 @@ AssistantWorkflowRun AssistantActionWorkflow::confirm_and_execute(const nlohmann
     if (plater)
         BambuSmartPrintService::instance().update_plate_assessment_data(plater);
 
-    SmartPrintWorkflowContent content = build_workflow_content(root);
-    const DynamicPrintConfig before = capture_current_config();
-    const DynamicPrintConfig after  = simulate_proposed_config_inner(before, root);
-    const std::vector<BambuSmartPrint::SettingChange> change_reasons = diff_with_ai_reasons(before, after);
+    const AssistantReviewContent content = build_review_content(root);
+    // Nothing would change ("already 30%"): there is nothing to ask.
+    if (content.settings.empty() && content.important.empty())
+        return execute_inline(root, parent);
 
     AIGuiOrchestrator::instance().on_chat_apply_begin();
     try {
-        BambuSmartPrintWorkflowDialog dlg(dlg_parent, content);
-        const int rc = SlicePilotUi::show_modal_with_auto_default(&dlg, wxID_CANCEL);
-        if (rc != wxID_OK) {
+        AssistantReviewDialog dlg(dlg_parent, content);
+        if (dlg.ShowModal() != wxID_OK) {
             run.cancelled = true;
             AIGuiOrchestrator::instance().on_chat_apply_end(false);
             AssistantTelemetry::workflow_finished(false, true, false, 0);
             return run;
         }
 
-        if (!dlg.preview_requested() && !dlg.apply_requested() && content.change_count > 0)
-            dlg.confirm_auto_apply();
-
-        if (dlg.preview_requested()) {
-            BambuSmartPrintService::instance().show_settings_compare(
-                before, after,
-                std::string(SLIC3R_APP_FULL_NAME) + " — AI proposed changes",
-                change_reasons.empty() ? nullptr : &change_reasons);
-            run.preview_only = true;
-            AIGuiOrchestrator::instance().on_chat_apply_end(false);
-            AssistantTelemetry::workflow_finished(false, false, true, 0);
-            return run;
-        }
-
-        if (!dlg.apply_requested()) {
-            run.cancelled = true;
-            AIGuiOrchestrator::instance().on_chat_apply_end(false);
-            AssistantTelemetry::workflow_finished(false, true, false, 0);
-            return run;
-        }
-
-        if (root_has_set_config(root))
-            push_config_version_for_assistant_apply();
         run.results = AssistantActionExecutor::execute(root);
         AIGuiOrchestrator::instance().on_chat_apply_end(true, root);
         AssistantTelemetry::workflow_finished(true, false, false, static_cast<int>(run.results.size()));

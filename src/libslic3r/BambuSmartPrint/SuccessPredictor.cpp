@@ -28,10 +28,10 @@ SuccessPrediction SuccessPredictor::predict(const std::string& printer_id, const
     const bool slice_overhang_signal = slice && slice->valid && slice->overhang_area_ratio > 0.10f;
 
     if (!slice_overhang_signal) {
-        if (overhang > 0.35) {
+        if (overhang > 0.20) {
             score -= 14.f;
             p.risk_factors.push_back("High overhang complexity (mesh)");
-        } else if (overhang > 0.22) {
+        } else if (overhang > 0.08) {
             score -= 7.f;
             p.risk_factors.push_back("Moderate overhang faces on mesh");
         }
@@ -68,7 +68,7 @@ SuccessPrediction SuccessPredictor::predict(const std::string& printer_id, const
         }
     }
 
-    if (config.has("enable_support") && config_get_bool(config, "enable_support") && overhang > 0.12) {
+    if (config.has("enable_support") && config_get_bool(config, "enable_support") && overhang > 0.04) {
         if (config.has("support_type")) {
             score += 3.f;
         }
@@ -128,7 +128,7 @@ SuccessPrediction SuccessPredictor::predict(const std::string& printer_id, const
 
     if (config.has("enable_support")) {
         if (const ConfigOptionBool* sup = config.option<ConfigOptionBool>("enable_support")) {
-            if (!sup->value && overhang > 0.25) {
+            if (!sup->value && overhang > 0.05) {
                 score -= 12.f;
                 p.risk_factors.push_back("Support disabled for challenging geometry");
             }

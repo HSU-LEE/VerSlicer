@@ -1,4 +1,5 @@
 #include "Http.hpp"
+#include "BambuHosts.hpp"
 
 #include <cstdlib>
 #include <functional>
@@ -13,6 +14,10 @@
 #include <boost/log/trivial.hpp>
 
 #include <curl/curl.h>
+
+#ifdef __APPLE__
+#include <unistd.h>
+#endif
 
 #ifdef OPENSSL_CERT_OVERRIDE
 #include <openssl/x509.h>
@@ -512,6 +517,9 @@ void Http::priv::http_perform()
 
 Http::Http(const std::string &url) : p(new priv(url)) {
 
+	// VerSlicer: the global headers identify this install; only Bambu Lab gets them.
+	if (!is_bambu_url(url))
+		return;
     std::lock_guard<std::mutex> l(g_mutex);
 	for (auto it = extra_headers.begin(); it != extra_headers.end(); it++)
 		this->header(it->first, it->second);
@@ -578,6 +586,8 @@ Http& Http::headers_reset()
 	p->headerlist = nullptr;
 	p->headerlist = curl_slist_append(p->headerlist, "Expect:");
 
+	if (!is_bambu_url(p->url))
+		return *this;
 	std::lock_guard<std::mutex> l(g_mutex);
 	for (auto it = extra_headers.begin(); it != extra_headers.end(); ++it)
 		this->header(it->first, it->second);
@@ -629,8 +639,29 @@ Http& Http::tls_verify(bool enable)
 		::curl_easy_setopt(p->curl, CURLOPT_SSL_VERIFYPEER, enable ? 1L : 0L);
 		::curl_easy_setopt(p->curl, CURLOPT_SSL_VERIFYHOST, enable ? 2L : 0L);
 		::curl_easy_setopt(p->curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+		if (enable) {
+#ifdef __APPLE__
+			// The CA path compiled into the static libcurl depends on the Mac that
+			// built it. Name the bundle every macOS ships, when it is there.
+			static const char* const system_ca = "/etc/ssl/cert.pem";
+			if (::access(system_ca, R_OK) == 0)
+				::curl_easy_setopt(p->curl, CURLOPT_CAINFO, system_ca);
+#endif
+			// A redirect must not leave the verified connection for plain HTTP.
+			::curl_easy_setopt(p->curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+		}
 	}
 	return *this;
+}
+
+bool Http::is_tls_error(const std::string &error)
+{
+	// curl_error() ends with "[Error <code>]".
+	for (int code : { CURLE_PEER_FAILED_VERIFICATION, CURLE_SSL_CACERT_BADFILE, CURLE_SSL_ISSUER_ERROR,
+	                  CURLE_SSL_PINNEDPUBKEYNOTMATCH, CURLE_SSL_INVALIDCERTSTATUS })
+		if (error.find("[Error " + std::to_string(code) + "]") != std::string::npos)
+			return true;
+	return false;
 }
 
 Http& Http::form_clear() {

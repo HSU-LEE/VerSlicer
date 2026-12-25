@@ -4,6 +4,7 @@
 #include <wx/scrolwin.h>
 #include <wx/string.h>
 
+#include <functional>
 #include <vector>
 
 class StaticBox;
@@ -41,6 +42,10 @@ public:
     void set_first_system_message(const wxString& text);
     /** Text of the newest Assistant message ("" when none). */
     wxString last_assistant_text() const;
+    /** Buttons under the newest message: examples to start with, or Undo after a change.
+     *  They go away when one is pressed or the next message arrives. */
+    void set_quick_replies(const std::vector<wxString>& labels, std::function<void(const wxString&)> on_click);
+    void clear_quick_replies();
     /** Remove all messages and the pending bubble. */
     void clear();
 
@@ -91,6 +96,7 @@ private:
 
     std::vector<Row> m_rows;
     wxBoxSizer*      m_sizer{nullptr};
+    wxPanel*         m_quick_panel{nullptr}; // below m_sizer, above the bottom padding
     int              m_next_id{1};
     int              m_last_wrap_width{0};
     bool             m_scrollbar_shown{false};

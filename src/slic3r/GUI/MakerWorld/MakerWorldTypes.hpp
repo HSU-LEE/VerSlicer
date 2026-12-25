@@ -19,6 +19,8 @@ struct MakerWorldSearchContext
     bool        network_agent_ok{false};
     bool        plugin_search_available{false};
     bool        plugin_download_available{false};
+    /** Stealth mode: nothing may be sent to Bambu Lab, so searching and importing stop. */
+    bool        stealth_mode{false};
 };
 
 struct MakerWorldCandidate
@@ -28,6 +30,8 @@ struct MakerWorldCandidate
     std::string profile_id;  // print profile / instance profile id for iot download API
     std::string title;
     std::string author;
+    /** Tags and descriptions. Used for ranking only, never shown. */
+    std::string search_text;
     std::string cover_url;
     std::string license;
     std::string download_url;
@@ -42,7 +46,7 @@ struct MakerWorldSearchResult
     std::string                       error;
     std::vector<MakerWorldCandidate>  candidates;
     int                               latency_ms{0};
-    std::string                       source; // "plugin", "search_service", "http_search", "staffpick_filter", "merged"
+    std::string                       source; // "plugin", "search_service", "staffpick_filter"
 };
 
 struct MakerWorldImportPayload

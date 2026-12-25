@@ -108,7 +108,7 @@ void append_eval_record(const std::string& model, const std::vector<AssistantMes
     static std::mutex m;
     std::lock_guard<std::mutex> lock(m);
     std::ofstream out(path, std::ios::app);
-    out << nlohmann::json{{"model", model}, {"user", user}, {"reply", reply}}.dump() << '\n';
+    out << nlohmann::json{{"model", model}, {"user", user}, {"reply", reply}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
 }
 
 struct ChatAttemptResult
@@ -191,23 +191,30 @@ void AssistantClient::chat(const std::string& model, const std::vector<Assistant
 
     std::thread([job, tok, kind, started]() {
         ChatAttemptResult result;
-        std::vector<ChatGptTurn> turns;
-        turns.reserve(job->messages.size());
-        for (const AssistantMessage& message : job->messages)
-            turns.push_back({message.role, message.content});
+        // An exception on this detached thread would end the app.
+        try {
+            std::vector<ChatGptTurn> turns;
+            turns.reserve(job->messages.size());
+            for (const AssistantMessage& message : job->messages)
+                turns.push_back({message.role, message.content});
 
-        const ChatGptCompletion completion = ChatGptAccount::complete(
-            job->model, turns, job->tools_json, job->cancel_flag, job->stream_cb,
-            [kind](Http* http) {
-                std::lock_guard<std::mutex> lock(active_request_state(kind).mutex);
-                active_request_state(kind).http = http;
-            });
-        result.content        = completion.text;
-        result.error          = completion.error;
-        result.http_status    = completion.http_status;
-        result.resolved_model = completion.model.empty() ? job->model : completion.model;
-        result.retry_tier     = 0;
-        append_eval_record(result.resolved_model, job->messages, result.content);
+            const ChatGptCompletion completion = ChatGptAccount::complete(
+                job->model, turns, job->tools_json, job->cancel_flag, job->stream_cb,
+                [kind](Http* http) {
+                    std::lock_guard<std::mutex> lock(active_request_state(kind).mutex);
+                    active_request_state(kind).http = http;
+                });
+            result.content        = completion.text;
+            result.error          = completion.error;
+            result.http_status    = completion.http_status;
+            result.resolved_model = completion.model.empty() ? job->model : completion.model;
+            result.retry_tier     = 0;
+            append_eval_record(result.resolved_model, job->messages, result.content);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "Assistant request threw: " << e.what();
+            if (result.content.empty() && result.error.empty())
+                result.error = "Empty assistant response";
+        }
 
         const int latency_ms = static_cast<int>(
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
@@ -234,8 +241,14 @@ void AssistantClient::list_models(ModelsCallback callback)
         return;
 
     std::thread([callback]() {
-        std::string error;
-        const std::vector<std::string> names = ChatGptAccount::list_models(&error);
+        std::string              error;
+        std::vector<std::string> names;
+        try {
+            names = ChatGptAccount::list_models(&error);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "Listing the ChatGPT models threw: " << e.what();
+            error = "ChatGPT model list could not be read.";
+        }
         post_to_ui([callback, names, error]() {
             if (wxGetApp().is_closing())
                 return;

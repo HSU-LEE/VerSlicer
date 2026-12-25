@@ -1,8 +1,6 @@
 #include "PrintGoalSession.hpp"
 #include "PrintGoalParser.hpp"
 
-#include <cmath>
-
 namespace Slic3r {
 namespace BambuSmartPrint {
 
@@ -30,18 +28,18 @@ void PrintGoalSession::set_last_plan(const PrintPlan& plan)
 {
     m_last_plan     = plan;
     m_has_last_plan = true;
-    m_last_mesh_height = plan.mesh.height_mm;
-    m_last_overhang    = plan.mesh.overhang_face_ratio > 0 ? plan.mesh.overhang_face_ratio
-                                                           : plan.mesh.overhang_ratio;
 }
 
 void PrintGoalSession::clear()
 {
-    m_goal          = PrintGoal{};
+    m_goal = PrintGoal{};
+    clear_plan();
+}
+
+void PrintGoalSession::clear_plan()
+{
     m_last_plan     = PrintPlan{};
     m_has_last_plan = false;
-    m_last_mesh_height = 0.f;
-    m_last_overhang    = 0.f;
 }
 
 bool PrintGoalSession::needs_replan(const PlateContext& ctx) const
@@ -50,12 +48,7 @@ bool PrintGoalSession::needs_replan(const PlateContext& ctx) const
         return true;
     if (!ctx.has_model)
         return true;
-    const float oh = ctx.mesh.overhang_face_ratio > 0 ? ctx.mesh.overhang_face_ratio : ctx.mesh.overhang_ratio;
-    if (std::fabs(ctx.mesh.height_mm - m_last_mesh_height) > 0.5f)
-        return true;
-    if (std::fabs(oh - m_last_overhang) > 0.05f)
-        return true;
-    return false;
+    return m_last_plan.goal.intents != m_goal.intents || m_last_plan.context_key != plate_context_key(ctx);
 }
 
 } // namespace BambuSmartPrint

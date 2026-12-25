@@ -1,12 +1,14 @@
 #include "BambuSmartPrintHistoryDialog.hpp"
 #include "BambuSmartPrintService.hpp"
 #include "BambuSmartPrintUi.hpp"
+#include "SmartPrintOrchestrator.hpp"
 
 #include "../I18N.hpp"
 #include "../GUI_App.hpp"
 #include "../Plater.hpp"
 #include "../GUI.hpp"
 #include "../Widgets/Button.hpp"
+#include "libslic3r/BambuSmartPrint/BambuSmartPrintJson.hpp"
 #include "libslic3r/BambuSmartPrint/FailureDatabase.hpp"
 #include "libslic3r/BambuSmartPrint/SettingsOptimizer.hpp"
 #include "libslic3r/BambuSmartPrint/PrinterLearningStore.hpp"
@@ -237,7 +239,7 @@ void BambuSmartPrintHistoryDialog::refresh_failures(bool keep_selection)
         m_fail_list->SetItem(idx, 1, wxString::FromUTF8(r.printer_name.empty() ? r.printer_id : r.printer_name));
         wxString title = wxString::FromUTF8(r.diagnosis.title);
         if (!r.user_feedback.empty())
-            title += wxString::Format(" [%s]", wxString::FromUTF8(r.user_feedback));
+            title += " [" + (r.user_feedback == "helpful" ? _L("Helpful") : _L("Not helpful")) + "]";
         m_fail_list->SetItem(idx, 2, title);
         m_row_record_ids.push_back(r.record_id);
         if (!keep_id.empty() && r.record_id == keep_id)
@@ -279,8 +281,13 @@ void BambuSmartPrintHistoryDialog::show_failure_detail(const std::string& record
         for (const std::string& code : record.hms_codes)
             detail << "  • " << wxString::FromUTF8(code) << "\n";
     }
-    if (!record.user_feedback.empty())
-        detail << "\n" << _L("Your feedback:") << " " << wxString::FromUTF8(record.user_feedback);
+    if (!record.user_feedback.empty()) {
+        detail << "\n" << _L("Your feedback:") << " " << (record.user_feedback == "helpful" ? _L("Helpful") : _L("Not helpful"));
+        const auto paused = BambuSmartPrint::PrinterLearningStore::instance().get_profile(record.printer_id).category_bias_paused;
+        const auto it     = paused.find(BambuSmartPrint::failure_category_key(record.diagnosis.category));
+        if (it != paused.end() && it->second)
+            detail << "\n" << _L("Smart Print no longer changes settings because of this kind of problem. Press Helpful to turn it on again.");
+    }
 
     m_detail->SetLabel(detail);
     m_btn_helpful->Enable(true);
@@ -315,15 +322,26 @@ void BambuSmartPrintHistoryDialog::on_success_selection(wxListEvent& evt)
 void BambuSmartPrintHistoryDialog::on_helpful(wxCommandEvent&)
 {
     if (m_selected_record_id.empty()) return;
-    BambuSmartPrint::FailureDatabase::instance().set_record_feedback(m_selected_record_id, "helpful");
+    give_feedback("helpful");
+}
+
+void BambuSmartPrintHistoryDialog::give_feedback(const std::string& feedback)
+{
+    using namespace BambuSmartPrint;
+    PrintFailureRecord record;
+    if (!FailureDatabase::instance().find_record(m_selected_record_id, &record))
+        return;
+    FailureDatabase::instance().set_record_feedback(m_selected_record_id, feedback);
+    if (record.user_feedback != feedback)
+        PrinterLearningStore::instance().record_diagnosis_feedback(record.printer_id, record.diagnosis.category, feedback);
     refresh_failures(true);
+    BambuSmartPrintService::instance().refresh_all_panels();
 }
 
 void BambuSmartPrintHistoryDialog::on_not_helpful(wxCommandEvent&)
 {
     if (m_selected_record_id.empty()) return;
-    BambuSmartPrint::FailureDatabase::instance().set_record_feedback(m_selected_record_id, "not_helpful");
-    refresh_failures(true);
+    give_feedback("not_helpful");
 }
 
 void BambuSmartPrintHistoryDialog::on_reapply(wxCommandEvent&)
@@ -340,12 +358,17 @@ void BambuSmartPrintHistoryDialog::on_reapply(wxCommandEvent&)
 
     const BambuSmartPrint::PrinterLearningProfile learning =
         BambuSmartPrint::PrinterLearningStore::instance().get_profile(record.printer_id);
+    // Based on the settings of now, not of the old print: only the fixes may change.
+    const DynamicPrintConfig current = SmartPrintOrchestrator::full_plate_config(plater, wxGetApp().preset_bundle);
     const BambuSmartPrint::AutoSettingsResult fixes =
-        BambuSmartPrint::SettingsOptimizer::optimize_from_diagnosis(
-            record.config_snapshot, record.diagnosis, &learning);
-
-    BambuSmartPrintService::instance().apply_config_to_plater(
-        plater, record.config_snapshot, fixes.config_delta, true, true);
+        BambuSmartPrint::SettingsOptimizer::optimize_from_diagnosis(current, record.diagnosis, &learning);
+    if (fixes.changes.empty()) {
+        show_info(this, _L("The current settings already include these fixes."), _L("Smart Print"));
+        return;
+    }
+    if (BambuSmartPrintService::instance().show_settings_compare_approval(current, fixes.config_delta,
+            std::string(SLIC3R_APP_FULL_NAME) + " — failure fixes", &fixes.changes))
+        BambuSmartPrintService::instance().apply_config_to_plater(plater, current, fixes.config_delta, true, false);
 }
 
 }} // namespace

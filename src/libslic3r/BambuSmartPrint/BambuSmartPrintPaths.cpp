@@ -4,30 +4,53 @@
 
 #include <boost/filesystem.hpp>
 #include <boost/log/trivial.hpp>
+#include <boost/nowide/cstdio.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <boost/system/error_code.hpp>
+
+#include <cstdio>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace Slic3r {
 namespace BambuSmartPrint {
 
 namespace fs = boost::filesystem;
 
-static void copy_tree_if_missing(const fs::path& from, const fs::path& to)
+// Copies what is missing in "to"; files that are already there are never touched.
+static void copy_missing(const fs::path& from, const fs::path& to)
 {
-    if (!fs::exists(from) || fs::exists(to))
-        return;
+    fs::create_directories(to);
+    for (fs::directory_iterator it(from), end; it != end; ++it) {
+        const fs::path dest = to / it->path().filename();
+        if (fs::is_directory(it->path()))
+            copy_missing(it->path(), dest);
+        else if (it->path().extension() != ".tmp" && !fs::exists(dest))
+            fs::copy_file(it->path(), dest);
+    }
+}
+
+void migrate_legacy_smart_print_data(const std::string& parent_dir, const std::string& target_dir)
+{
+    const fs::path target = target_dir;
+    const fs::path marker = target / SMART_PRINT_MIGRATED_MARKER;
     try {
-        fs::create_directories(to.parent_path());
-        for (fs::directory_iterator it(from); it != fs::directory_iterator(); ++it) {
-            const fs::path dest = to / it->path().filename();
-            if (fs::is_directory(it->path()))
-                fs::copy_directory(it->path(), dest);
-            else
-                fs::copy_file(it->path(), dest, fs::copy_options::overwrite_existing);
+        fs::create_directories(target);
+        if (fs::exists(marker))
+            return;
+        for (const char* legacy_app : { "Verslicer", "orca-slicer", "BambuStudio" }) {
+            const fs::path legacy = fs::path(parent_dir) / legacy_app / "bambu_smart_print";
+            // On a case-insensitive disk "Verslicer" and "verslicer" are the same folder.
+            if (fs::is_directory(legacy) && !fs::equivalent(legacy, target))
+                copy_missing(legacy, target);
         }
     } catch (const std::exception& e) {
-        BOOST_LOG_TRIVIAL(warning) << "BambuSmartPrint: data migration skipped: " << e.what();
+        BOOST_LOG_TRIVIAL(warning) << "BambuSmartPrint: data migration incomplete: " << e.what();
     }
+    // Once only: data the user deletes later must not come back from the old folder.
+    boost::nowide::ofstream(marker.string()) << "1";
 }
 
 static std::string& data_dir_override()
@@ -61,23 +84,26 @@ std::string user_error_catalog_path()
 bool atomic_write_text_file(const std::string& path, const std::string& contents)
 {
     const std::string tmp = path + ".tmp";
-    {
-        boost::nowide::ofstream ofs(tmp, std::ios::binary);
-        if (!ofs)
-            return false;
-        ofs << contents;
-        if (!ofs.good())
-            return false;
-    }
     boost::system::error_code ec;
-    fs::remove(path, ec);
-    ec.clear();
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        fs::remove(tmp, ec);
+
+    std::FILE* file = boost::nowide::fopen(tmp.c_str(), "wb");
+    if (!file)
         return false;
+    bool ok = std::fwrite(contents.data(), 1, contents.size(), file) == contents.size() && std::fflush(file) == 0;
+    // The new file must be on disk before it takes the place of the old one.
+#ifdef __APPLE__
+    ok = ok && (::fcntl(fileno(file), F_FULLFSYNC) == 0 || ::fsync(fileno(file)) == 0);
+#elif !defined(_WIN32)
+    ok = ok && ::fsync(fileno(file)) == 0;
+#endif
+    ok = std::fclose(file) == 0 && ok; // a full disk can show up only here
+    if (ok) {
+        fs::rename(tmp, path, ec); // replaces the old file in one step
+        ok = !ec;
     }
-    return true;
+    if (!ok)
+        fs::remove(tmp, ec);
+    return ok;
 }
 
 void ensure_smart_print_storage_ready()
@@ -86,18 +112,7 @@ void ensure_smart_print_storage_ready()
     if (done)
         return;
     done = true;
-
-    const fs::path target = smart_print_data_dir();
-    fs::create_directories(target);
-
-    const fs::path parent = fs::path(data_dir()).parent_path();
-    for (const char* legacy_app : { "Verslicer", "orca-slicer", "BambuStudio" }) {
-        const fs::path legacy = parent / legacy_app / "bambu_smart_print";
-        if (legacy == target)
-            continue;
-        if (fs::exists(legacy))
-            copy_tree_if_missing(legacy, target);
-    }
+    migrate_legacy_smart_print_data(fs::path(data_dir()).parent_path().string(), smart_print_data_dir());
 }
 
 } // namespace BambuSmartPrint

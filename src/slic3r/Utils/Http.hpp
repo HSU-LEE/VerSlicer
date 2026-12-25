@@ -88,7 +88,7 @@ public:
 	static Http put2(std::string url);
 	static Http patch(std::string url);
 
-	//BBS set global header for each http request
+	//BBS set global header for each http request. VerSlicer: sent to Bambu Lab hosts only (BambuHosts.hpp).
 	static void set_extra_headers(std::map<std::string, std::string> headers);
 	static std::map<std::string, std::string> get_extra_headers();
 
@@ -123,8 +123,12 @@ public:
 	Http& ca_file(const std::string &filename);
 	// Enables TLS certificate verification (peer + hostname). Off by default in the
 	// shared client for compatibility with self-signed print hosts; opt in for any
-	// request carrying authentication credentials or sensitive user data.
+	// request carrying authentication credentials or sensitive user data, or fetching
+	// code. When enabled, redirects may only go to https as well.
 	Http& tls_verify(bool enable);
+	// True when the `error` text passed to on_error says that the server's certificate
+	// could not be verified (as opposed to an ordinary network problem).
+	static bool is_tls_error(const std::string &error);
 
 	Http& form_clear();
 	// Add a HTTP multipart form field

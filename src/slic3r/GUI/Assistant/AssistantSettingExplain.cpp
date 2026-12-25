@@ -1,5 +1,7 @@
 #include "AssistantSettingExplain.hpp"
 
+#include "AssistantChatPanel.hpp"
+
 #include "../GUI_App.hpp"
 #include "../I18N.hpp"
 #include "../Plater.hpp"
@@ -29,8 +31,10 @@ void AssistantSettingExplain::popup(wxWindow* parent, const std::string& opt_key
     menu.Bind(
         wxEVT_MENU,
         [opt_key, label](wxCommandEvent&) {
-            if (Plater* plater = wxGetApp().plater())
+            if (Plater* plater = wxGetApp().plater()) {
+                AssistantChatPanel::next_submit_only_explains();
                 plater->ai_assistant_submit(prompt(opt_key, label));
+            }
         },
         id);
     parent->PopupMenu(&menu);

@@ -77,6 +77,7 @@ struct ModelSearchContext
     // Pre-resolved on the main thread (see MakerWorldSearchService::build_context).
     // Worker-thread HTTP must not call NetworkAgent / app_config for tokens.
     std::string access_token;
+    bool        stealth_mode{false}; // nothing may be sent to Bambu Lab
 };
 
 /** Normalized query plus recall-broadening variants (built via MakerWorld helpers). */
@@ -85,7 +86,7 @@ struct ModelSearchQuery
     std::string              raw_text;          // user text as received
     std::string              normalized_text;   // boilerplate stripped keywords
     std::string              translated_english; // optional Assistant translation (may be empty)
-    std::vector<std::string> variants;          // includes normalized_text at index 0 when non-empty
+    std::vector<std::string> variants;          // the translation first, then normalized_text
     bool                     contains_cjk{false};
 
     bool empty() const { return normalized_text.empty(); }
@@ -100,6 +101,7 @@ struct ModelCandidate
     std::string canonical_key;  // "<provider>:<id>" cross-provider identity
     std::string title;
     std::string author;
+    std::string search_text;    // tags and descriptions: for ranking only, never shown
     std::string thumbnail_url;
     std::string url;            // human-facing detail page
     std::string license;

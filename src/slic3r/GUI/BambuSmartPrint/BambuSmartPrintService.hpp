@@ -2,6 +2,7 @@
 #define slic3r_BambuSmartPrintService_hpp_
 
 #include <deque>
+#include <map>
 #include <string>
 #include <vector>
 #include <wx/string.h>
@@ -51,7 +52,8 @@ public:
 
     void initialize();
     void on_models_loaded(Plater* plater);
-    void on_print_state_changed(MachineObject* obj, const std::string& old_state, const std::string& new_state);
+    /** Call after a status message of a printer was read completely (UI thread). */
+    void on_printer_status(MachineObject* obj);
     void on_slice_completed(Plater* plater, const Print* print, bool success);
 
     void analyze_current_plate(Plater* plater);
@@ -61,9 +63,6 @@ public:
     void run_smart_slice(Plater* plater);
     /** Load settings → slice → open Send print job (minimal Smart Print prompts). */
     void run_one_click_print(Plater* plater);
-    /** Apply queued failure fixes, then run one-click Print. */
-    void run_reprint_with_failure_fixes(Plater* plater);
-    bool has_reprintable_failure() const;
     wxString pending_failure_summary() const;
     wxString pending_failure_action_line() const;
     static bool try_fix_filament_mismatch(Plater* plater);
@@ -82,6 +81,8 @@ public:
 
     static void prompt_enable_smart_print(wxWindow* parent);
     static bool try_activate_bbl_printer_profile(Plater* plater);
+    /** Select a preset like the user would (Preset::Type): asks about unsaved changes, updates the sidebar. */
+    static bool select_preset(Plater* plater, int type, const std::string& name);
     static void on_first_guide_completed();
     void        show_pending_failure_notification(Plater* plater);
     /** Show queued failure workflow UI only when the user explicitly opens it. */
@@ -112,8 +113,9 @@ public:
                                     const DynamicPrintConfig& proposed,
                                     bool trigger_reslice,
                                     const std::vector<BambuSmartPrint::SettingChange>* change_reasons = nullptr);
-    bool restore_last_baseline(Plater* plater);
-    bool rollback_last_apply(Plater* plater);
+    /** Undo the last change Smart Print or the assistant applied. Tells the user what came of it.
+     *  Changes made before since_ms (UTC) are left alone. */
+    bool rollback_last_apply(Plater* plater, int64_t since_ms = 0);
     void scan_bambu_printers_on_network();
     bool load_printer_profile_for_selected_device(Plater* plater);
     bool show_settings_compare_approval(const DynamicPrintConfig& before, const DynamicPrintConfig& after,
@@ -123,7 +125,8 @@ public:
     const DynamicPrintConfig& last_baseline_config() const { return m_last_baseline; }
     const DynamicPrintConfig& last_applied_config() const { return m_last_applied; }
     const BambuSmartPrint::ModelAnalysis& last_mesh_analysis() const { return m_last_mesh_analysis; }
-    const BambuSmartPrint::SliceAnalysis& last_slice_analysis() const { return m_last_slice_analysis; }
+    /** Of the current plate as it is now; not valid when another plate or an edited model was sliced. */
+    const BambuSmartPrint::SliceAnalysis& last_slice_analysis() const;
     const BambuSmartPrint::ReadinessReport& last_readiness_report() const { return m_last_readiness; }
     const BambuSmartPrint::AutoSettingsResult& last_auto_result() const { return m_last_auto_result; }
     const BambuSmartPrint::SuccessPrediction& last_prediction() const { return m_last_prediction; }
@@ -149,11 +152,16 @@ private:
 
     bool show_workflow_dialog(Plater* plater, const SmartPrintWorkflowContent& content,
                               const DynamicPrintConfig& before, const DynamicPrintConfig& proposed,
-                              const std::string& compare_title, const std::string& filament_name,
+                              const std::string& compare_title,
                               const std::vector<BambuSmartPrint::SettingChange>* change_reasons = nullptr,
                               bool user_initiated = true);
 
     void run_auto_workflow(Plater* plater, bool user_initiated = false);
+    void on_print_state_changed(MachineObject* obj, const std::string& old_state, const std::string& new_state);
+    void reset_one_click();
+    void finish_one_click(Plater* plater); // the plate is sliced: send it or say that it is ready
+    // Ask to use a preset for the filament the printer has loaded. True when the preset was switched.
+    bool offer_loaded_filament(Plater* plater, wxWindow* parent, const std::string& preset_name, const std::string& loaded_material);
     void handle_print_failed(MachineObject* obj);
     void handle_print_cancelled(MachineObject* obj);
     void handle_print_success(MachineObject* obj);
@@ -172,6 +180,7 @@ private:
     DynamicPrintConfig m_last_applied;
     BambuSmartPrint::ModelAnalysis   m_last_mesh_analysis;
     BambuSmartPrint::SliceAnalysis   m_last_slice_analysis;
+    std::string                      m_last_slice_key; // plate and models it belongs to
     BambuSmartPrint::ReadinessReport      m_last_readiness;
     BambuSmartPrint::AutoSettingsResult   m_last_auto_result;
     BambuSmartPrint::SuccessPrediction    m_last_prediction;
@@ -181,8 +190,9 @@ private:
     bool m_one_click_active{ false };
     bool m_one_click_pending_send{ false };
     OneClickPhase m_one_click_phase{ OneClickPhase::None };
-    bool m_silent_workflow{ false };
     bool m_storage_save_error_notified{ false };
+    std::map<std::string, std::string> m_reported_states; // printer id -> last print state
+    std::map<std::string, bool>        m_system_job;      // printer id -> its job is a calibration
     std::string m_last_finish_printer_id;
     int64_t     m_last_finish_ms{ 0 };
     wxWeakRef<BambuSmartPrintPanel> m_preferences_panel;

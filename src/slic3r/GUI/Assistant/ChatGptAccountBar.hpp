@@ -39,16 +39,17 @@ public:
     wxBoxSizer* sizer() const { return m_row; }
     bool        signing_in() const { return m_signing_in; }
 
-    /** Sign in when unlinked, or offer to sign out when linked. */
+    /** Sign in when unlinked, cancel a sign-in that waits for the browser, or offer to
+     *  sign out when linked. */
     void toggle();
-    /** Disable while the chat is busy or a sign-in is pending. */
+    /** Disable while the chat is busy. */
     void set_busy(bool busy);
     /** Restyle the button and label for the current link state. */
     void refresh();
 
 private:
     void start_sign_in();
-    void finish_sign_in(const std::string& error);
+    void finish_sign_in(const std::string& error, bool cancelled);
 
     wxWindow*     m_parent{nullptr};
     wxBoxSizer*   m_row{nullptr};
@@ -58,6 +59,7 @@ private:
     bool          m_busy{false};
     Callbacks     m_cb;
     std::shared_ptr<std::atomic<bool>> m_alive;
+    std::shared_ptr<std::atomic<bool>> m_cancel_sign_in;
 };
 
 }} // namespace

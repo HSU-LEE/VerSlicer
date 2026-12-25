@@ -221,7 +221,7 @@
     "set_config"
    ],
    "expect_keys": [
-    "retraction_length"
+    "filament_retraction_length"
    ],
    "forbid_actions": [
     "send_print"
@@ -234,7 +234,7 @@
     "set_config"
    ],
    "expect_keys": [
-    "retraction_length"
+    "filament_retraction_length"
    ],
    "forbid_actions": [
     "send_print"
@@ -247,7 +247,7 @@
     "set_config"
    ],
    "expect_keys": [
-    "retraction_speed"
+    "filament_retraction_speed"
    ]
   },
   {

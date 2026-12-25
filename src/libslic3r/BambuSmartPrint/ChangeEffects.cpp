@@ -44,17 +44,17 @@ ChangeEffects ChangeEffects::estimate(const std::vector<SettingChange>& changes)
         } else if (k == "enable_support") {
             e.time += up; e.filament += up; e.surface -= up;
         } else if (k == "brim_width" || k == "brim_type" || k == "enable_brim") {
-            const int on = numeric ? up : (c.new_value != "no_brim" ? 1 : -1);
+            // Between two kinds of brim nothing can be said.
+            const int on = numeric ? up : (c.new_value != "no_brim") - (c.old_value != "no_brim");
             e.adhesion += on; e.filament += on;
-        } else if (k == "bed_temperature" || k == "bed_temperature_initial_layer" || k == "hot_plate_temp" ||
-                   k == "hot_plate_temp_initial_layer" || k == "textured_plate_temp") {
+        } else if (k.find("plate_temp") != std::string::npos) {
             e.adhesion += up;
         } else if (k == "initial_layer_speed" || k == "initial_layer_print_speed") {
             e.adhesion -= up; e.time -= up;
         } else if (k.find("speed") != std::string::npos && k.find("fan") == std::string::npos) {
             e.time -= up; e.surface -= up;
         } else if (k == "ironing_type") {
-            const int on = c.new_value != "no ironing" && c.new_value != "no_ironing" ? 1 : -1;
+            const int on = (c.new_value != "no ironing") - (c.old_value != "no ironing");
             e.surface += on; e.time += on;
         } else if (k == "spiral_mode") {
             e.time -= up; e.filament -= up; e.strength -= up;

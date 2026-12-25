@@ -202,6 +202,32 @@ void test_dedupe()
     expect_eq(ModelSearchDedupe::normalize_identity("  Benchy Boat! "), "benchyboat", "normalize_identity");
 }
 
+// A Korean query finds English titles through its translation, and tags count.
+void test_translated_query()
+{
+    ModelSearchQuery q;
+    q.normalized_text    = "\xEC\x9A\xA9"; // 용
+    q.translated_english = "dragon";
+    q.contains_cjk       = true;
+
+    ModelCandidate cube;
+    cube.id        = "1";
+    cube.title     = "Calibration Cube";
+    cube.downloads = 90000;
+    ModelCandidate tagged;
+    tagged.id          = "2";
+    tagged.title       = "Baby Wyvern";
+    tagged.search_text = "dragon toy";
+    ModelCandidate dragon;
+    dragon.id    = "3";
+    dragon.title = "Dragon";
+    std::vector<ModelCandidate> in = {cube, tagged, dragon};
+    expect_true(CandidateRanker::score_text_relevance(dragon, q) > CandidateRanker::score_text_relevance(tagged, q), "title beats tag");
+    expect_true(CandidateRanker::score_text_relevance(tagged, q) > CandidateRanker::score_text_relevance(cube, q), "tag beats nothing");
+    CandidateRanker::rank_in_place(in, q, CandidateRankerConfig::defaults());
+    expect_eq(in[0].id, "3", "translated query ranks the dragon first");
+}
+
 } // namespace
 
 int main()
@@ -209,6 +235,7 @@ int main()
     test_legacy_parity();
     test_normalizers();
     test_dedupe();
+    test_translated_query();
 
     if (g_failures == 0)
         std::cout << "model_search_ranker_test: all checks passed\n";

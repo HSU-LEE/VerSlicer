@@ -1,6 +1,7 @@
 #include "SmartPrintDataManager.hpp"
 #include "BambuSmartPrintPaths.hpp"
 #include "BambuErrorCatalog.hpp"
+#include "ConfigVersionStack.hpp"
 #include "FailureDatabase.hpp"
 #include "PrinterLearningStore.hpp"
 
@@ -10,6 +11,8 @@
 #include <boost/filesystem.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <chrono>
+#include <ctime>
+#include <map>
 
 namespace Slic3r {
 namespace BambuSmartPrint {
@@ -46,44 +49,112 @@ SmartPrintDataExportResult export_backup_folder(const std::string& parent_dir)
     return r;
 }
 
+static json read_json(const fs::path& path)
+{
+    boost::nowide::ifstream ifs(path.string());
+    json root;
+    ifs >> root; // throws when damaged
+    return root;
+}
+
 SmartPrintDataImportResult import_backup_folder(const std::string& backup_dir, bool merge)
 {
     SmartPrintDataImportResult r;
     try {
         const fs::path root(backup_dir);
-        fs::path src = root / "data";
-        if (!fs::exists(src))
-            src = root;
-        if (!fs::is_directory(src)) {
+        const fs::path src  = fs::exists(root / "data") ? root / "data" : root;
+        const fs::path dest = smart_print_data_dir();
+        fs::create_directories(dest);
+        if (!fs::is_directory(src) || (!fs::exists(src / "history.json") && !fs::exists(src / "learning.json"))) {
             r.error = "Backup folder does not contain Smart Print data.";
             return r;
         }
-        const fs::path dest = smart_print_data_dir();
-        fs::create_directories(dest);
-        if (!merge) {
-            FailureDatabase::instance().clear_all_data();
-            PrinterLearningStore::instance().clear_all_data();
+        if (fs::equivalent(src, dest)) {
+            r.error = "This is the folder Smart Print already uses.";
+            return r;
         }
-        for (fs::directory_iterator it(src); it != fs::directory_iterator(); ++it) {
-            const fs::path target = dest / it->path().filename();
-            if (fs::is_directory(it->path()))
-                fs::copy(it->path(), target,
-                         fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-            else {
-                fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing);
-                ++r.files_copied;
+
+        // Read the whole backup before anything here is changed.
+        std::map<std::string, json> files;
+        for (const char* name : { "history.json", "learning.json", "error_catalog.json", "auto_settings_rules.json" })
+            if (fs::exists(src / name))
+                files[name] = read_json(src / name);
+        if (!files.count("error_catalog.json") && fs::exists(root / "error_catalog.json"))
+            files["error_catalog.json"] = read_json(root / "error_catalog.json");
+
+        auto write = [&](const std::string& name, const json& content) {
+            if (!atomic_write_text_file((dest / name).string(), content.dump(2)))
+                throw std::runtime_error("Could not write " + name);
+        };
+        if (merge) {
+            if (files.count("history.json") && !FailureDatabase::instance().merge_file((src / "history.json").string()))
+                throw std::runtime_error(FailureDatabase::instance().last_save_error());
+            if (files.count("learning.json") && !PrinterLearningStore::instance().merge_file((src / "learning.json").string()))
+                throw std::runtime_error(PrinterLearningStore::instance().last_save_error());
+            if (files.count("error_catalog.json")) {
+                const std::string own  = user_error_catalog_path();
+                json              both = fs::exists(own) ? read_json(own) : json::object();
+                for (const char* part : { "mc_errors", "hms_prefixes" }) {
+                    const json& add = files["error_catalog.json"];
+                    if (!add.contains(part))
+                        continue;
+                    if (!both.contains(part))
+                        both[part] = json::object();
+                    for (auto it = add[part].begin(); it != add[part].end(); ++it)
+                        if (!both[part].contains(it.key()))
+                            both[part][it.key()] = it.value();
+                }
+                write("error_catalog.json", both);
             }
+        } else {
+            for (const char* name : { "history.json", "learning.json", "error_catalog.json", "auto_settings_rules.json" })
+                if (files.count(name))
+                    write(name, files[name]);
+                else
+                    fs::remove(dest / name);
+            fs::remove_all(dest / "failure_logs");
+            // The undo list describes the settings of this computer, not of the backup.
+            ConfigVersionStack::instance().clear();
+            FailureDatabase::instance().load();
+            PrinterLearningStore::instance().load();
         }
-        const fs::path cat = root / "error_catalog.json";
-        if (fs::exists(cat))
-            fs::copy_file(cat, user_error_catalog_path(), fs::copy_options::overwrite_existing);
-        FailureDatabase::instance().load();
-        PrinterLearningStore::instance().load();
+        r.files_copied = int(files.size());
+
+        if (fs::is_directory(src / "failure_logs")) {
+            fs::create_directories(dest / "failure_logs");
+            fs::copy(src / "failure_logs", dest / "failure_logs", fs::copy_options::recursive | fs::copy_options::skip_existing);
+        }
+        BambuErrorCatalog::reload_user_catalog();
         r.ok = true;
     } catch (const std::exception& e) {
         r.error = e.what();
     }
     return r;
+}
+
+bool delete_all_smart_print_data(std::string* error_out)
+{
+    FailureDatabase::instance().clear_all_data();
+    PrinterLearningStore::instance().clear_all_data();
+    ConfigVersionStack::instance().clear();
+
+    // Failure logs, damaged copies, rules, catalog: everything except the note that old data was already imported.
+    std::string error;
+    boost::system::error_code ec;
+    for (fs::directory_iterator it(smart_print_data_dir(), ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().filename() == SMART_PRINT_MIGRATED_MARKER)
+            continue;
+        boost::system::error_code failed;
+        fs::remove_all(it->path(), failed);
+        if (failed)
+            error = it->path().string() + ": " + failed.message();
+    }
+    if (ec)
+        error = ec.message();
+    BambuErrorCatalog::reload_user_catalog();
+    if (error_out)
+        *error_out = error;
+    return error.empty();
 }
 
 bool append_user_mc_error(int mc_code, const std::string& category, const std::string& title,

@@ -1,6 +1,7 @@
 #include "AssistantMakerWorldActions.hpp"
 
 #include "AssistantChatPanel.hpp"
+#include "AssistantJsonUtil.hpp"
 
 #include "../MakerWorld/MakerWorldImportFlow.hpp"
 #include "../AIPipeline/PrintJobOrchestrator.hpp"
@@ -14,7 +15,7 @@ namespace Slic3r { namespace GUI {
 AssistantActionResult AssistantMakerWorldActions::apply(const nlohmann::json& action)
 {
     AssistantActionResult result;
-    const std::string  type = action.value("type", "");
+    const std::string  type = AssistantJson::str(action, "type");
 
     // Phase 3 (flag-gated): route full "find and print" through the SAME
     // panel-owned orchestrator the interactive chat path uses, so the job runs
@@ -22,7 +23,7 @@ AssistantActionResult AssistantMakerWorldActions::apply(const nlohmann::json& ac
     // through to the legacy MakerWorldImportFlow when no panel is alive or a
     // job is already active.
     if (type == "makerworld_find_and_print" && AIPipeline::print_job_orchestrator_enabled()) {
-        const std::string query = action.value("query", std::string{});
+        const std::string query = AssistantJson::str(action, "query");
         if (!query.empty()) {
             if (AssistantChatPanel* panel = AssistantChatPanel::active_panel()) {
                 if (panel->start_orchestrator_find_and_print(query)) {
@@ -49,7 +50,7 @@ AssistantActionResult AssistantMakerWorldActions::apply(const nlohmann::json& ac
     if (type == "makerworld_search")
         result.message = "Searching MakerWorld";
     else if (type == "makerworld_find_and_print")
-        result.message = "Searching MakerWorld, then slicing and sending to the printer";
+        result.message = "Searching MakerWorld. The user picks a model, then it is loaded and sliced. It is not sent to the printer.";
     else
         result.message = "Importing model from MakerWorld";
     return result;

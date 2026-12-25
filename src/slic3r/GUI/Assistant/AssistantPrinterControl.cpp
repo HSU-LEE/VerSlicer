@@ -185,9 +185,13 @@ std::string AssistantPrinterControl::describe(const PrinterControlRequest& req, 
     static const char* kSpeedEn[] = {"", "silent", "standard", "sport", "ludicrous"};
     const std::string v = std::to_string(req.value);
     switch (req.target) {
-    case PrinterControlTarget::NozzleTemp:
-        return req.value == 0 ? ai_catalog_text("nozzle heater off")
-                              : (boost::format(ai_catalog_text("nozzle temperature %s °C")) % v).str();
+    case PrinterControlTarget::NozzleTemp: {
+        const std::string text = req.value == 0 ? ai_catalog_text("nozzle heater off")
+                                                : (boost::format(ai_catalog_text("nozzle temperature %s °C")) % v).str();
+        if (!req.extruder)
+            return text;
+        return (boost::format(*req.extruder == 1 ? ai_catalog_text("%s (left nozzle)") : ai_catalog_text("%s (right nozzle)")) % text).str();
+    }
     case PrinterControlTarget::BedTemp:
         return req.value == 0 ? ai_catalog_text("bed heater off")
                               : (boost::format(ai_catalog_text("bed temperature %s °C")) % v).str();
@@ -251,13 +255,23 @@ void report(const wxString& text, bool error)
             nm->push_notification(text.utf8_string());
 }
 
-/** What the printer itself reports for `target` right now. */
-std::optional<int> reported_value(MachineObject* obj, PrinterControlTarget target)
+/** The nozzle in use, on a printer that has two. */
+std::optional<int> current_extruder(MachineObject* obj)
 {
-    switch (target) {
+    auto* ext = obj->GetExtderSystem();
+    if (!ext || ext->GetTotalExtderCount() < 2)
+        return std::nullopt;
+    const int id = ext->GetCurrentExtderId();
+    return id == DEPUTY_EXTRUDER_ID ? DEPUTY_EXTRUDER_ID : MAIN_EXTRUDER_ID;
+}
+
+/** What the printer itself reports for the value that `req` changes. */
+std::optional<int> reported_value(MachineObject* obj, const PrinterControlRequest& req)
+{
+    switch (req.target) {
     case PrinterControlTarget::NozzleTemp:
         if (auto* ext = obj->GetExtderSystem())
-            return ext->GetNozzleTempTarget(MAIN_EXTRUDER_ID);
+            return ext->GetNozzleTempTarget(req.extruder.value_or(MAIN_EXTRUDER_ID));
         return std::nullopt;
     case PrinterControlTarget::BedTemp:
         if (auto* bed = obj->GetBed())
@@ -306,7 +320,7 @@ void verify_on_printer(const std::string& dev_id, PrinterControlRequest req, boo
             finish(_L("The printer changed or disconnected before it confirmed the change."), true);
             return;
         }
-        const auto now = reported_value(obj, req.target);
+        const auto now = reported_value(obj, req);
         const wxString what = wxString::FromUTF8(AssistantPrinterControl::describe(req, true));
         if (now && matches(req, *now)) {
             finish(wxString::Format(_L("✓ The printer confirmed: %s."), what), false);
@@ -362,17 +376,20 @@ AssistantActionResult AssistantPrinterControl::apply(const nlohmann::json& actio
     }
 
     std::string error;
-    const auto req = validate(action, limits, &error);
+    auto        req = validate(action, limits, &error);
     if (!req) {
         result.message = error;
         return result;
     }
+    // Read once: a two-nozzle print can switch while the change is being confirmed.
+    if (req->target == PrinterControlTarget::NozzleTemp)
+        req->extruder = current_extruder(obj);
 
-    const std::optional<int> before = reported_value(obj, req->target);
+    const std::optional<int> before = reported_value(obj, *req);
     int rc = 0;
     switch (req->target) {
     case PrinterControlTarget::NozzleTemp:
-        rc = obj->is_enable_np ? obj->command_set_nozzle_new(MAIN_EXTRUDER_ID, req->value) : obj->command_set_nozzle(req->value);
+        rc = obj->is_enable_np ? obj->command_set_nozzle_new(req->extruder.value_or(MAIN_EXTRUDER_ID), req->value) : obj->command_set_nozzle(req->value);
         break;
     case PrinterControlTarget::BedTemp: rc = obj->command_set_bed(req->value); break;
     case PrinterControlTarget::ChamberTemp: rc = obj->command_set_chamber(req->value); break;

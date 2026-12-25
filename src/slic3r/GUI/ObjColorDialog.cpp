@@ -48,7 +48,7 @@ wxBoxSizer* ObjColorDialog::create_btn_sizer(long flags,bool exist_error)
     if (!exist_error) {
         btn_sizer->AddSpacer(FromDIP(25));
         auto *tips = new HyperLink(this, _L("Wiki Guide")); // ORCA
-        tips->SetURL("https:///wiki/import_export#obj");
+        tips->SetURL("https://www.orcaslicer.com/wiki/import_export#obj");
         btn_sizer->Add(tips, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
     }
     btn_sizer->AddStretchSpacer();

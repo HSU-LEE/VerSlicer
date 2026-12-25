@@ -1,5 +1,8 @@
 #include "AssistantMeshOps.hpp"
+#include "AssistantActionPipelineCore.hpp"
 #include "AssistantCameraWatch.hpp"
+#include "AssistantConfigApply.hpp"
+#include "AssistantJsonUtil.hpp"
 #include "AssistantLearningSummary.hpp"
 #include "AssistantActionExecutor.hpp"
 #include "AssistantActionRegistry.hpp"
@@ -21,10 +24,12 @@
 #include "AssistantSettingSearch.hpp"
 #include "BambuLabWikiSearch.hpp"
 #include "AssistantTelemetry.hpp"
+#include "AssistantTransformMath.hpp"
 #include "AiLocale.hpp"
 
 #include "../GUI_App.hpp"
 #include "../I18N.hpp"
+#include "../UiDispatch.hpp"
 
 #include "slic3r/GUI/GUI.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
@@ -37,22 +42,28 @@
 #include "slic3r/GUI/MainFrame.hpp"
 #include "slic3r/GUI/Event.hpp"
 #include "slic3r/GUI/GLToolbar.hpp"
+#include "slic3r/GUI/GUI_Geometry.hpp"
+#include "slic3r/GUI/Jobs/Job.hpp"
+#include "slic3r/GUI/Jobs/Worker.hpp"
 
+#include "libslic3r/BambuSmartPrint/ConfigVersionStack.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/Utils.hpp"
 #include "slic3r/Utils/UndoRedo.hpp"
 
+#include <algorithm>
 #include <boost/algorithm/string.hpp>
-#include <chrono>
+#include <boost/format.hpp>
+#include <boost/log/trivial.hpp>
 #include <filesystem>
-#include <future>
-#include <chrono>
+#include <map>
 #include <optional>
-#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <cassert>
 #include <functional>
 #include <unordered_map>
@@ -65,221 +76,34 @@ namespace Slic3r { namespace GUI {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
+uint64_t s_batch_abort_serial = 0; // main thread only
 
-double normalize_rotation_degrees(double deg)
-{
-    while (deg > 180.0)
-        deg -= 360.0;
-    while (deg <= -180.0)
-        deg += 360.0;
-    return deg;
-}
+/** Setting values from before the running batch, for "undo the last AI change". */
+std::vector<BambuSmartPrint::ConfigVersionChange>* s_batch_undo = nullptr;
 
-bool rotation_degrees_equivalent(double a, double b, double tolerance = 0.5)
+void remember_for_undo(const std::string& scope, const std::string& preset_name, const DynamicPrintConfig& before,
+                       const std::vector<std::string>& applied_kvs)
 {
-    return std::abs(normalize_rotation_degrees(a - b)) <= tolerance;
-}
-
-std::optional<double> selection_instance_z_degrees(const Selection& sel)
-{
-    if (sel.is_empty())
-        return std::nullopt;
-    const GLVolume* vol = sel.get_first_volume();
-    if (!vol)
-        return std::nullopt;
-    return normalize_rotation_degrees(vol->get_instance_rotation(Z) * 180.0 / kPi);
-}
-
-std::optional<double> json_number(const nlohmann::json& j, const char* key)
-{
-    if (!j.contains(key) || j[key].is_null())
-        return std::nullopt;
-    if (j[key].is_number())
-        return j[key].get<double>();
-    if (j[key].is_string()) {
-        try {
-            size_t idx = 0;
-            const double v = std::stod(j[key].get<std::string>(), &idx);
-            if (idx == 0)
-                return std::nullopt;
-            return v;
-        } catch (...) {
-            return std::nullopt;
-        }
+    if (!s_batch_undo)
+        return;
+    for (const std::string& kv : applied_kvs) {
+        const std::string key   = kv.substr(0, kv.find('='));
+        const bool        known = std::any_of(s_batch_undo->begin(), s_batch_undo->end(), [&](const auto& c) {
+            return c.key == key && c.scope == scope && c.preset == preset_name;
+        });
+        if (known || !before.has(key))
+            continue; // the first value in the batch is the one to go back to
+        BambuSmartPrint::ConfigVersionChange c;
+        c.key       = key;
+        c.scope     = scope;
+        c.preset    = preset_name;
+        c.old_value = before.opt_serialize(key);
+        s_batch_undo->push_back(std::move(c));
     }
-    return std::nullopt;
 }
 
-/** "Rotate it 45 degrees" is a yaw added on the bed. Models send that as z, angle, degrees, yaw, or rotation. */
-Vec3d rotate_delta_degrees(const nlohmann::json& action)
-{
-    const double x = json_number(action, "x").value_or(0.0);
-    const double y = json_number(action, "y").value_or(0.0);
-    double       z = json_number(action, "z").value_or(0.0);
-    if (std::abs(x) < 0.01 && std::abs(y) < 0.01 && std::abs(z) < 0.01) {
-        for (const char* key : {"angle", "degrees", "yaw", "rotation"}) {
-            if (const auto v = json_number(action, key)) {
-                z = *v;
-                break;
-            }
-        }
-    }
-    Vec3d delta(x, y, z);
-    if (action.value("absolute", false)) {
-        // absolute is a bed angle, not another spin. Only Z is used that way.
-        delta.z() = z;
-    }
-    return delta;
-}
-
-bool write_instance_rotation_delta(Plater* plater, Selection& sel, const Vec3d& delta_deg)
-{
-    if (!plater)
-        return false;
-    Model& model = plater->model();
-    std::set<std::pair<int, int>> done;
-    bool wrote = false;
-    for (unsigned int vi : sel.get_volume_idxs()) {
-        const GLVolume* v = sel.get_volume(vi);
-        if (!v)
-            continue;
-        const int oi = v->object_idx();
-        const int ii = v->instance_idx();
-        if (oi < 0 || ii < 0 || oi >= static_cast<int>(model.objects.size()))
-            continue;
-        ModelObject* mo = model.objects[oi];
-        if (!mo || ii >= static_cast<int>(mo->instances.size()))
-            continue;
-        if (!done.insert({oi, ii}).second)
-            continue;
-        ModelInstance* mi = mo->instances[ii];
-        Vec3d rot = mi->get_rotation();
-        rot.x() += delta_deg.x() * kPi / 180.0;
-        rot.y() += delta_deg.y() * kPi / 180.0;
-        rot.z() += delta_deg.z() * kPi / 180.0;
-        mi->set_rotation(rot);
-        mo->invalidate_bounding_box();
-        wrote = true;
-    }
-    return wrote;
-}
-
-struct InstanceMeasure {
-    int   oi{-1};
-    int   ii{-1};
-    Vec3d offset{0, 0, 0};
-    Vec3d size{0, 0, 0};
-};
-
-std::optional<InstanceMeasure> measure_selected_instance(Plater* plater, const Selection& sel)
-{
-    if (!plater)
-        return std::nullopt;
-    const GLVolume* vol = sel.get_first_volume();
-    if (!vol)
-        return std::nullopt;
-    const int oi = vol->object_idx();
-    const int ii = vol->instance_idx();
-    if (oi < 0 || ii < 0)
-        return std::nullopt;
-    Model& model = plater->model();
-    if (oi >= static_cast<int>(model.objects.size()))
-        return std::nullopt;
-    ModelObject* mo = model.objects[oi];
-    if (!mo || ii >= static_cast<int>(mo->instances.size()))
-        return std::nullopt;
-    InstanceMeasure m;
-    m.oi     = oi;
-    m.ii     = ii;
-    m.offset = mo->instances[ii]->get_offset();
-    m.size   = mo->instance_bounding_box(static_cast<size_t>(ii)).size();
-    return m;
-}
-
-InstanceMeasure measure_instance(Plater* plater, int oi, int ii)
-{
-    InstanceMeasure m;
-    m.oi = oi;
-    m.ii = ii;
-    if (!plater || oi < 0 || ii < 0)
-        return m;
-    Model& model = plater->model();
-    if (oi >= static_cast<int>(model.objects.size()))
-        return m;
-    ModelObject* mo = model.objects[oi];
-    if (!mo || ii >= static_cast<int>(mo->instances.size()))
-        return m;
-    m.offset = mo->instances[ii]->get_offset();
-    m.size   = mo->instance_bounding_box(static_cast<size_t>(ii)).size();
-    return m;
-}
-
-bool write_instance_offset_delta(Plater* plater, Selection& sel, const Vec3d& delta_mm)
-{
-    if (!plater)
-        return false;
-    Model& model = plater->model();
-    std::set<std::pair<int, int>> done;
-    bool wrote = false;
-    for (unsigned int vi : sel.get_volume_idxs()) {
-        const GLVolume* v = sel.get_volume(vi);
-        if (!v)
-            continue;
-        const int oi = v->object_idx();
-        const int ii = v->instance_idx();
-        if (oi < 0 || ii < 0 || oi >= static_cast<int>(model.objects.size()))
-            continue;
-        ModelObject* mo = model.objects[oi];
-        if (!mo || ii >= static_cast<int>(mo->instances.size()))
-            continue;
-        if (!done.insert({oi, ii}).second)
-            continue;
-        ModelInstance* mi = mo->instances[ii];
-        mi->set_offset(mi->get_offset() + delta_mm);
-        mo->invalidate_bounding_box();
-        wrote = true;
-    }
-    return wrote;
-}
-
-bool write_instance_scale_factor(Plater* plater, Selection& sel, const Vec3d& factor)
-{
-    if (!plater)
-        return false;
-    Model& model = plater->model();
-    std::set<std::pair<int, int>> done;
-    bool wrote = false;
-    for (unsigned int vi : sel.get_volume_idxs()) {
-        const GLVolume* v = sel.get_volume(vi);
-        if (!v)
-            continue;
-        const int oi = v->object_idx();
-        const int ii = v->instance_idx();
-        if (oi < 0 || ii < 0 || oi >= static_cast<int>(model.objects.size()))
-            continue;
-        ModelObject* mo = model.objects[oi];
-        if (!mo || ii >= static_cast<int>(mo->instances.size()))
-            continue;
-        if (!done.insert({oi, ii}).second)
-            continue;
-        ModelInstance* mi = mo->instances[ii];
-        Vec3d scale = mi->get_scaling_factor();
-        scale.x() *= factor.x();
-        scale.y() *= factor.y();
-        scale.z() *= factor.z();
-        mi->set_scaling_factor(scale);
-        mo->invalidate_bounding_box();
-        wrote = true;
-    }
-    return wrote;
-}
-
-bool size_changed(const Vec3d& before, const Vec3d& after)
-{
-    return std::abs(after.x() - before.x()) > 0.2 || std::abs(after.y() - before.y()) > 0.2
-        || std::abs(after.z() - before.z()) > 0.2;
-}
+/** Longest silence of a background job (arrange) before the next action runs anyway. */
+constexpr unsigned kJobWaitMs = 30000;
 
 /** 3D prepare canvas — object transforms must not use preview canvas selection. */
 GLCanvas3D* view3d_canvas_for_object_ops(Plater* plater)
@@ -305,162 +129,155 @@ std::vector<unsigned int> object_indices_on_current_plate(Plater* plater)
     return out;
 }
 
-bool action_has_object_target(const nlohmann::json& action)
+std::string object_label(const Model& model, int idx)
 {
-    if (action.contains("object_id") && action["object_id"].is_number_integer())
-        return true;
-    if (action.contains("object_ids") && action["object_ids"].is_array() && !action["object_ids"].empty())
-        return true;
-    if (action.contains("object_name") && action["object_name"].is_string()
-        && !action["object_name"].get<std::string>().empty())
-        return true;
-    if (action.contains("target") && action["target"].is_string() && !action["target"].get<std::string>().empty())
-        return true;
-    return false;
+    return std::to_string(idx) + " \"" + model.objects[idx]->name + "\"";
 }
 
-bool select_objects_for_action(Plater* plater, const nlohmann::json& action)
+/** The models an action names. Returns false when it names none.
+ *  indexes stays empty and error says why when the named model is not there. */
+bool named_objects(Plater* plater, const nlohmann::json& action, std::vector<int>& indexes, std::string& error)
 {
-    GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater);
-    if (!canvas)
-        return false;
-    Selection& sel = canvas->get_selection();
-    Model&     model = plater->model();
-
-    auto pick_object = [&](unsigned int obj_idx, bool single) {
-        if (obj_idx >= model.objects.size())
-            return false;
-        if (single)
-            sel.clear();
-        sel.add_object(obj_idx, single);
-        return true;
+    const Model& model = plater->model();
+    const int    count = static_cast<int>(model.objects.size());
+    const auto   not_found = [&](const std::string& what) {
+        indexes.clear();
+        error = "Model not found: " + what + ". Models:";
+        for (int i = 0; i < count && i < 30; ++i)
+            error += (i ? ", " : " ") + object_label(model, i);
+        if (count == 0)
+            error += " none";
     };
 
-    if (action.contains("object_ids") && action["object_ids"].is_array()) {
-        sel.clear();
-        bool any = false;
-        for (const auto& id : action["object_ids"]) {
-            if (!id.is_number_integer())
-                continue;
-            const unsigned int obj_idx = id.get<unsigned int>();
-            if (obj_idx < model.objects.size()) {
-                sel.add_object(obj_idx, false);
-                any = true;
+    indexes = AssistantActionPipelineCore::object_refs(action);
+    if (!indexes.empty()) {
+        for (int idx : indexes)
+            if (idx < 0 || idx >= count) {
+                not_found("number " + std::to_string(idx));
+                break;
             }
+        return true;
+    }
+
+    std::string name = AssistantJson::str(action, "object_name", AssistantJson::str(action, "target"));
+    boost::algorithm::trim(name);
+    if (name.empty() || boost::iequals(name, "selection") || boost::iequals(name, "selected"))
+        return false;
+    for (int i = 0; i < count; ++i)
+        if (boost::iequals(model.objects[i]->name, name))
+            indexes.push_back(i);
+    if (indexes.empty())
+        for (int i = 0; i < count; ++i)
+            if (boost::icontains(model.objects[i]->name, name))
+                indexes.push_back(i);
+    if (indexes.empty())
+        not_found("\"" + name + "\"");
+    return true;
+}
+
+/** Whole models in the 3D view's selection. A selected part counts as its model. */
+std::vector<int> selected_objects(Plater* plater)
+{
+    std::vector<int> out;
+    if (GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater))
+        for (const auto& kv : canvas->get_selection().get_content())
+            if (kv.first >= 0 && kv.first < static_cast<int>(plater->model().objects.size()))
+                out.push_back(kv.first);
+    return out;
+}
+
+/** Select what the action works on: the model it names, else the selection, else
+ *  (when allowed) the models on the current plate. Fails rather than pick another model. */
+bool select_for_action(Plater* plater, const nlohmann::json& action, bool plate_if_none, std::string& error)
+{
+    // Work on the Prepare canvas at once; the tab switch itself is queued.
+    if (MainFrame* mf = wxGetApp().mainframe)
+        mf->request_select_tab(MainFrame::tp3DEditor);
+    plater->select_view_3D("3D");
+    GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater);
+    if (!canvas) {
+        error = "3D view not available";
+        return false;
+    }
+    Selection& sel = canvas->get_selection();
+
+    std::vector<int> want;
+    if (named_objects(plater, action, want, error)) {
+        if (want.empty())
+            return false;
+    } else {
+        want = selected_objects(plater);
+        // Whole instances are selected already; keep a choice of single copies.
+        if (!want.empty() && sel.get_mode() == Selection::Instance)
+            return true;
+        if (want.empty() && plate_if_none)
+            for (unsigned int idx : object_indices_on_current_plate(plater))
+                want.push_back(static_cast<int>(idx));
+        if (want.empty()) {
+            error = plater->model().objects.empty() ? "No models on the plate"
+                                                    : "No model is selected. Name one with object_id or object_name.";
+            return false;
         }
-        return any && !sel.is_empty();
     }
 
-    if (action.contains("object_id") && action["object_id"].is_number_integer()) {
-        sel.clear();
-        const unsigned int obj_idx = action["object_id"].get<unsigned int>();
-        pick_object(obj_idx, true);
-        return !sel.is_empty();
+    sel.clear();
+    for (int idx : want)
+        sel.add_object(static_cast<unsigned int>(idx), false);
+    if (sel.is_empty()) {
+        error = "Could not select the model";
+        return false;
     }
+    return true;
+}
 
-    std::string name_hint;
-    if (action.contains("object_name") && action["object_name"].is_string())
-        name_hint = action["object_name"].get<std::string>();
-    else if (action.contains("target") && action["target"].is_string())
-        name_hint = action["target"].get<std::string>();
-    boost::algorithm::trim(name_hint);
-    if (!name_hint.empty()) {
-        sel.clear();
-        bool any = false;
-        for (size_t i = 0; i < model.objects.size(); ++i) {
-            const std::string& n = model.objects[i]->name;
-            if (boost::icontains(n, name_hint)) {
-                sel.add_object(static_cast<unsigned int>(i), false);
-                any = true;
-            }
-        }
-        if (any && sel.volumes_count() == 1)
-            return !sel.is_empty();
-        if (any)
-            return !sel.is_empty();
+struct InstanceState
+{
+    int         oi{-1};
+    int         ii{-1};
+    Transform3d matrix{Transform3d::Identity()};
+};
+
+std::vector<InstanceState> selected_instances(Plater* plater)
+{
+    std::vector<InstanceState> out;
+    GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater);
+    if (!canvas)
+        return out;
+    const Model& model = plater->model();
+    for (const auto& kv : canvas->get_selection().get_content()) {
+        if (kv.first < 0 || kv.first >= static_cast<int>(model.objects.size()))
+            continue;
+        const ModelObject* mo = model.objects[kv.first];
+        for (int ii : kv.second)
+            if (ii >= 0 && ii < static_cast<int>(mo->instances.size()))
+                out.push_back({kv.first, ii, mo->instances[ii]->get_matrix()});
     }
+    return out;
+}
 
+bool instances_changed(Plater* plater, const std::vector<InstanceState>& before)
+{
+    const Model& model = plater->model();
+    for (const InstanceState& s : before)
+        if (AssistantTransformMath::matrices_differ(model.objects[s.oi]->instances[s.ii]->get_matrix().matrix(), s.matrix.matrix()))
+            return true;
     return false;
 }
 
-/** Select plate objects for transforms when nothing is selected (always uses 3D view). */
-bool ensure_selection_for_object_ops(Plater* plater, const nlohmann::json* action = nullptr)
+double instance_yaw_degrees(const ModelInstance& mi)
 {
-    if (!plater || plater->model().objects.empty())
-        return false;
-    GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater);
-    if (!canvas)
-        return false;
-
-    if (action && action_has_object_target(*action)) {
-        if (select_objects_for_action(plater, *action))
-            return true;
-    }
-
-    Selection& sel = canvas->get_selection();
-    if (!sel.is_empty())
-        return true;
-
-    const std::vector<unsigned int> on_plate = object_indices_on_current_plate(plater);
-    if (on_plate.size() == 1) {
-        sel.clear();
-        sel.add_object(on_plate.front(), true);
-        return !sel.is_empty();
-    }
-
-    plater->select_all();
-    return !canvas->get_selection().is_empty();
+    return AssistantTransformMath::yaw_degrees(mi.get_transformation().get_rotation_matrix().linear());
 }
 
-static void ensure_prepare_view_for_object_ops()
+/** " position_mm is now (…), size_mm (…), rotation_z_deg …" for the first model. */
+std::string instance_summary(Plater* plater, const InstanceState& s)
 {
-    MainFrame* mf = wxGetApp().mainframe;
-    if (mf)
-        mf->request_select_tab(MainFrame::tp3DEditor);
-}
-
-std::optional<unsigned int> infer_single_geometry_target(Plater* plater)
-{
-    if (!plater)
-        return std::nullopt;
-    if (GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater)) {
-        const Selection& sel = canvas->get_selection();
-        if (!sel.is_empty()) {
-            const int obj_idx = sel.get_object_idx();
-            if (obj_idx >= 0)
-                return static_cast<unsigned int>(obj_idx);
-        }
-    }
-    const std::vector<unsigned int> on_plate = object_indices_on_current_plate(plater);
-    if (on_plate.size() == 1)
-        return on_plate.front();
-    return std::nullopt;
-}
-
-static void augment_geometry_object_targets_impl(nlohmann::json& root, const std::string& /*user*/)
-{
-    if (!root.contains("actions") || !root["actions"].is_array())
-        return;
-    Plater* plater = wxGetApp().plater();
-    if (!plater)
-        return;
-
-    const std::optional<unsigned int> target = infer_single_geometry_target(plater);
-    if (!target)
-        return;
-
-    for (auto& action : root["actions"]) {
-        if (!action.is_object())
-            continue;
-        const std::string type = action.value("type", "");
-        if (type != "rotate" && type != "translate" && type != "scale" && type != "clone_selection"
-            && type != "delete_selection" && type != "mirror_mesh"
-            && type != "repair_mesh")
-            continue;
-        if (action_has_object_target(action))
-            continue;
-        action["object_id"] = *target;
-    }
+    const ModelObject*   mo   = plater->model().objects[s.oi];
+    const ModelInstance* mi   = mo->instances[s.ii];
+    const Vec3d          off  = mi->get_offset();
+    const Vec3d          size = mo->instance_bounding_box(static_cast<size_t>(s.ii)).size();
+    return (boost::format(" position_mm is now (%.2f, %.2f, %.2f), size_mm (%.2f, %.2f, %.2f), rotation_z_deg %.1f")
+            % off.x() % off.y() % off.z() % size.x() % size.y() % size.z() % instance_yaw_degrees(*mi)).str();
 }
 
 Preset::Type preset_type_from_string(const std::string& s)
@@ -472,239 +289,55 @@ Preset::Type preset_type_from_string(const std::string& s)
     return Preset::TYPE_PRINT;
 }
 
-static std::string normalize_config_key_local(std::string key)
+/** The preset config a set_config action writes to. */
+struct ConfigTarget
 {
-    boost::algorithm::trim(key);
-    boost::algorithm::to_lower(key);
-    if (key == "support_material" || key == "support")
-        return "enable_support";
-    if (key == "enable_brim" || key == "brim_enable" || key == "brim_on")
-        return "enable_brim";
-    if (key == "brim")
-        return "brim_width";
-    return key;
-}
+    DynamicPrintConfig* cfg{nullptr};
+    std::string         preset_name;
+    // Set when the filament's preset is not the one open for editing. cfg is then
+    // the stored preset: read it, but select the preset before writing.
+    std::string         select_first;
+    std::string         shared_by; // "filaments 1 and 2", when several use the preset
+};
 
-static bool json_truthy(const nlohmann::json& v)
+ConfigTarget config_target(const nlohmann::json& action)
 {
-    if (v.is_boolean())
-        return v.get<bool>();
-    if (v.is_number())
-        return v.get<double>() != 0.0;
-    if (v.is_string()) {
-        std::string s = v.get<std::string>();
-        boost::algorithm::trim(s);
-        boost::algorithm::to_lower(s);
-        return s == "1" || s == "true" || s == "yes" || s == "on";
-    }
-    return false;
-}
-
-static bool json_brim_width_positive(const nlohmann::json& options)
-{
-    if (!options.contains("brim_width"))
-        return false;
-    if (options["brim_width"].is_number())
-        return options["brim_width"].get<double>() > 0.0;
-    if (options["brim_width"].is_string()) {
-        try {
-            return std::stod(options["brim_width"].get<std::string>()) > 0.0;
-        } catch (...) {
-            BOOST_LOG_TRIVIAL(debug) << "Ollama executor: unparsable brim_width string";
-        }
-    }
-    return false;
-}
-
-static bool is_auto_brim_type_value(const nlohmann::json& val)
-{
-    if (!val.is_string())
-        return false;
-    std::string bt = val.get<std::string>();
-    boost::algorithm::to_lower(bt);
-    boost::algorithm::trim(bt);
-    boost::algorithm::replace_all(bt, " ", "");
-    boost::algorithm::replace_all(bt, "-", "_");
-    return bt == "auto" || bt == "auto_brim" || bt == "autobrim";
-}
-
-/** Maps enable_brim / boolean "brim" to brim_width + brim_type before apply. */
-static void expand_brim_options(nlohmann::json& options)
-{
-    auto apply_brim_on = [&](bool on) {
-        if (on) {
-            const bool has_width = options.contains("brim_width");
-            double           w   = 0.0;
-            if (has_width) {
-                if (options["brim_width"].is_number())
-                    w = options["brim_width"].get<double>();
-                else if (options["brim_width"].is_string())
-                    try {
-                        w = std::stod(options["brim_width"].get<std::string>());
-                    } catch (...) {
-                        BOOST_LOG_TRIVIAL(debug) << "Ollama executor: unparsable brim_width string";
-                    }
-            }
-            if (!has_width || w <= 0.0)
-                options["brim_width"] = 5.0;
-            // Explicit "turn on brim" → outer brim, not auto_brim (width-only auto mode).
-            options["brim_type"] = "outer_only";
-        } else {
-            options["brim_width"] = 0.0;
-        }
-    };
-
-    if (options.contains("enable_brim")) {
-        apply_brim_on(json_truthy(options["enable_brim"]));
-        options.erase("enable_brim");
-    }
-    if (options.contains("brim") && (options["brim"].is_boolean() || options["brim"].is_number() ||
-                                     (options["brim"].is_string() && json_truthy(options["brim"])))) {
-        apply_brim_on(json_truthy(options["brim"]));
-        options.erase("brim");
-    }
-    if (json_brim_width_positive(options)
-        && (!options.contains("brim_type") || is_auto_brim_type_value(options["brim_type"])))
-        options["brim_type"] = "outer_only";
-}
-
-/** Default support mode for assistant-applied settings (Bambu tree supports). */
-static constexpr const char* kAssistantDefaultSupportType = "tree(auto)";
-
-/** Maps support_type aliases; normal/hybrid modes become tree(auto) for assistant applies. */
-static std::string normalize_support_type_value(std::string v)
-{
-    boost::algorithm::to_lower(v);
-    boost::algorithm::trim(v);
-    boost::algorithm::replace_all(v, " ", "");
-
-    if (v == "auto" || v == "normal" || v == "normalauto" || v == "hybrid(auto)" || v == "hybridauto"
-        || v == "normal(auto)" || v == "normal(manual)" || v == "normalmanual" || v == "manual")
-        return kAssistantDefaultSupportType;
-    if (v == "tree" || v == "treeauto" || v == "tree(auto)" || v == "tree(manual)" || v == "treemanual")
-        return kAssistantDefaultSupportType;
-    return v;
-}
-
-static void expand_support_options(nlohmann::json& options)
-{
-    if (!options.is_object())
-        return;
-
-    if (options.contains("enable_support") && !json_truthy(options["enable_support"])) {
-        options.erase("support_type");
-        return;
-    }
-
-    auto is_hybrid_request = [](std::string v) {
-        boost::algorithm::to_lower(v);
-        return v.find("hybrid") != std::string::npos;
-    };
-
-    if (options.contains("support_type") && options["support_type"].is_string()) {
-        const std::string raw = options["support_type"].get<std::string>();
-        if (is_hybrid_request(raw)) {
-            // Tree Hybrid is a support style, not a support_type enum value.
-            options["enable_support"] = true;
-            options["support_type"]   = kAssistantDefaultSupportType;
-            options["support_style"]  = "tree_hybrid";
-        } else {
-            options["support_type"] = normalize_support_type_value(raw);
-        }
-    }
-    if (options.contains("support_style") && options["support_style"].is_string()
-        && is_hybrid_request(options["support_style"].get<std::string>())) {
-        options["enable_support"] = true;
-        options["support_style"]  = "tree_hybrid";
-        if (!options.contains("support_type"))
-            options["support_type"] = kAssistantDefaultSupportType;
-    }
-
-    if (!options.contains("enable_support"))
-        return;
-    if (!json_truthy(options["enable_support"]))
-        return;
-
-    // Turning support on without a type uses tree(auto). Do not overwrite a type already chosen.
-    if (!options.contains("support_type"))
-        options["support_type"] = kAssistantDefaultSupportType;
-}
-
-static void strip_disallowed_config_keys(nlohmann::json& options)
-{
-    if (!options.is_object())
-        return;
-    for (auto it = options.begin(); it != options.end();) {
-        if (!AssistantActionValidator::is_allowed_config_key(it.key()))
-            it = options.erase(it);
-        else
-            ++it;
-    }
-}
-
-static void normalize_set_config_options_impl(nlohmann::json& options)
-{
-    if (!options.is_object())
-        return;
-    strip_disallowed_config_keys(options);
-    expand_brim_options(options);
-    expand_support_options(options);
-}
-
-static std::string normalize_brim_type(std::string v)
-{
-    boost::algorithm::to_lower(v);
-    boost::algorithm::trim(v);
-    boost::algorithm::replace_all(v, " ", "");
-    boost::algorithm::replace_all(v, "-", "_");
-
-    if (v == "outer" || v == "outeronly" || v == "outerbrim" || v == "outer_brim")
-        return "outer_only";
-    if (v == "inner" || v == "inneronly")
-        return "inner_only";
-    if (v == "auto" || v == "autobrim")
-        return "auto_brim";
-    if (v == "ears" || v == "mouseear" || v == "brimears")
-        return "brim_ears";
-    if (v == "no" || v == "nobrim" || v == "off" || v == "none")
-        return "no_brim";
-    if (v == "painted")
-        return "painted";
-    if (v == "outerandinner" || v == "both")
-        return "outer_and_inner";
-    return v;
-}
-
-DynamicPrintConfig* edited_config(Preset::Type type, int filament_index = 0)
-{
-    auto* bundle = wxGetApp().preset_bundle;
+    ConfigTarget out;
+    auto*        bundle = wxGetApp().preset_bundle;
     if (!bundle)
-        return nullptr;
-    switch (type) {
-    case Preset::TYPE_FILAMENT: {
-        const int max_slots = static_cast<int>(bundle->filament_presets.size());
-        const int idx       = AssistantIntentContext::clamp_filament_index(filament_index, max_slots);
-        if (max_slots <= 0)
-            return &bundle->filaments.get_edited_preset().config;
-        const std::string& preset_name = bundle->filament_presets[idx];
-        if (Preset* preset = bundle->filaments.find_preset(preset_name, false))
-            return &preset->config;
-        return &bundle->filaments.get_edited_preset().config;
+        return out;
+    const Preset::Type type = preset_type_from_string(AssistantJson::str(action, "preset", "print"));
+    if (type == Preset::TYPE_PRINTER) {
+        out.cfg         = &bundle->printers.get_edited_preset().config;
+        out.preset_name = bundle->printers.get_edited_preset().name;
+        return out;
     }
-    case Preset::TYPE_PRINTER:
-        return &bundle->printers.get_edited_preset().config;
-    default:
-        return &bundle->prints.get_edited_preset().config;
+    if (type != Preset::TYPE_FILAMENT) {
+        out.cfg         = &bundle->prints.get_edited_preset().config;
+        out.preset_name = bundle->prints.get_edited_preset().name;
+        return out;
     }
-}
 
-static DynamicPrintConfig* edited_config_for_action(const nlohmann::json& action)
-{
-    const Preset::Type ptype = preset_type_from_string(action.value("preset", "print"));
-    int                fidx  = action.value("filament_index", 0);
-    if (!action.contains("filament_index") && ptype == Preset::TYPE_FILAMENT)
-        fidx = 0;
-    return edited_config(ptype, fidx);
+    out.cfg = &bundle->filaments.get_edited_preset().config;
+    const std::vector<std::string>& slots  = bundle->filament_presets;
+    const std::string&              edited = bundle->filaments.get_edited_preset().name;
+    const auto                      index  = AssistantJson::number(action, "filament_index");
+    std::string                     name   = edited;
+    if (index && !slots.empty())
+        name = slots[AssistantIntentContext::clamp_filament_index(static_cast<int>(*index), static_cast<int>(slots.size()))];
+    else if (!slots.empty() && std::find(slots.begin(), slots.end(), edited) == slots.end())
+        name = slots.front();
+    out.preset_name = name;
+    if (name != edited)
+        if (Preset* preset = bundle->filaments.find_preset(name, false)) {
+            out.cfg          = &preset->config;
+            out.select_first = name;
+        }
+    if (std::count(slots.begin(), slots.end(), name) > 1)
+        for (size_t i = 0; i < slots.size(); ++i)
+            if (slots[i] == name)
+                out.shared_by += (out.shared_by.empty() ? "filaments " : ", ") + std::to_string(i + 1);
+    return out;
 }
 
 static bool is_blocked_calibration_menu_item(const std::string& menu, const std::string& item)
@@ -712,196 +345,6 @@ static bool is_blocked_calibration_menu_item(const std::string& menu, const std:
     if (AssistantContextBuilder::is_calibration_menu_name(menu))
         return true;
     return boost::icontains(item, "VFA") || AiLocale::label_mentions(item, {"Calibration"});
-}
-
-std::string json_value_to_config_string(const nlohmann::json& v)
-{
-    if (v.is_string())
-        return v.get<std::string>();
-    if (v.is_boolean())
-        return v.get<bool>() ? "1" : "0";
-    if (v.is_number_integer())
-        return std::to_string(v.get<long long>());
-    if (v.is_number_float()) {
-        std::ostringstream oss;
-        oss << v.get<double>();
-        return oss.str();
-    }
-    return v.dump();
-}
-
-static std::string normalize_config_value(std::string v, const std::string& key)
-{
-    boost::algorithm::trim(v);
-
-    // Common "human" suffixes from STT/LLM.
-    auto strip_suffix_ci = [&](const std::string& suffix) {
-        if (v.size() >= suffix.size() && boost::iends_with(v, suffix))
-            v.resize(v.size() - suffix.size());
-    };
-
-    // Remove commas in numbers: "1,000" -> "1000"
-    boost::algorithm::replace_all(v, ",", "");
-
-    // mm units are frequently appended by users/LLMs.
-    if (key == "layer_height" || key == "line_width" || key == "brim_width" || key == "initial_layer_print_height")
-        strip_suffix_ci("mm");
-
-    boost::algorithm::trim(v);
-
-    // Booleans often come as words.
-    if (boost::iequals(v, "true") || boost::iequals(v, "yes") || boost::iequals(v, "on"))
-        return "1";
-    if (boost::iequals(v, "false") || boost::iequals(v, "no") || boost::iequals(v, "off"))
-        return "0";
-
-    // For density, a bare number is usually a percent (integer or decimal).
-    if (key.find("density") != std::string::npos && v.find('%') == std::string::npos) {
-        int  dots   = 0;
-        bool numeric = !v.empty();
-        for (unsigned char c : v) {
-            if (c == '.')
-                ++dots;
-            else if (!std::isdigit(c))
-                numeric = false;
-        }
-        if (numeric && dots <= 1)
-            v += "%";
-    }
-
-    return v;
-}
-
-static std::string normalize_sparse_infill_pattern(std::string v)
-{
-    boost::algorithm::to_lower(v);
-    boost::algorithm::trim(v);
-    // common separators / spacing
-    boost::algorithm::replace_all(v, " ", "");
-    boost::algorithm::replace_all(v, "_", "");
-    boost::algorithm::replace_all(v, "-", "");
-
-    // Aliases produced by LLMs / users.
-    if (v == "hatching" || v == "hatch" || v == "crosshatching")
-        return "crosshatch";
-    if (v == "alignedrectilinear" || v == "alignedrectilineargrid" || v == "alignedrectilinearpattern")
-        return "alignedrectilinear";
-    if (v == "rectilineargrid")
-        return "rectilinear";
-
-    // Keep original if already canonical-ish (but stripped); restore a few with dashes.
-    if (v == "trihexagon")
-        return "tri-hexagon";
-    if (v == "3dhoneycomb")
-        return "3dhoneycomb";
-    if (v == "lateralhoneycomb")
-        return "lateral-honeycomb";
-    if (v == "laterallattice")
-        return "lateral-lattice";
-
-    return v;
-}
-
-struct SetConfigMutateResult
-{
-    bool                     ok{false};
-    int                      attempted{0};
-    int                      changed{0};
-    std::string              errors;
-    std::vector<std::string> applied_kvs;
-};
-
-static bool try_deserialize_config_key(DynamicPrintConfig& cfg, const std::string& key, std::string val,
-                                       ConfigSubstitutionContext& ctxt)
-{
-    bool ok = cfg.set_deserialize_nothrow(key, val, ctxt, false);
-    if (!ok && key == "sparse_infill_pattern") {
-        const std::string mapped = normalize_sparse_infill_pattern(val);
-        if (mapped != val)
-            ok = cfg.set_deserialize_nothrow(key, mapped, ctxt, false);
-    }
-    if (!ok && key == "brim_type") {
-        const std::string mapped = normalize_brim_type(val);
-        if (mapped != val)
-            ok = cfg.set_deserialize_nothrow(key, mapped, ctxt, false);
-    }
-    return ok;
-}
-
-static SetConfigMutateResult mutate_set_config_on_config(DynamicPrintConfig& cfg, const nlohmann::json& action,
-                                                         bool skip_unchanged)
-{
-    SetConfigMutateResult out;
-    if (!action.contains("options") || !action["options"].is_object()) {
-        out.errors = "set_config: missing options object";
-        return out;
-    }
-
-    const std::string preset  = action.value("preset", "print");
-    nlohmann::json    options = action["options"];
-    expand_brim_options(options);
-    AssistantActionExecutor::normalize_set_config_options(options);
-
-    DynamicPrintConfig        trial = cfg;
-    ConfigSubstitutionContext ctxt{ForwardCompatibilitySubstitutionRule::Disable};
-
-    auto note_error = [&out](const std::string& msg) {
-        if (!out.errors.empty())
-            out.errors += "; ";
-        out.errors += msg;
-    };
-
-    // Resilient batch apply: a single bad key (blocked / unknown / unparsable)
-    // must NOT discard the other valid changes. We skip the offending key,
-    // record why, and commit everything that deserialized cleanly. This is what
-    // keeps a hands-free "infill 20%, brim on" request working even when the LLM
-    // slips in one stray option.
-    for (auto it = options.begin(); it != options.end(); ++it) {
-        ++out.attempted;
-        const std::string raw_key = it.key();
-        const std::string key     = AssistantActionExecutor::normalize_config_key(raw_key);
-
-        if (!AssistantSettingRegistry::is_allowed_key(key, preset)) {
-            note_error("blocked key for preset " + preset + ": " + raw_key);
-            continue;
-        }
-        if (!trial.has(key)) {
-            note_error("unknown option: " + raw_key);
-            continue;
-        }
-
-        const std::string     val  = normalize_config_value(json_value_to_config_string(it.value()), key);
-        DynamicPrintConfig    next = trial;
-        if (!try_deserialize_config_key(next, key, val, ctxt)) {
-            note_error("failed: " + key);
-            continue;
-        }
-
-        if (skip_unchanged) {
-            try {
-                if (cfg.opt_serialize(key) == next.opt_serialize(key))
-                    continue;
-            } catch (...) {
-                BOOST_LOG_TRIVIAL(warning) << "Ollama executor: opt_serialize failed comparing key " << key;
-            }
-        }
-
-        trial = std::move(next);
-        ++out.changed;
-        std::string stored = val;
-        try {
-            stored = trial.opt_serialize(key);
-        } catch (...) {
-            BOOST_LOG_TRIVIAL(warning) << "Ollama executor: opt_serialize failed for key " << key;
-        }
-        out.applied_kvs.push_back(key + "=" + stored);
-    }
-
-    cfg = std::move(trial);
-    // ok when we changed something, or when there was simply nothing to change
-    // (all no-ops). It's only a hard failure if every requested key errored out.
-    out.ok = out.changed > 0 || out.errors.empty();
-    return out;
 }
 
 AssistantActionResult apply_set_config(const nlohmann::json& action)
@@ -912,15 +355,43 @@ AssistantActionResult apply_set_config(const nlohmann::json& action)
         return result;
     }
 
-    const Preset::Type    ptype = preset_type_from_string(action.value("preset", "print"));
-    DynamicPrintConfig*   cfg   = edited_config_for_action(action);
-    if (!cfg) {
+    const std::string  preset = AssistantJson::str(action, "preset", "print");
+    const Preset::Type ptype  = preset_type_from_string(preset);
+    ConfigTarget       target = config_target(action);
+    if (!target.cfg) {
         result.message = "Preset bundle not available";
         return result;
     }
 
-    const std::string          preset = action.value("preset", "print");
-    const SetConfigMutateResult mut   = mutate_set_config_on_config(*cfg, action, /*skip_unchanged*/ true);
+    AssistantConfigApply::Result mut;
+    {
+        DynamicPrintConfig trial = *target.cfg;
+        mut = AssistantConfigApply::apply(trial, action, /*skip_unchanged*/ true);
+    }
+    if (mut.ok && mut.changed > 0 && !target.select_first.empty()) {
+        // A preset that is not open for editing must not be changed in place: it would
+        // carry no "modified" mark and stay changed for every other project.
+        PresetCollection& filaments = wxGetApp().preset_bundle->filaments;
+        if (filaments.current_is_dirty()) {
+            result.message = "The filament preset \"" + target.select_first + "\" is not the one open for editing, and the open one \""
+                + filaments.get_edited_preset().name + "\" has unsaved changes. Ask the user to save or discard them first.";
+            return result;
+        }
+        wxGetApp().plater()->sidebar().finish_param_edit(); // or the switch would reassign the filament slot
+        Tab* tab = wxGetApp().get_tab(ptype);
+        if (!tab || !tab->select_preset(target.select_first)) {
+            result.message = "Could not open the filament preset \"" + target.select_first + "\"";
+            return result;
+        }
+        target.cfg = &filaments.get_edited_preset().config;
+    }
+    DynamicPrintConfig* cfg = target.cfg;
+    if (mut.ok && mut.changed > 0) {
+        const DynamicPrintConfig before = *cfg;
+        mut = AssistantConfigApply::apply(*cfg, action, /*skip_unchanged*/ true);
+        remember_for_undo(ptype == Preset::TYPE_FILAMENT ? "filament" : ptype == Preset::TYPE_PRINTER ? "printer" : "print",
+                          target.preset_name, before, mut.applied_kvs);
+    }
 
     if (!mut.ok) {
         result.message = mut.errors.empty() ? "No settings updated" : mut.errors;
@@ -978,10 +449,14 @@ AssistantActionResult apply_set_config(const nlohmann::json& action)
     result.effective_change = true;
     AssistantTelemetry::set_config_applied(preset, mut.attempted, mut.changed, false);
     result.message = "Applied " + applied_summary;
+    if (!target.shared_by.empty())
+        result.message += " (preset shared by " + target.shared_by + ")";
+    if (!mut.errors.empty())
+        result.message += ". Not applied: " + mut.errors;
     return result;
 }
 
-AssistantActionResult apply_transform(const nlohmann::json& action, const char* type_name)
+AssistantActionResult apply_transform(const nlohmann::json& action, const std::string& type)
 {
     AssistantActionResult result;
     Plater* plater = wxGetApp().plater();
@@ -989,195 +464,96 @@ AssistantActionResult apply_transform(const nlohmann::json& action, const char* 
         result.message = "Plater not available";
         return result;
     }
-    ensure_prepare_view_for_object_ops();
+    if (!select_for_action(plater, action, /*plate_if_none*/ true, result.message))
+        return result;
     GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater);
-    if (!canvas) {
-        result.message = "3D view not available";
+    Selection&  sel    = canvas->get_selection();
+    const std::vector<InstanceState> before = selected_instances(plater);
+    if (before.empty()) {
+        result.message = "Select at least one model on the plate";
         return result;
     }
 
-    Selection& sel = canvas->get_selection();
-    if (sel.is_empty() && !ensure_selection_for_object_ops(plater, &action)) {
-        const std::vector<unsigned int> on_plate = object_indices_on_current_plate(plater);
-        if (on_plate.empty())
-            result.message = "No models on the current plate";
-        else if (on_plate.size() > 1 && action_has_object_target(action))
-            result.message = "Could not find the requested model — check object_id or object_name";
-        else
-            result.message = "Select at least one object on the plate";
+    const auto nothing_to_do = [&result](const char* why) {
+        result.success = true;
+        result.message = why;
         return result;
-    }
-
+    };
+    // Axes are the bed's, whatever way the model was turned before.
     TransformationType tt;
+    tt.set_world();
     tt.set_relative();
-    tt.set_instance();
+    std::string done;
 
-    sel.setup_cache();
-
-    if (std::string(type_name) == "translate") {
-        const double x = json_number(action, "x").value_or(json_number(action, "dx").value_or(0.0));
-        const double y = json_number(action, "y").value_or(json_number(action, "dy").value_or(0.0));
-        const double z = json_number(action, "z").value_or(json_number(action, "dz").value_or(0.0));
-        const Vec3d delta(x, y, z);
-        if (delta.norm() < 0.05) {
-            result.success          = true;
-            result.effective_change = false;
-            result.message          = "Move distance is 0";
-            return result;
-        }
-        const auto before = measure_selected_instance(plater, sel);
+    if (type == "translate") {
+        const auto  axis = [&action](const char* a, const char* b) {
+            return AssistantJson::number(action, a).value_or(AssistantJson::number(action, b).value_or(0.0));
+        };
+        const Vec3d delta(axis("x", "dx"), axis("y", "dy"), axis("z", "dz"));
+        if (delta.norm() < 0.001)
+            return nothing_to_do("Move distance is 0");
+        sel.setup_cache();
         sel.translate(delta, tt);
-        plater->take_snapshot(_u8L("AI Assistant: Move"),
-                              UndoRedo::SnapshotType::GizmoAction);
+        plater->take_snapshot(_u8L("AI Assistant: Move"), UndoRedo::SnapshotType::GizmoAction);
         canvas->do_move("");
-        InstanceMeasure after = before ? measure_instance(plater, before->oi, before->ii) : InstanceMeasure{};
-        if (before && (after.offset - before->offset).norm() < 0.05) {
-            if (!write_instance_offset_delta(plater, sel, delta)) {
-                result.message = "Move did not change the model";
-                return result;
-            }
-            after = measure_instance(plater, before->oi, before->ii);
-        }
-        canvas->reload_scene(true, true);
-        canvas->request_extra_frame();
-        if (before && (after.offset - before->offset).norm() < 0.05) {
-            result.message = "Move did not change the model";
-            return result;
-        }
-        result.success          = true;
-        result.effective_change = true;
-        result.message = (boost::format("Moved selection by (%1%, %2%, %3%) mm") % x % y % z).str();
-        if (before)
-            result.message += (boost::format(" position_mm is now (%1%, %2%, %3%)")
-                               % after.offset.x() % after.offset.y() % after.offset.z()).str();
-    } else if (std::string(type_name) == "rotate") {
+        done = (boost::format("Moved selection by (%1%, %2%, %3%) mm") % delta.x() % delta.y() % delta.z()).str();
+    } else if (type == "rotate") {
         // Degrees are added to the current orientation. "Rotate it 45 degrees" is +45° on the bed, not a no-op
         // when the model sends angle/degrees/yaw instead of z.
-        Vec3d delta_deg = rotate_delta_degrees(action);
-        if (action.value("absolute", false)) {
-            if (const auto current_z = selection_instance_z_degrees(sel))
-                delta_deg.z() = normalize_rotation_degrees(delta_deg.z() - *current_z);
-        }
-        if (std::abs(delta_deg.x()) < 0.01 && std::abs(delta_deg.y()) < 0.01 && std::abs(delta_deg.z()) < 0.01) {
-            result.success          = true;
-            result.effective_change = false;
-            result.message          = "Rotation angle is 0";
-            return result;
-        }
-
-        int          obj_idx = -1;
-        int          inst_idx = -1;
-        const GLVolume* first = sel.get_first_volume();
-        if (first) {
-            obj_idx  = first->object_idx();
-            inst_idx = first->instance_idx();
-        }
-        const auto model_z_deg = [&]() -> std::optional<double> {
-            if (obj_idx < 0 || inst_idx < 0)
-                return std::nullopt;
-            Model& model = plater->model();
-            if (obj_idx >= static_cast<int>(model.objects.size()))
-                return std::nullopt;
-            ModelObject* mo = model.objects[obj_idx];
-            if (!mo || inst_idx >= static_cast<int>(mo->instances.size()))
-                return std::nullopt;
-            return normalize_rotation_degrees(mo->instances[inst_idx]->get_rotation().z() * 180.0 / kPi);
-        };
-
-        const auto before_z = model_z_deg();
-        TransformationType rot_tt;
-        rot_tt.set_relative();
-        if (sel.is_single_full_instance() || sel.is_single_full_object())
-            rot_tt.set_independent();
-        rot_tt.set_instance();
-        sel.rotate(delta_deg * (kPi / 180.0), rot_tt);
-        plater->take_snapshot(_u8L("AI Assistant: Rotate"),
-                              UndoRedo::SnapshotType::GizmoAction);
+        Vec3d delta(AssistantJson::number(action, "x").value_or(0.0), AssistantJson::number(action, "y").value_or(0.0),
+                    AssistantJson::number(action, "z").value_or(0.0));
+        const bool absolute = AssistantJson::flag(action, "absolute");
+        if (delta.cwiseAbs().maxCoeff() < 0.01)
+            for (const char* key : {"angle", "degrees", "yaw", "rotation"})
+                if (const auto v = AssistantJson::number(action, key)) {
+                    delta.z() = *v;
+                    break;
+                }
+        // absolute is a bed angle, not another spin. Only Z is used that way.
+        if (absolute)
+            delta.z() -= instance_yaw_degrees(*plater->model().objects[before.front().oi]->instances[before.front().ii]);
+        for (int i = 0; i < 3; ++i)
+            delta(i) = AssistantTransformMath::normalize_degrees(delta(i));
+        if (delta.cwiseAbs().maxCoeff() < 0.01)
+            return nothing_to_do("Rotation angle is 0");
+        tt.set_independent(); // several models turn in place
+        sel.setup_cache();
+        sel.rotate(delta * (3.14159265358979323846 / 180.0), tt);
+        plater->take_snapshot(_u8L("AI Assistant: Rotate"), UndoRedo::SnapshotType::GizmoAction);
         canvas->do_rotate("");
-
-        const bool wanted_z = std::abs(delta_deg.z()) > 0.01;
-        const auto after_sel = model_z_deg();
-        if (wanted_z && before_z && after_sel && rotation_degrees_equivalent(*before_z, *after_sel)) {
-            if (!write_instance_rotation_delta(plater, sel, delta_deg)) {
-                result.message = "Rotation did not change the model";
-                return result;
-            }
-        }
-        canvas->reload_scene(true, true);
-        canvas->request_extra_frame();
-
-        const auto after_z = model_z_deg();
-        if (wanted_z && before_z && after_z && rotation_degrees_equivalent(*before_z, *after_z)) {
-            result.message = "Rotation did not change the model";
-            return result;
-        }
-
-        result.success          = true;
-        result.effective_change = true;
-        if (std::abs(delta_deg.x()) < 0.01 && std::abs(delta_deg.y()) < 0.01)
-            result.message = (boost::format("Rotated selection by %1%° on the bed")
-                              % normalize_rotation_degrees(delta_deg.z())).str();
+        if (std::abs(delta.x()) < 0.01 && std::abs(delta.y()) < 0.01)
+            done = (boost::format("Rotated selection by %1%° on the bed") % delta.z()).str();
         else
-            result.message = (boost::format("Rotated selection by (%1%, %2%, %3%)°")
-                              % delta_deg.x() % delta_deg.y() % delta_deg.z()).str();
-        if (const auto now = model_z_deg())
-            result.message += (boost::format(" rotation_z_deg is now %1%") % *now).str();
-    } else if (std::string(type_name) == "scale") {
-        const bool uniform = action.value("uniform", true);
-        double fx          = json_number(action, "factor").value_or(json_number(action, "x").value_or(1.0));
-        double fy          = json_number(action, "y").value_or(fx);
-        double fz          = json_number(action, "z").value_or(fx);
-        if (fx > 20.0)
-            fx /= 100.0;
-        if (fy > 20.0)
-            fy /= 100.0;
-        if (fz > 20.0)
-            fz /= 100.0;
-        if (uniform)
-            fy = fz = fx;
-        if (fx <= 0.0 || fy <= 0.0 || fz <= 0.0) {
+            done = (boost::format("Rotated selection by (%1%, %2%, %3%)°") % delta.x() % delta.y() % delta.z()).str();
+    } else if (type == "scale") {
+        const AssistantTransformMath::ScaleFactors f = AssistantTransformMath::scale_factors(action);
+        if (!f.valid()) {
             result.message = "Scale factor must be positive";
             return result;
         }
-        if (std::abs(fx - 1.0) < 0.01 && std::abs(fy - 1.0) < 0.01 && std::abs(fz - 1.0) < 0.01) {
-            result.success          = true;
-            result.effective_change = false;
-            result.message          = "Scale factor is 1";
-            return result;
-        }
-        const auto before = measure_selected_instance(plater, sel);
-        TransformationType st;
-        st.set_world();
-        st.set_relative();
-        st.set_joint();
-        sel.scale(Vec3d(fx, fy, fz), st);
-        plater->take_snapshot(_u8L("AI Assistant: Scale"),
-                              UndoRedo::SnapshotType::GizmoAction);
+        if (f.identity())
+            return nothing_to_do("Scale factor is 1");
+        tt.set_joint();
+        sel.setup_cache();
+        sel.scale(Vec3d(f.x, f.y, f.z), tt);
+        plater->take_snapshot(_u8L("AI Assistant: Scale"), UndoRedo::SnapshotType::GizmoAction);
         canvas->do_scale("");
-        InstanceMeasure after = before ? measure_instance(plater, before->oi, before->ii) : InstanceMeasure{};
-        if (before && !size_changed(before->size, after.size)) {
-            if (!write_instance_scale_factor(plater, sel, Vec3d(fx, fy, fz))) {
-                result.message = "Scale did not change the model";
-                return result;
-            }
-            after = measure_instance(plater, before->oi, before->ii);
-        }
-        canvas->reload_scene(true, true);
-        canvas->request_extra_frame();
-        if (before && !size_changed(before->size, after.size)) {
-            result.message = "Scale did not change the model";
-            return result;
-        }
-        result.success          = true;
-        result.effective_change = true;
-        result.message = (boost::format("Scaled selection (x%1%, x%2%, x%3%)") % fx % fy % fz).str();
-        if (before)
-            result.message += (boost::format(" size_mm is now (%1%, %2%, %3%)")
-                               % after.size.x() % after.size.y() % after.size.z()).str();
+        done = (boost::format("Scaled selection (x%1%, x%2%, x%3%)") % f.x % f.y % f.z).str();
     } else {
         result.message = "Unknown transform type";
+        return result;
     }
 
+    canvas->reload_scene(true, true);
+    canvas->request_extra_frame();
+    if (!instances_changed(plater, before)) {
+        result.message = type == "translate" ? "Move did not change the model. Models stay on the bed, so moving up has no effect."
+                                             : "The model did not change";
+        return result;
+    }
+    result.success          = true;
+    result.effective_change = true;
+    result.message          = done + instance_summary(plater, before.front());
     return result;
 }
 
@@ -1231,35 +607,51 @@ AssistantActionResult apply_ui_select_tab(const nlohmann::json& action)
     return result;
 }
 
-AssistantActionResult apply_plater_event(int evt_id, const std::string& label)
-{
-    AssistantActionResult result;
-    Plater* plater = wxGetApp().plater();
-    if (!plater) {
-        result.message = "Plater not available";
-        return result;
-    }
-    wxPostEvent(plater, SimpleEvent(evt_id));
-    result.success          = true;
-    result.effective_change = true;
-    result.message          = label;
-    return result;
-}
+// These actions call the plater directly and look at the result. An event posted to
+// the plater would run after the whole batch, and most are bound to the 3D canvas only.
 
 AssistantActionResult apply_slice(const nlohmann::json& action)
 {
-    const std::string scope = action.value("scope", "plate");
-    if (scope == "all")
-        return apply_plater_event(EVT_GLTOOLBAR_SLICE_ALL, "Started slicing (all plates)");
-    return apply_plater_event(EVT_GLTOOLBAR_SLICE_PLATE, "Started slicing (current plate)");
+    AssistantActionResult result;
+    Plater* plater = wxGetApp().plater();
+    if (!plater) {
+        result.message = "Plater not available";
+        return result;
+    }
+    if (plater->model().objects.empty()) {
+        result.message = "No model on the plate to slice";
+        return result;
+    }
+    // Slicing cancels a running arrange.
+    plater->get_ui_job_worker().wait_for_idle(kJobWaitMs);
+    const bool  all = AssistantJson::str(action, "scope", "plate") == "all";
+    SimpleEvent evt(all ? EVT_GLTOOLBAR_SLICE_ALL : EVT_GLTOOLBAR_SLICE_PLATE);
+    plater->GetEventHandler()->ProcessEvent(evt);
+
+    PartPlate* plate = plater->get_partplate_list().get_curr_plate();
+    if (plater->is_background_process_slicing()) {
+        result.success          = true;
+        result.effective_change = true;
+        result.message          = all ? "Started slicing (all plates)" : "Started slicing (current plate)";
+    } else if (plate && plate->is_slice_result_valid()) {
+        result.success = true;
+        result.message = "The plate is already sliced";
+    } else {
+        result.message = "Slicing did not start. The app shows the reason: a model off the plate or too tall, a setting that does "
+                         "not fit the printer, or an open editing tool.";
+    }
+    return result;
 }
 
-AssistantActionResult apply_delete_selection()
+size_t instance_count(const Model& model)
 {
-    return apply_plater_event(EVT_GLTOOLBAR_DELETE, "Deleted selection");
+    size_t n = 0;
+    for (const ModelObject* mo : model.objects)
+        n += mo->instances.size();
+    return n;
 }
 
-AssistantActionResult apply_clone_selection()
+AssistantActionResult apply_delete_selection(const nlohmann::json& action)
 {
     AssistantActionResult result;
     Plater* plater = wxGetApp().plater();
@@ -1267,16 +659,72 @@ AssistantActionResult apply_clone_selection()
         result.message = "Plater not available";
         return result;
     }
-    if (!ensure_selection_for_object_ops(plater, nullptr)) {
-        result.message = "Select at least one object to copy";
+    if (!select_for_action(plater, action, /*plate_if_none*/ false, result.message))
+        return result;
+    const size_t before = instance_count(plater->model());
+    plater->remove_selected();
+    const size_t after = instance_count(plater->model());
+    if (after >= before) {
+        result.message = "The model was not deleted";
         return result;
     }
-    return apply_plater_event(EVT_GLTOOLBAR_CLONE, "Cloned selection");
+    result.success          = true;
+    result.effective_change = true;
+    result.message          = "Deleted " + std::to_string(before - after) + " model(s)";
+    return result;
+}
+
+AssistantActionResult apply_clone_selection(const nlohmann::json& action)
+{
+    AssistantActionResult result;
+    Plater* plater = wxGetApp().plater();
+    if (!plater) {
+        result.message = "Plater not available";
+        return result;
+    }
+    if (!select_for_action(plater, action, /*plate_if_none*/ true, result.message))
+        return result;
+    const int copies = static_cast<int>(std::clamp(
+        AssistantJson::number(action, "copies").value_or(AssistantJson::number(action, "count").value_or(1.0)), 1.0, 50.0));
+    const size_t before = plater->model().objects.size();
+    {
+        // Same steps as the Clone dialog, as one undo step.
+        Plater::TakeSnapshot snapshot(plater, "Selection-clone");
+        Selection& sel = view3d_canvas_for_object_ops(plater)->get_selection();
+        sel.copy_to_clipboard();
+        for (int i = 0; i < copies; ++i)
+            sel.paste_from_clipboard();
+    }
+    const size_t added = plater->model().objects.size() - std::min(before, plater->model().objects.size());
+    if (added == 0) {
+        result.message = "The model was not copied";
+        return result;
+    }
+    result.success          = true;
+    result.effective_change = true;
+    result.message          = "Added " + std::to_string(added) + " copy(s)";
+    return result;
 }
 
 AssistantActionResult apply_arrange()
 {
-    return apply_plater_event(EVT_GLTOOLBAR_ARRANGE, "Arranged models on the plate");
+    AssistantActionResult result;
+    Plater* plater = wxGetApp().plater();
+    if (!plater) {
+        result.message = "Plater not available";
+        return result;
+    }
+    if (!plater->can_arrange()) {
+        result.message = plater->model().objects.empty() ? "No models to arrange" : "Another job is still running. Try again when it is done.";
+        return result;
+    }
+    // Arranging runs in the background; execute() waits for it before the next action.
+    plater->set_prepare_state(Job::PREPARE_STATE_DEFAULT);
+    plater->arrange();
+    result.success          = true;
+    result.effective_change = true;
+    result.message          = "Arranged models on the plate";
+    return result;
 }
 
 AssistantActionResult apply_arrange_objects()
@@ -1292,16 +740,19 @@ AssistantActionResult apply_arrange_objects()
         result.message = "No active plate";
         return result;
     }
-    plate->set_print_seq(PrintSequence::ByObject);
-    plater->on_config_change(wxGetApp().preset_bundle->full_config(false));
     if (!plater->can_arrange()) {
         result.message = "Cannot arrange objects right now";
         return result;
     }
-    return apply_plater_event(EVT_GLTOOLBAR_ARRANGE, "Arranged models by-object on the plate");
+    plate->set_print_seq(PrintSequence::ByObject);
+    plater->on_config_change(wxGetApp().preset_bundle->full_config(false));
+    result = apply_arrange();
+    if (result.success)
+        result.message = "Arranged models by-object on the plate";
+    return result;
 }
 
-AssistantActionResult apply_split_object()
+AssistantActionResult apply_split_object(const nlohmann::json& action)
 {
     AssistantActionResult result;
     Plater* plater = wxGetApp().plater();
@@ -1309,19 +760,55 @@ AssistantActionResult apply_split_object()
         result.message = "Plater not available";
         return result;
     }
-    if (!plater->can_split_to_objects()) {
-        result.message = "Select a splittable model on the plate";
+    if (!select_for_action(plater, action, /*plate_if_none*/ true, result.message))
+        return result;
+    const std::vector<int> objects = selected_objects(plater);
+    if (objects.size() != 1) {
+        result.message = "Name one model to split";
         return result;
     }
-    return apply_plater_event(EVT_GLTOOLBAR_SPLIT_OBJECTS, "Split model into separate objects");
+    const size_t before = plater->model().objects.size();
+    plater->split_object(objects.front());
+    if (plater->model().objects.size() <= before) {
+        result.message = "This model is one solid piece and cannot be split";
+        return result;
+    }
+    result.success          = true;
+    result.effective_change = true;
+    result.message          = "Split model into separate objects";
+    return result;
+}
+
+/** Mesh tools work on one model at a time and take its number. */
+AssistantActionResult apply_to_each_model(const nlohmann::json& action, AssistantActionResult (*apply)(const nlohmann::json&))
+{
+    AssistantActionResult result;
+    Plater* plater = wxGetApp().plater();
+    if (!plater) {
+        result.message = "Plater not available";
+        return result;
+    }
+    if (!select_for_action(plater, action, /*plate_if_none*/ true, result.message))
+        return result;
+    for (int idx : selected_objects(plater)) {
+        nlohmann::json one = action;
+        for (const char* key : {"object_ids", "object_index", "object_name", "target"})
+            one.erase(key);
+        one["object_id"]              = idx;
+        const AssistantActionResult r = apply(one);
+        result.effective_change       = result.effective_change || r.effective_change;
+        result.success                = result.success || r.success;
+        result.message += (result.message.empty() ? "" : "; ") + r.message;
+        if (!r.success)
+            break;
+    }
+    return result;
 }
 
 AssistantActionResult apply_find_setting(const nlohmann::json& action)
 {
     AssistantActionResult result;
-    std::string query = action.value("query", "");
-    if (query.empty())
-        query = action.value("name", "");
+    std::string query = AssistantJson::str(action, "query", AssistantJson::str(action, "name"));
     boost::algorithm::trim(query);
     if (query.empty()) {
         result.message = "find_setting needs query";
@@ -1334,7 +821,10 @@ AssistantActionResult apply_find_setting(const nlohmann::json& action)
     for (const AssistantSettingSearchHit& hit : hits) {
         if (AssistantSettingCatalogBuilder::is_restricted_key(hit.key))
             continue;
-        keys.push_back(hit.key);
+        // The key set_config would write, once: retraction exists in the printer and the filament preset.
+        const std::string key = AssistantConfigApply::normalize_key(hit.key);
+        if (std::find(keys.begin(), keys.end(), key) == keys.end())
+            keys.push_back(key);
     }
 
     const bool ko = AssistantContextBuilder::ui_prefers_korean();
@@ -1345,6 +835,16 @@ AssistantActionResult apply_find_setting(const nlohmann::json& action)
         filament_cfg = &wxGetApp().preset_bundle->filaments.get_edited_preset().config;
     }
     nlohmann::json found = AssistantSettingSearch::lookup(keys, print_cfg, filament_cfg, ko);
+    if (print_cfg) {
+        // A filament setting left at "nil" uses the printer's own value.
+        const DynamicPrintConfig& printer_cfg = wxGetApp().preset_bundle->printers.get_edited_preset().config;
+        for (auto& e : found) {
+            const std::string key = AssistantJson::str(e, "key");
+            if (key.rfind("filament_", 0) == 0 && AssistantJson::str(e, "current").find("nil") != std::string::npos
+                && printer_cfg.has(key.substr(9)))
+                e["current"] = printer_cfg.opt_serialize(key.substr(9));
+        }
+    }
     result.success          = true;
     result.effective_change = false;
     result.message          = found.dump(2);
@@ -1384,14 +884,17 @@ AssistantActionResult apply_select_object(const nlohmann::json& action)
         result.message = "Plater not available";
         return result;
     }
-    ensure_prepare_view_for_object_ops();
-    if (!select_objects_for_action(plater, action) && !ensure_selection_for_object_ops(plater, nullptr)) {
-        result.message = "Could not select object — check object_id or object_name";
+    std::vector<int> named;
+    if (!named_objects(plater, action, named, result.message)) {
+        result.message = "select_object needs object_id or object_name";
         return result;
     }
-    result.success          = true;
-    result.effective_change = true;
-    result.message          = "Selection updated";
+    if (named.empty() || !select_for_action(plater, action, /*plate_if_none*/ false, result.message))
+        return result;
+    result.success = true; // looking at a model changes nothing
+    result.message = "Selected";
+    for (int idx : named)
+        result.message += " " + object_label(plater->model(), idx);
     return result;
 }
 
@@ -1413,10 +916,17 @@ AssistantActionResult apply_add_plate()
         result.message = "3D view not available";
         return result;
     }
-    wxPostEvent(wx_canvas, SimpleEvent(EVT_GLTOOLBAR_ADD_PLATE));
+    // At once, so that the next action can use the new plate.
+    const int   before = plater->get_partplate_list().get_plate_count();
+    SimpleEvent evt(EVT_GLTOOLBAR_ADD_PLATE);
+    wx_canvas->GetEventHandler()->ProcessEvent(evt);
+    if (plater->get_partplate_list().get_plate_count() <= before) {
+        result.message = "The plate was not added";
+        return result;
+    }
     result.success          = true;
     result.effective_change = true;
-    result.message          = "Added plate";
+    result.message = "Added plate. plate_index is now " + std::to_string(plater->get_partplate_list().get_curr_plate_index());
     return result;
 }
 
@@ -1432,13 +942,12 @@ AssistantActionResult apply_delete_plate()
         result.message = "Cannot delete plate right now";
         return result;
     }
-    GLCanvas3D* canvas = view3d_canvas_for_object_ops(plater);
-    wxGLCanvas* wx_canvas = canvas ? canvas->get_wxglcanvas() : nullptr;
-    if (!wx_canvas) {
-        result.message = "3D view not available";
+    const int before = plater->get_partplate_list().get_plate_count();
+    plater->delete_plate();
+    if (plater->get_partplate_list().get_plate_count() >= before) {
+        result.message = "The plate was not deleted";
         return result;
     }
-    wxPostEvent(wx_canvas, SimpleEvent(EVT_GLTOOLBAR_DEL_PLATE));
     result.success          = true;
     result.effective_change = true;
     result.message          = "Deleted plate";
@@ -1646,12 +1155,12 @@ AssistantActionResult apply_menu_item(const nlohmann::json& action)
 
 std::string AssistantActionExecutor::normalize_config_key(const std::string& key)
 {
-    return normalize_config_key_local(key);
+    return AssistantConfigApply::normalize_key(key);
 }
 
 void AssistantActionExecutor::normalize_set_config_options(nlohmann::json& options)
 {
-    normalize_set_config_options_impl(options);
+    AssistantConfigApply::normalize_options(options);
 }
 
 void AssistantActionExecutor::augment_actions_from_user_text(nlohmann::json& /*root*/, const std::string& /*user_request*/)
@@ -1660,11 +1169,6 @@ void AssistantActionExecutor::augment_actions_from_user_text(nlohmann::json& /*r
 
 void AssistantActionExecutor::boost_actions_from_user_text(nlohmann::json& /*root*/, const std::string& /*user_request*/)
 {
-}
-
-void AssistantActionExecutor::augment_geometry_object_targets(nlohmann::json& root, const std::string& user_request)
-{
-    augment_geometry_object_targets_impl(root, user_request);
 }
 
 AssistantSetConfigDryRunResult AssistantActionExecutor::dry_run_set_config(const nlohmann::json& action)
@@ -1677,14 +1181,13 @@ AssistantSetConfigDryRunResult AssistantActionExecutor::dry_run_set_config(const
     out.changed   = true;
     return out;
 #endif
-    const Preset::Type          ptype = preset_type_from_string(action.value("preset", "print"));
-    DynamicPrintConfig*         live  = edited_config_for_action(action);
+    const DynamicPrintConfig* live = config_target(action).cfg;
     if (!live) {
         out.errors = "Preset bundle not available";
         return out;
     }
-    DynamicPrintConfig      trial = *live;
-    const SetConfigMutateResult mut = mutate_set_config_on_config(trial, action, /*skip_unchanged*/ true);
+    DynamicPrintConfig                 trial = *live;
+    const AssistantConfigApply::Result mut   = AssistantConfigApply::apply(trial, action, /*skip_unchanged*/ true);
     out.ok        = mut.ok;
     out.attempted = mut.attempted;
     out.changed   = mut.changed;
@@ -1699,10 +1202,91 @@ void AssistantActionExecutor::apply_set_config_actions_to_config(DynamicPrintCon
     for (const auto& action : root["actions"]) {
         if (!action.is_object() || action.value("type", "") != "set_config")
             continue;
-        const SetConfigMutateResult mut = mutate_set_config_on_config(cfg, action, /*skip_unchanged*/ true);
+        const AssistantConfigApply::Result mut = AssistantConfigApply::apply(cfg, action, /*skip_unchanged*/ true);
         if (!mut.ok)
             break;
     }
+}
+
+std::vector<AssistantConfigChange> AssistantActionExecutor::preview_config_changes(const nlohmann::json& root)
+{
+    std::vector<AssistantConfigChange> out;
+    if (!root.contains("actions") || !root["actions"].is_array())
+        return out;
+    // Each action against the preset it writes to. The joined config of all
+    // filaments would show "215,220 -> 215" for a change of one filament.
+    std::map<const DynamicPrintConfig*, DynamicPrintConfig> pending;
+    for (const auto& action : root["actions"]) {
+        if (!action.is_object() || AssistantJson::str(action, "type") != "set_config")
+            continue;
+        const ConfigTarget        target = config_target(action);
+        const DynamicPrintConfig* live   = target.cfg;
+        if (!live)
+            continue;
+        DynamicPrintConfig&      cfg    = pending.emplace(live, *live).first->second;
+        const DynamicPrintConfig before = cfg;
+        for (const std::string& kv : AssistantConfigApply::apply(cfg, action, /*skip_unchanged*/ true).applied_kvs) {
+            const std::string key = kv.substr(0, kv.find('='));
+            out.push_back({key, before.opt_serialize(key), cfg.opt_serialize(key), AssistantJson::str(action, "preset", "print"),
+                           target.preset_name});
+        }
+    }
+    return out;
+}
+
+bool AssistantActionExecutor::fetch_wiki_pages(const nlohmann::json& root, std::function<void(nlohmann::json)> done)
+{
+    const auto wants_pages = [](const nlohmann::json& a) {
+        return AssistantJson::str(a, "type") == "wiki_search" && !AssistantJson::str(a, "query").empty() && !a.contains("pages");
+    };
+    if (!root.contains("actions") || !root["actions"].is_array()
+        || std::none_of(root["actions"].begin(), root["actions"].end(), wants_pages))
+        return false;
+    const bool ko = AssistantContextBuilder::ui_prefers_korean();
+    std::thread([root = nlohmann::json(root), ko, wants_pages, done = std::move(done)]() mutable {
+        for (auto& action : root["actions"]) {
+            if (!wants_pages(action))
+                continue;
+            action["pages"] = nlohmann::json::array();
+            try {
+                action["pages"] = BambuLabWikiSearch::build_wiki_context_from_queries({AssistantJson::str(action, "query")}, ko, 2, 1400);
+            } catch (const std::exception& e) {
+                BOOST_LOG_TRIVIAL(warning) << "Assistant wiki search: " << e.what();
+            }
+        }
+        post_to_ui([done = std::move(done), root = std::move(root)]() { done(root); });
+    }).detach();
+    return true;
+}
+
+std::string AssistantActionExecutor::describe_target(const nlohmann::json& action)
+{
+    Plater* plater = wxGetApp().plater();
+    if (!plater)
+        return {};
+    std::vector<int> objects;
+    std::string      error;
+    if (!named_objects(plater, action, objects, error))
+        objects = selected_objects(plater);
+    std::string out;
+    for (int idx : objects)
+        out += (out.empty() ? "" : ", ") + plater->model().objects[idx]->name;
+    return out;
+}
+
+std::string AssistantActionExecutor::selected_object_ids()
+{
+    Plater*     plater = wxGetApp().plater();
+    std::string out;
+    if (plater)
+        for (int idx : selected_objects(plater))
+            out += (out.empty() ? "" : ",") + std::to_string(idx);
+    return out;
+}
+
+void AssistantActionExecutor::abort_running_batch()
+{
+    ++s_batch_abort_serial;
 }
 
 void AssistantActionExecutor::invalidate_context_cache()
@@ -1745,27 +1329,19 @@ nlohmann::json AssistantActionExecutor::extract_action_json(const std::string& a
 
 namespace {
 
+// The pages are fetched before the batch runs (fetch_wiki_pages); this only hands them on.
 AssistantActionResult apply_wiki_search(const nlohmann::json& action)
 {
-    const std::string query = action.value("query", "");
-    const bool        ko    = AssistantContextBuilder::ui_prefers_korean();
-    nlohmann::json    pages = nlohmann::json::array();
-    if (!query.empty()) {
-        // Wiki HTTP is several seconds. Run it off the UI thread and keep
-        // dispatching events so the window still paints and accepts input.
-        auto job = std::async(std::launch::async, [query, ko] {
-            return BambuLabWikiSearch::build_wiki_context_from_queries({query}, ko, 2, 1400);
-        });
-        while (job.wait_for(std::chrono::milliseconds(40)) != std::future_status::ready) {
-            if (wxTheApp && !wxGetApp().is_closing())
-                wxTheApp->ProcessPendingEvents();
-        }
-        pages = job.get();
-    }
     AssistantActionResult result;
-    result.success          = !query.empty();
-    result.effective_change = false;
-    result.message          = nlohmann::json{{"query", query}, {"pages", std::move(pages)}}.dump();
+    const std::string     query = AssistantJson::str(action, "query");
+    if (query.empty()) {
+        result.message = "wiki_search needs query";
+    } else if (!action.contains("pages")) {
+        result.message = "The help pages are not available here";
+    } else {
+        result.success = true;
+        result.message = nlohmann::json{{"query", query}, {"pages", action["pages"]}}.dump();
+    }
     return result;
 }
 
@@ -1793,11 +1369,11 @@ const std::unordered_map<std::string, ActionHandler>& action_handlers()
         h["report_print_result"] = AssistantLearningSummary::report_result;
         h["ui_select_tab"]    = apply_ui_select_tab;
         h["open_calibration"] = [](const nlohmann::json&) { return apply_open_calibration(); };
-        h["delete_selection"] = [](const nlohmann::json&) { return apply_delete_selection(); };
-        h["clone_selection"]  = [](const nlohmann::json&) { return apply_clone_selection(); };
+        h["delete_selection"] = apply_delete_selection;
+        h["clone_selection"]  = apply_clone_selection;
         h["arrange"]          = [](const nlohmann::json&) { return apply_arrange(); };
         h["arrange_objects"]  = [](const nlohmann::json&) { return apply_arrange_objects(); };
-        h["split_object"]     = [](const nlohmann::json&) { return apply_split_object(); };
+        h["split_object"]     = apply_split_object;
         h["split_mesh"]       = h["split_object"];
         h["save_project"]     = apply_save_project;
         h["add_plate"]        = [](const nlohmann::json&) { return apply_add_plate(); };
@@ -1808,8 +1384,8 @@ const std::unordered_map<std::string, ActionHandler>& action_handlers()
         h["menu_item"]        = apply_menu_item;
         for (const char* t : {"translate", "rotate", "scale"})
             h[t] = [t](const nlohmann::json& a) { return apply_transform(a, t); };
-        h["repair_mesh"]  = AssistantMeshOps::apply_repair_mesh;
-        h["mirror_mesh"]  = AssistantMeshOps::apply_mirror_mesh;
+        h["repair_mesh"] = [](const nlohmann::json& a) { return apply_to_each_model(a, AssistantMeshOps::apply_repair_mesh); };
+        h["mirror_mesh"] = [](const nlohmann::json& a) { return apply_to_each_model(a, AssistantMeshOps::apply_mirror_mesh); };
         for (const char* t : {"open_smart_print", "run_smart_print", "open_setup", "export_gcode",
                               "rollback_apply"})
             h[t] = [](const nlohmann::json& a) { return AssistantUserFlow::apply_flow_action(a, wxGetApp().plater()); };
@@ -1840,12 +1416,12 @@ std::vector<AssistantActionResult> AssistantActionExecutor::execute(const nlohma
     // whole batch. Re-entrant: nests safely inside an orchestrator scope.
     AiAutomationScope automation_scope;
 
+    // One undo step for the actions that change the model or a plate and take no
+    // snapshot of their own. A step for reading would clear Redo and mark the project changed.
     bool needs_batch_snapshot = false;
     for (const auto& action : root["actions"]) {
-        if (!action.is_object() || !action.contains("type") || !action["type"].is_string())
-            continue;
-        const std::string type = action["type"].get<std::string>();
-        if (type != "translate" && type != "rotate" && type != "scale")
+        const std::string type = action.is_object() ? AssistantJson::str(action, "type") : std::string();
+        if (type == "repair_mesh" || type == "mirror_mesh" || type == "arrange_objects")
             needs_batch_snapshot = true;
     }
     if (needs_batch_snapshot) {
@@ -1854,54 +1430,51 @@ std::vector<AssistantActionResult> AssistantActionExecutor::execute(const nlohma
                                   UndoRedo::SnapshotType::Action);
     }
 
-    bool config_effective_change = false;
-    bool had_slice_action        = false;
-    nlohmann::json deferred_slice = nlohmann::json::object({{"scope", "plate"}});
-    std::unordered_set<std::string> plate_action_fps;
-    std::unordered_set<std::string> mesh_action_fps;
-    bool has_mesh_mutation = false;
-    for (const auto& action : root["actions"]) {
-        if (!action.is_object() || !action.contains("type"))
-            continue;
-        const std::string type = action["type"].get<std::string>();
-        if (type == "repair_mesh" || type == "mirror_mesh" || type == "split_object"
-            || type == "split_mesh")
-            has_mesh_mutation = true;
-    }
+    // Object numbers in the batch mean the models as they were when it was written.
+    const auto object_ids = [] {
+        std::vector<size_t> ids;
+        if (Plater* plater = wxGetApp().plater())
+            for (const ModelObject* mo : plater->model().objects)
+                ids.push_back(mo->id().id);
+        return ids;
+    };
+    const std::vector<size_t> ids_before = object_ids();
+    const uint64_t            serial     = s_batch_abort_serial;
+    std::vector<BambuSmartPrint::ConfigVersionChange> undo;
+    // An action may let another batch run while it waits; each keeps its own list.
+    ScopeGuard restore_undo([outer = s_batch_undo] { s_batch_undo = outer; });
+    s_batch_undo = &undo;
 
-    for (const auto& action : root["actions"]) {
-        if (!action.contains("type") || !action["type"].is_string())
+    bool           config_effective_change = false;
+    int            slice_index             = -1; // sliced last, after every change
+    bool           arranging               = false;
+    int            index                   = -1;
+    for (const auto& given : root["actions"]) {
+        ++index;
+        if (serial != s_batch_abort_serial || wxGetApp().is_closing())
+            break; // Stop was pressed while an action let the app handle events
+        const std::string type = given.is_object() ? AssistantJson::str(given, "type") : std::string();
+        if (type.empty())
             continue;
-
-        const std::string type = action["type"].get<std::string>();
         if (type == "slice") {
-            had_slice_action = true;
-            deferred_slice   = action;
+            slice_index = index;
             continue;
         }
-
-        if (type == "arrange" || type == "arrange_objects" || type == "clone_selection" || type == "rotate" || type == "translate"
-            || type == "scale") {
-            const std::string fp = type + "|" + action.dump();
-            if (!plate_action_fps.insert(fp).second) {
-                AssistantActionResult skipped;
-                skipped.success          = true;
-                skipped.effective_change = false;
-                skipped.message          = "Skipped duplicate " + type;
-                results.push_back(std::move(skipped));
-                continue;
-            }
+        if (arranging) {
+            if (Plater* plater = wxGetApp().plater())
+                plater->get_ui_job_worker().wait_for_idle(kJobWaitMs);
+            arranging = false;
         }
 
-        if (type == "repair_mesh" || type == "mirror_mesh") {
-            if (!mesh_action_fps.insert(type).second) {
-                AssistantActionResult skipped;
-                skipped.success          = true;
-                skipped.effective_change = false;
-                skipped.message          = "Skipped duplicate " + type;
-                results.push_back(std::move(skipped));
-                continue;
-            }
+        nlohmann::json action = given;
+        if (const std::vector<int> refs = AssistantActionPipelineCore::object_refs(action); !refs.empty()) {
+            const std::vector<int> now = AssistantActionPipelineCore::current_indexes(refs, ids_before, object_ids());
+            for (const char* key : {"object_id", "object_ids", "object_index"})
+                action.erase(key);
+            if (now.size() == 1)
+                action["object_id"] = now.front();
+            else
+                action["object_ids"] = now;
         }
 
         const auto&        handlers = action_handlers();
@@ -1919,16 +1492,27 @@ std::vector<AssistantActionResult> AssistantActionExecutor::execute(const nlohma
 
         if (type == "set_config" && result.effective_change)
             config_effective_change = true;
-        if (!result.message.empty() && result.message.find("Skipped duplicate") == std::string::npos)
+        if ((type == "arrange" || type == "arrange_objects") && result.success)
+            arranging = true;
+        if (!result.message.empty())
             AssistantTelemetry::action_executed(type, result.success, result.effective_change);
+        result.action_index = index;
         results.push_back(std::move(result));
     }
 
     if (config_effective_change)
         invalidate_context_cache();
-    if (had_slice_action && !has_mesh_mutation) {
-        results.push_back(apply_slice(deferred_slice));
-        AssistantIntentContext::mark_pending_slice_feedback();
+    if (!undo.empty()) {
+        Plater* plater = wxGetApp().plater();
+        BambuSmartPrint::ConfigVersionStack::instance().push(
+            "assistant", "local", plater ? plater->get_partplate_list().get_curr_plate_index() : 0, std::move(undo));
+    }
+    if (slice_index >= 0 && serial == s_batch_abort_serial && !wxGetApp().is_closing()) {
+        AssistantActionResult result = apply_slice(root["actions"][slice_index]);
+        result.action_index          = slice_index;
+        if (result.success)
+            AssistantIntentContext::mark_pending_slice_feedback();
+        results.push_back(std::move(result));
     }
 
     return results;
@@ -1936,140 +1520,57 @@ std::vector<AssistantActionResult> AssistantActionExecutor::execute(const nlohma
 
 void AssistantActionExecutor::coalesce_set_config_action_options(nlohmann::json& action)
 {
-    if (!action.is_object() || action.value("type", "") != "set_config")
-        return;
-    auto merge_alias = [&](const char* alias) {
-        if (!action.contains(alias) || !action[alias].is_object() || action[alias].empty())
-            return;
-        if (!action.contains("options") || !action["options"].is_object())
-            action["options"] = nlohmann::json::object();
-        for (auto it = action[alias].begin(); it != action[alias].end(); ++it) {
-            if (!action["options"].contains(it.key()))
-                action["options"][it.key()] = it.value();
-        }
-        action.erase(alias);
-    };
-    merge_alias("values");
-    merge_alias("settings");
-    merge_alias("params");
-    if (action.contains("options") && action["options"].is_object() && action["options"].empty())
-        action.erase("options");
+    AssistantConfigApply::coalesce_options(action);
 }
 
 nlohmann::json AssistantActionExecutor::normalized_set_config_options_from_action(const nlohmann::json& action)
 {
     nlohmann::json work = action;
-    coalesce_set_config_action_options(work);
+    AssistantConfigApply::coalesce_options(work);
     if (!work.contains("options") || !work["options"].is_object())
         return nlohmann::json::object();
     nlohmann::json options = work["options"];
-    expand_brim_options(options);
-    normalize_set_config_options_impl(options);
+    AssistantConfigApply::normalize_options(options);
     return options;
-}
-
-static bool serialized_values_equivalent(const std::string& live, const std::string& expected)
-{
-    if (live == expected)
-        return true;
-    if (live == "1" && (expected == "true" || expected == "1"))
-        return true;
-    if (live == "0" && (expected == "false" || expected == "0"))
-        return true;
-    return false;
 }
 
 std::vector<std::string> AssistantActionExecutor::verify_set_config_applied(const nlohmann::json& action,
                                                                           const DynamicPrintConfig* live_cfg)
 {
-    std::vector<std::string> mismatches;
-    if (!action.is_object() || action.value("type", "") != "set_config")
-        return mismatches;
-
-    DynamicPrintConfig live;
-    if (live_cfg)
-        live = *live_cfg;
-    else if (wxGetApp().preset_bundle)
-        live = wxGetApp().preset_bundle->full_config(false);
-    else
-        return mismatches;
-
-    const nlohmann::json options = normalized_set_config_options_from_action(action);
-    if (!options.is_object() || options.empty())
-        return mismatches;
-
-    const std::string preset = action.value("preset", "print");
-    ConfigSubstitutionContext ctxt{ForwardCompatibilitySubstitutionRule::Disable};
-
-    for (auto it = options.begin(); it != options.end(); ++it) {
-        const std::string raw_key = it.key();
-        const std::string key     = normalize_config_key_local(raw_key);
-        if (!live.has(key))
-            continue;
-        if (!AssistantSettingRegistry::is_allowed_key(key, preset))
-            continue;
-
-        const std::string val = normalize_config_value(json_value_to_config_string(it.value()), key);
-        DynamicPrintConfig expected_cfg = live;
-        if (!try_deserialize_config_key(expected_cfg, key, val, ctxt)) {
-            mismatches.push_back(key + " (could not deserialize expected value: " + val + ")");
-            continue;
-        }
-
-        std::string expected_live;
-        std::string actual_live;
-        try {
-            expected_live = expected_cfg.opt_serialize(key);
-            actual_live   = live.opt_serialize(key);
-        } catch (...) {
-            continue;
-        }
-
-        if (!serialized_values_equivalent(actual_live, expected_live))
-            mismatches.push_back(key + " (expected " + expected_live + ", got " + actual_live + ")");
-    }
-
-    return mismatches;
+    // The preset the action was written to, not the joined config of all filaments.
+    const DynamicPrintConfig* live = live_cfg ? live_cfg : config_target(action).cfg;
+    return live ? AssistantConfigApply::mismatches(*live, action) : std::vector<std::string>{};
 }
 
 nlohmann::json AssistantActionExecutor::config_digest_for_set_config_actions(const nlohmann::json& root,
-                                                                          const std::string& user_goal_hint)
+                                                                          const std::string& /*user_goal_hint*/)
 {
     nlohmann::json out = nlohmann::json::object();
-    if (!wxGetApp().preset_bundle)
+    auto*          bundle = wxGetApp().preset_bundle;
+    if (!bundle)
         return out;
 
-    std::unordered_set<std::string> keys;
     if (root.contains("actions") && root["actions"].is_array()) {
         for (const auto& action : root["actions"]) {
-            if (!action.is_object() || action.value("type", "") != "set_config")
+            if (!action.is_object() || AssistantJson::str(action, "type") != "set_config")
                 continue;
+            const DynamicPrintConfig* cfg = config_target(action).cfg;
             const nlohmann::json options = normalized_set_config_options_from_action(action);
-            if (!options.is_object())
-                continue;
-            for (auto it = options.begin(); it != options.end(); ++it)
-                keys.insert(normalize_config_key_local(it.key()));
+            for (auto it = options.begin(); cfg && it != options.end(); ++it)
+                if (cfg->has(it.key()))
+                    out[it.key()] = cfg->opt_serialize(it.key());
         }
     }
+    if (!out.empty())
+        return out;
 
-    (void) user_goal_hint;
-    if (keys.empty()) {
-        static const char* kDefaultKeys[] = {
-            "layer_height", "sparse_infill_density", "enable_support", "brim_width",
-            "retraction_length", "nozzle_temperature", "bed_temperature", "outer_wall_speed",
-        };
-        for (const char* k : kDefaultKeys)
-            keys.insert(k);
-    }
-
-    const DynamicPrintConfig cfg = wxGetApp().preset_bundle->full_config(false);
-    for (const std::string& key : keys) {
-        if (!cfg.has(key))
-            continue;
-        const ConfigOption* opt = cfg.option(key);
-        if (opt)
-            out[key] = opt->serialize();
-    }
+    for (const char* key : {"layer_height", "sparse_infill_density", "enable_support", "brim_width", "outer_wall_speed"})
+        if (bundle->prints.get_edited_preset().config.has(key))
+            out[key] = bundle->prints.get_edited_preset().config.opt_serialize(key);
+    const DynamicPrintConfig& filament = bundle->filaments.get_edited_preset().config;
+    for (const char* key : {"filament_retraction_length", "nozzle_temperature"})
+        if (filament.has(key))
+            out[key] = filament.opt_serialize(key);
     return out;
 }
 
