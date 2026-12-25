@@ -110,7 +110,7 @@
 	"machine_end_gcode": ";End G-Code Begin\nM400; wait for moves to finish\nM140 S0; disable hotend\nM104 S0; disable bed heater\nM107; disable fans\nG91; relative positioning\nG1 E-1 F300; filament retraction to release pressure\nG1 Z0.5 E-5 X-20 Y-20 F3000; lift up and retract even more filament\nM77;stopGLCD timer\nG90;absolute positioning\nG1 X0 Y250;move to cooling position\nM84;disable steppers\nM117 Print Complete.;print complete message",
 	"before_layer_change_gcode": "G92 E0; reset relative extrusion",
 	"layer_change_gcode": "; LAYER:{layer_num}\nM117 Layer: {layer_num +1} / [total_layer_count]",
-	"change_filament_gcode": "M400\nM600 B10 X115 Y-10 Z10\nM190 S{bed_temperature[0]}\nM109 S{temperature[0]}",
+	"change_filament_gcode": "M400\nM600 B10 X115 Y-10 Z10\nM109 S[new_filament_temp]",
 	"machine_pause_gcode": "M600 B10",
 	"scan_first_layer": "0"
 }
