@@ -51,5 +51,5 @@
 	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\nG92 E0",
 	"layer_change_gcode": ";AFTER_LAYER_CHANGE",
 	"machine_pause_gcode": "PAUSE\n",
-	"wipe": "1"
+	"wipe": "0"
 }
