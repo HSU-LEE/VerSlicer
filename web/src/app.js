@@ -183,7 +183,7 @@ function change(action, { message, objects = true, config = true, undoable = tru
     } finally { render(); }
   });
 }
-const FRIENDLY = { 'Loading of a model file failed.': 'badModel', page_changed: 'pageChanged', offline: 'offline', no_profiles: 'noProfiles', 'The supplied file couldn\'t be read because it\'s empty': 'badModel', already_has_parts: 'splitOne', no_model_in_file: 'badModel', last_part: 'lastPart', system_name: 'sysName', out_of_memory: 'errMemory', crashed: 'errCrash', not_sliced: 'stale', bad_name: 'badName', empty_name: 'badName' };
+const FRIENDLY = { 'Loading of a model file failed.': 'badModel', page_changed: 'pageChanged', offline: 'offline', no_profiles: 'noProfiles', 'The supplied file couldn\'t be read because it\'s empty': 'badModel', already_has_parts: 'splitOne', no_model_in_file: 'badModel', last_part: 'lastPart', system_name: 'sysName', out_of_memory: 'errMemory', crashed: 'errCrash', not_sliced: 'stale', filament_missing: 'filamentMissing', bad_name: 'badName', empty_name: 'badName' };
 const friendly = (e) => (FRIENDLY[e.code] ? t(FRIENDLY[e.code]) : trMessage(e.message));
 
 /** changes: [{ scope, key, to }]; vector settings get the same value for every nozzle variant. */
@@ -374,7 +374,7 @@ async function openFile(file) {
           // Read against another brand's profiles, a project loses its filaments: get the right ones and read it again.
           if (await loadVendor(entry.vendor)) { await engine.call('load_profiles'); info = await load(true); }
           await followProject();
-          if (info.pauses) note = t('pauses', { n: info.pauses });
+          if (info.pauses) note = t('pauses', { n: info.pauses }); else if (info.plate_settings) note = t('plateOwn');
         } else { // nobody's printer here: go back to the one on the page, and take the models only
           await engine.call('undo'); await engine.call('drop_redo'); await engine.call('snapshot');
           info = await load(false);
@@ -482,24 +482,25 @@ async function keep(session) { if (!session) return; lastSession = session; if (
 /** Everything needed to rebuild the job in a new engine: models as 3MF, settings as differences. */
 async function saveSession() {
   if (!S.printerReady || !S.objects.length) return null;
-  if ((await engine.call('objects')).objects.length !== S.objects.length) return null; // an engine that lost the job must not overwrite it
+  const { objects } = await engine.call('objects');
+  if (objects.length !== S.objects.length) return null; // an engine that lost the job must not overwrite it
   const bytes = await engine.send('exportFile', { command: 'export_3mf', path: '/work/session.3mf', args: { gcode: false } });
   const diff = (scope) => Object.fromEntries((S.es.dirty[scope]?.changed ?? []).filter((k) => k in S.cfg[scope]).map((k) => [k, S.cfg[scope][k]]));
-  return { name: S.fileName, date: Date.now(), printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: { print: diff('print'), filament: diff('filament'), printer: diff('printer') }, purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, slot: S.es.filaments[S.slot] === S.es.filament ? S.slot : Math.max(0, S.es.filaments.indexOf(S.es.filament)), modelUrl: S.modelUrl, bytes };
+  return { name: S.fileName, date: Date.now(), printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: { print: diff('print'), filament: diff('filament'), printer: diff('printer') }, purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, slot: S.es.filaments[S.slot] === S.es.filament ? S.slot : Math.max(0, S.es.filaments.indexOf(S.es.filament)), modelUrl: S.modelUrl, platesOf: objects.map((o) => o.instances.map((i) => i.plate)), bytes };
 }
 async function restoreSession(s) {
   await engine.call('select_printer', { name: s.printer.preset });
   // The file holds everything, also filaments that exist only in a project. What it cannot tell is which of its values
   // are unsaved changes, and of which preset.
-  await engine.send('load', { name: 'session.3mf', bytes: s.bytes, args: { as_project: true, restore: true, replace: true } });
+  await engine.send('load', { name: 'session.3mf', bytes: s.bytes, args: { as_project: true, restore: true, replace: true, plates_of: s.platesOf ?? [] } });
   const now = await engine.call('state'), presets = await engine.call('presets'), project = await engine.call('config', { scope: 'project' });
   const known = (kind, name) => presets[kind].some((p) => p.name === name), lost = [];
   if (now.print !== s.print) { if (known('print', s.print)) await engine.call('select_print', { name: s.print }); else lost.push(s.print); }
   for (let slot = 0; slot < now.filaments.length; slot++) if (now.filaments[slot] !== s.filaments[slot]) { if (known('filament', s.filaments[slot])) await engine.call('select_filament', { slot, name: s.filaments[slot] }); else lost.push(s.filaments[slot]); }
   S.slot = Math.min(s.slot ?? 0, now.filaments.length - 1); // the unsaved changes below belong to this one
   await engine.call('select_filament', { slot: S.slot });
-  for (const [scope, values] of Object.entries(s.diff)) if (Object.keys(values).length) await engine.call('set_options', { scope, values, force: true }).catch((e) => console.warn(scope, e.message));
-  await engine.call('set_options', { scope: 'project', values: { flush_volumes_matrix: project.flush_volumes_matrix, flush_multiplier: project.flush_multiplier }, force: true }).catch((e) => console.warn(e.message));
+  for (const [scope, values] of Object.entries(s.diff)) if (Object.keys(values).length) await engine.call('set_options', { scope, values, force: true, keep_plates: true }).catch((e) => console.warn(scope, e.message));
+  await engine.call('set_options', { keep_plates: true, scope: 'project', values: { flush_volumes_matrix: project.flush_volumes_matrix, flush_multiplier: project.flush_multiplier }, force: true }).catch((e) => console.warn(e.message));
   if (lost.length) toast(t('presetLost', { n: lost.join(', ') }));
   if (s.plate) await engine.call('set_plate', { plate: s.plate }).catch(() => {});
   S.purpose = s.purpose; S.purposeKeys = s.purposeKeys; S.fileName = s.name; S.modelUrl = s.modelUrl ?? '';
@@ -575,6 +576,7 @@ async function slice() {
     if (document.hidden) document.title = `✓ ${baseName()}`;
   } catch (e) {
     if (run !== sliceRun || e.code === 'canceled') return;
+    if (S.result) S.stale = true; // the engine keeps one result, and gave it up for this try
     S.phase = 'error';
     S.error = { message: e.message, code: e.code, key: e.key, objects: e.objects };
     if (e.code === 'crashed' || e.code === 'out_of_memory') await queued(() => revive());
@@ -1061,7 +1063,7 @@ document.addEventListener('click', async (e) => {
   if (d.shape) { const was = hasModel(); let left = 0; await change(async () => { const { object } = await engine.call('add_shape', { kind: d.shape, name: t(d.shape) }); if (was) left = await place([object]); }, { config: false }); if (left) toast(t('leftAside', { n: left })); if (!S.fileName) S.fileName = t(d.shape); return render(); }
   if (has('addplate')) return change(() => engine.call('add_plate'), { config: false });
   if (has('delplate')) { S.result = null; stage.clearPaths(); return change(() => engine.call('remove_plate', { plate: S.plate }), { config: false }); }
-  if (d.plate) { S.selected = []; await queued(() => engine.call('set_plate', { plate: Number(d.plate) })); await readObjects(); lookForSpots(); return render(); }
+  if (d.plate) { S.selected = []; if (S.phase === 'error') { S.phase = 'idle'; S.error = null; } await queued(() => engine.call('set_plate', { plate: Number(d.plate) })); await readObjects(); lookForSpots(); return render(); }
   if (d.aimode) { S.aiMode = d.aimode; if (d.aimode === 'tell') S.proposal = null; return render(); }
   if (has('try')) return say(b.textContent);
   if (has('askq')) return say(S.query);

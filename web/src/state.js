@@ -40,6 +40,7 @@ export function patch(box, html) {
     if (old.nodeType !== 1 || !old.contains(now)) { if (!old.isEqualNode(fresh)) old.replaceWith(fresh); return; }
     for (const { name, value } of [...fresh.attributes]) if (name !== 'value' && old.getAttribute(name) !== value) old.setAttribute(name, value);
     if (old === now) {
+      if (old.type === 'checkbox') old.checked = fresh.checked;
       if (old.nodeName === 'BUTTON') old.innerHTML = fresh.innerHTML;
       else if ('value' in old && old.dataset.sent === old.value) { old.value = fresh.value; old.dataset.sent = old.value; } // done typing: show what was really set
       return;

@@ -181,6 +181,7 @@ function errorCard() {
   else if (e.code === 'empty_plate') text = t('errEmpty');
   else if (e.code === 'out_of_memory') { text = t('errMemory'); fixes.push(['simplify', t('fixSimplify')]); }
   else if (e.code === 'crashed') text = t('errCrash');
+  else if (e.code === 'filament_missing') text = t('filamentMissing');
   else text = esc(text);
   return `<div class="alert" role="alert"><strong>${t('errT')}</strong>${text}${e.key && S.defs[e.key] ? ` <button type="button" class="btn-text" data-goto="${esc(e.key)}">${t('showSetting')}</button>` : ''}</div>${fixes.map(([id, label]) => `<button type="button" class="btn" data-errfix="${id}">${label}</button>`).join('')}`;
 }

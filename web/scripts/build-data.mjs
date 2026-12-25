@@ -8,6 +8,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Nozzles for which no bundled print profile fits: they would be sliced with the engine's generic values.
+// test/vendors.mjs fails when one is missing here.
+const NO_PROFILE = /^(RatRig V-Core 4 [345]00 0\.8 nozzle|iQ TiQ[28] 0\.(25|6|8) Nozzle)$/;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const out = path.resolve(here, '../public/data');
@@ -159,7 +162,7 @@ async function buildProfiles() {
     for (const { name, sub_path } of index.machine_model_list ?? []) {
       const model = files[`${id}/${sub_path}`];
       if (!model || (model.machine_tech && model.machine_tech !== 'FFF')) continue;
-      const variants = presets.filter((p) => p.printer_model === name)
+      const variants = presets.filter((p) => p.printer_model === name && !NO_PROFILE.test(p.name))
         .map((p) => ({ nozzle: String(p.printer_variant ?? [].concat(p.nozzle_diameter ?? '0.4')[0]), preset: p.name }));
       if (!variants.length) continue;
       const entry = { vendor: id, vendorName: index.name ?? id, model: name, variants };

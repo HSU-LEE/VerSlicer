@@ -336,8 +336,9 @@ const tests = {
     await page.waitForFunction(() => window.verslicer.state.es.filaments.length === 2);
     await page.locator('#pop [data-slot="1"]').click();
     await page.waitForFunction(() => window.verslicer.state.slot === 1);
-    await state(page, async () => { const f = window.verslicer.state.presets.filament.find((x) => x.compatible && x.alias === 'Bambu PETG HF'); document.querySelector('#popList').innerHTML = `<li><button type="button" data-filament="${f.name}">x</button></li>`; });
-    await page.locator('#popList [data-filament]').click();
+    await page.locator('#pop [data-slot="1"][aria-pressed=true]').waitFor();
+    await page.locator('#fq').fill('petg hf');
+    await page.locator('#popList [data-filament^="Bambu PETG HF"]').first().click();
     await page.waitForFunction(() => /PETG/.test(window.verslicer.state.es.filament));
     await page.keyboard.press('/');
     await page.locator('#q').fill('nozzle_temperature');
@@ -627,6 +628,59 @@ const tests = {
     assert.equal(await state(p, () => window.verslicer.state.tool), 'rotate');
     step('shortcuts work with the Korean input source');
     await p.context().close();
+  },
+
+  // What a third review found.
+  async third() {
+    const page = await visit({ locale: 'en-US', serviceWorkers: 'block' });
+    await choose(page, 'Bambu Lab P1S');
+    await add(page, cube('one.stl'));
+    // a switch that has the focus follows undo
+    await page.keyboard.press('/');
+    await page.locator('#q').fill('enable_support');
+    await page.locator('#o-enable_support').click();
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.enable_support === '1');
+    await page.locator('#undo').click();
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.enable_support === '0');
+    await page.locator('#o-enable_support').focus();
+    await page.locator('#o-enable_support').press('Space');
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.enable_support === '1');
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.enable_support === '0');
+    await page.waitForFunction(() => !document.querySelector('#o-enable_support').checked, undefined, { timeout: 5000 });
+    step('switches show what is set, also after undo');
+    // printer G-code: line by line, kept over cancel and reload
+    await page.locator('#q').fill('machine_start_gcode');
+    const box = page.locator('#o-machine_start_gcode');
+    const code = await box.inputValue();
+    assert.ok(code.split('\n').length > 20);
+    await box.fill(`${code}\nM106 P3 S50 ; mine`);
+    await box.blur();
+    await page.waitForFunction(() => /mine/.test(window.verslicer.state.cfg.printer.machine_start_gcode));
+    await kept(page);
+    await page.reload();
+    await page.locator('[data-recent]').click();
+    await idle(page);
+    const now = await state(page, () => window.verslicer.state.cfg.printer.machine_start_gcode);
+    assert.equal(now.trim(), `${code}\nM106 P3 S50 ; mine`.trim());
+    await slice(page);
+    assert.match(await page.evaluate(async () => new TextDecoder().decode(await window.verslicer.engine.send('read', { path: window.verslicer.state.result.gcode }))), /^G28[\s\S]*^M106 P3 S50 ; mine$/m);
+    step('start G-code can be edited and survives a reload');
+    // a failed slice on one plate and the result of another
+    await page.locator('[data-view=prepare]').click();
+    await page.locator('[data-tool=objects]').click();
+    await page.locator('[data-addplate]').click();
+    await page.waitForFunction(() => window.verslicer.state.plate === 1);
+    await add(page, cube('huge.stl', 300));
+    await page.locator('#foot [data-slice]').click();
+    await page.waitForFunction(() => window.verslicer.state.phase === 'error');
+    await page.locator('#plates [data-plate="0"]').click();
+    await page.waitForFunction(() => window.verslicer.state.plate === 0 && window.verslicer.state.phase === 'idle');
+    assert.equal(await page.locator('#foot [role=alert]').count(), 0);
+    await slice(page);
+    assert.equal(await page.locator('#foot [data-export]').isEnabled(), true);
+    step('a failed plate does not spoil the others');
+    await page.context().close();
   },
 
   async phone() {

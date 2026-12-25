@@ -111,6 +111,7 @@ json option_json(const ConfigOption* opt)
 {
     if (!opt) return nullptr;
     if (opt->is_vector()) return static_cast<const ConfigOptionVectorBase*>(opt)->vserialize();
+    if (opt->type() == coString) return static_cast<const ConfigOptionString*>(opt)->value; // as set_option() takes it: serialize() writes \\n for line breaks
     return opt->serialize();
 }
 
@@ -323,7 +324,7 @@ private:
         auto& colors = m_bundle.project_config.option<ConfigOptionStrings>("filament_colour", true)->values;
         for (size_t i = before; i < colors.size(); ++i) colors[i].clear(); // a new spool gets a colour of its own
         fill_colors();
-        for (int i = int(before); i < n; ++i) auto_flush_volumes(i);
+        for (int i = std::min(int(before), n - 1); i < n; ++i) auto_flush_volumes(i);
         for (ModelObject* o : m_model.objects) {
             if (o->config.has("extruder") && o->config.extruder() > n) o->config.set("extruder", 1);
             for (ModelVolume* v : o->volumes)
@@ -410,6 +411,12 @@ private:
             return;
         }
         if (def->type == coString) { static_cast<ConfigOptionString*>(opt)->value = text; return; }
+        if (def->type == coStrings && value.is_array()) { // texts as they are: G-code is full of semicolons
+            auto& texts = static_cast<ConfigOptionStrings*>(opt)->values;
+            texts.clear();
+            for (const json& v : value) texts.push_back(v.is_string() ? v.get<std::string>() : v.dump());
+            return;
+        }
         if (!cfg.set_deserialize_nothrow(key, text, subst, false)) fail("Invalid value for " + key + ": " + text);
     }
 
@@ -425,11 +432,24 @@ private:
     json load_profiles()
     {
         const std::string printer = m_bundle.printers.get_selected_preset_name();
+        // What came inside a project exists nowhere else. Copies of the values: the presets point at vendors that go away.
+        struct Guest { std::string file, name, filament_id; DynamicPrintConfig config; Semver version; bool external, embedded; };
+        std::vector<std::pair<PresetCollection*, std::vector<Guest>>> guests;
+        for (PresetCollection* c : {(PresetCollection*) &m_bundle.prints, (PresetCollection*) &m_bundle.filaments, (PresetCollection*) &m_bundle.printers}) {
+            guests.emplace_back(c, std::vector<Guest>());
+            for (const Preset& p : *c)
+                if (p.is_external || p.is_project_embedded) guests.back().second.push_back({p.file, p.name, p.filament_id, p.config, p.version, p.is_external, p.is_project_embedded});
+        }
         m_bundle.reset(false);
         AppConfig app_config; // only carries defaults: the page remembers its own choices
         m_bundle.load_presets(app_config, ForwardCompatibilitySubstitutionRule::EnableSystemSilent);
         for (PresetCollection* c : {(PresetCollection*) &m_bundle.prints, (PresetCollection*) &m_bundle.filaments, (PresetCollection*) &m_bundle.printers})
             for (auto it = c->lbegin(); it != c->end(); ++it) it->is_visible = !it->is_default || c->size() == 1;
+        for (auto& [c, list] : guests)
+            for (const Guest& g : list) {
+                Preset& p = c->load_preset(g.file, g.name, g.config, false, g.version);
+                p.is_external = g.external; p.is_project_embedded = g.embedded; p.filament_id = g.filament_id;
+            }
         return {{"printers", m_bundle.printers.size()}, {"previous", printer}};
     }
 
@@ -461,12 +481,12 @@ private:
             }
         }
         // Many profiles name a default that does not exist or does not fit. Never slice with the built-in values then.
-        if (const Preset& now = m_bundle.prints.get_selected_preset(); now.is_default || !now.is_compatible) {
+        if (const Preset& now = m_bundle.prints.get_selected_preset(); now.is_default || !now.is_compatible || now.config.opt_float("layer_height") > 0.8 * p.config.option<ConfigOptionFloats>("nozzle_diameter")->get_at(0)) {
             const double  middle = p.config.option<ConfigOptionFloats>("nozzle_diameter")->get_at(0) / 2.;
             const Preset* best   = nullptr;
             double        score  = 0;
             for (const Preset& q : m_bundle.prints) {
-                if (q.is_default || !q.is_visible || !q.is_compatible) continue;
+                if (q.is_default || !q.is_visible || !q.is_compatible || q.config.opt_float("layer_height") > 1.6 * middle) continue;
                 const double v = std::abs(q.config.opt_float("layer_height") - middle) + (boost::icontains(q.name, "standard") ? 0. : 1.);
                 if (!best || v < score) { best = &q; score = v; }
             }
@@ -475,6 +495,7 @@ private:
         if (int(m_bundle.filament_presets.size()) > max_filaments()) set_filament_count(max_filaments());
         // The plate the printer comes with. Left over from another printer, it would heat the bed for a plate that is not there.
         m_bundle.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(m_bundle.printers.get_edited_preset().get_default_bed_type(&m_bundle)));
+        for (PlateOwn& own : m_plate_own) own.config.erase("curr_bed_type"); // meant for the printer before
         // Every slot must hold a compatible filament.
         std::string fallback;
         for (const Preset& f : m_bundle.filaments)
@@ -515,7 +536,13 @@ private:
         const size_t n = m_bundle.filament_presets.size(), nozzles = std::max(1, m_bundle.get_printer_extruder_count());
         const auto&  colors = m_bundle.project_config.option<ConfigOptionStrings>("filament_colour", true)->values;
         auto&        values = m_bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix", true)->values;
-        if (n < 2 || colors.size() < n || values.size() != n * n * nozzles) return;
+        if (values.size() != n * n * nozzles) { // another number of nozzles or spools: the whole table anew
+            values.assign(n * n * nozzles, 0.);
+            changed = -1;
+        }
+        auto& factors = m_bundle.project_config.option<ConfigOptionFloats>("flush_multiplier", true)->values;
+        if (factors.size() != nozzles) factors.resize(nozzles, factors.empty() ? 0.3 : factors.front());
+        if (n < 2 || colors.size() < n) return;
         const auto*  support = full.option<ConfigOptionBools>("filament_is_support");
         const auto   at      = [](const auto* opt, size_t i, auto otherwise) { return opt && !opt->values.empty() ? decltype(otherwise)(opt->get_at(i)) : otherwise; };
         for (size_t z = 0; z < nozzles; ++z) {
@@ -535,7 +562,7 @@ private:
                 }
                 FlushVolCalculator calculator(int(nozzle - PI * 1.75 * 1.75 / 4 * int(pull)), g_max_flush_volume, dataset);
                 for (size_t to = 0; to < n; ++to) {
-                    if (from == to || (int(from) != changed && int(to) != changed)) continue;
+                    if (from == to || (changed >= 0 && int(from) != changed && int(to) != changed)) continue;
                     ColorRGBA a, b;
                     decode_color(colors[from], a);
                     decode_color(colors[to], b);
@@ -734,12 +761,13 @@ private:
                 if (int(m_bundle.filament_presets.size()) > max_filaments()) set_filament_count(max_filaments());
                 Preset&    printer = m_bundle.printers.get_edited_preset();
                 const bool choice  = is_bbl() || printer.config.opt_bool("support_multi_bed_types");
+                if (const size_t n = m_bundle.filament_presets.size(), z = std::max(1, m_bundle.get_printer_extruder_count()); m_bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix", true)->values.size() != n * n * z) auto_flush_volumes(0);
                 m_bundle.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(choice && file_plate ? *file_plate : printer.get_default_bed_type(&m_bundle)));
             } catch (const std::exception& e) { info["config_error"] = e.what(); }
         }
         // Its plates replace ours, or come after them.
         const int count = own_3mf ? std::max<int>(1, int(plates.size())) : 1;
-        int       first = is_project || a.value("keep_plates", false) ? 0 : m_plate, pauses = 0;
+        int       first = is_project || a.value("keep_plates", false) ? 0 : m_plate, pauses = 0, plate_settings = 0;
         if (count > 1) {
             if (fresh) reset_plates(count);
             first = fresh ? 0 : int(m_plate_names.size());
@@ -753,10 +781,13 @@ private:
                 own = {};
                 for (const char* key : {"curr_bed_type", "print_sequence", "spiral_mode", "first_layer_print_sequence", "other_layers_print_sequence", "other_layers_print_sequence_nums"})
                     if (const ConfigOption* o = plates[p]->config.option(key)) own.config.set_key_value(key, o->clone()); // only what the file says
+                if (!is_bbl() && !m_bundle.printers.get_edited_preset().config.opt_bool("support_multi_bed_types")) own.config.erase("curr_bed_type"); // no choice of plates there
+                plate_settings += int(own.config.keys().size());
                 if (auto it = loaded.plates_custom_gcodes.find(p); it != loaded.plates_custom_gcodes.end()) own.gcode = it->second;
                 pauses += int(own.gcode.gcodes.size());
             }
         info["pauses"] = pauses;
+        info["plate_settings"] = plate_settings;
         info["plates"] = count;
         if (!file_bed.defined) file_bed = bed_box();
         const bool   has_positions = boost::ends_with(low, ".3mf") || boost::ends_with(low, ".amf");
@@ -771,7 +802,12 @@ private:
             finish_new_objects({o}, !has_positions);
             for (size_t ii = 0; ii < o->instances.size(); ++ii) {
                 int p = 0;
-                if (own_3mf && count > 1) { // the nearest plate, as on the desktop: also for a copy beside its plate
+                const json known = a.value("plates_of", json::array()); // the page knows it for the job it kept, also beside a plate
+                if (own_3mf && count > 1 && oi < known.size() && ii < known[oi].size() && known[oi][ii].get<int>() < count) {
+                    p = known[oi][ii].get<int>();
+                    const Vec2d org = plate_origin(p, count, file_bed.size());
+                    o->instances[ii]->set_offset(o->instances[ii]->get_offset() - Vec3d(org.x(), org.y(), 0));
+                } else if (own_3mf && count > 1) { // the nearest plate, as on the desktop
                     const Vec3d at   = o->instance_bounding_box(ii).center();
                     double      best = std::numeric_limits<double>::max();
                     for (int k = 0; k < count; ++k)
@@ -853,7 +889,7 @@ private:
             if (a.contains("scale")) i->set_scaling_factor(to_vec3(a["scale"]));
             if (a.contains("mirror")) i->set_mirror(to_vec3(a["mirror"]));
             if (a.contains("printable")) i->printable = a["printable"];
-            if (a.contains("plate")) m_plate_of[i->id().id] = a["plate"];
+            if (a.contains("plate")) { const int from = plate_of(i); m_plate_of[i->id().id] = a["plate"]; forget_empty_plate(from); }
         }
         o->invalidate_bounding_box();
         if (a.value("drop", true)) o->ensure_on_bed();
@@ -959,6 +995,36 @@ private:
         return object_json(o);
     }
 
+    // The plate without what the printer keeps for itself: parts of it, or a frame all around.
+    struct FreeBed { Points outline; BoundingBoxf box; Polygons kept; };
+    FreeBed free_bed(const DynamicPrintConfig& full) const
+    {
+        FreeBed     out{get_bed_shape(full), bed_box(), {}};
+        PrintConfig config;
+        config.apply(full, true);
+        const BoundingBox whole = get_extents(Polygon(out.outline));
+        for (const Polygon& p : get_bed_excluded_area(config)) {
+            BoundingBox b = get_extents(p);
+            b.offset(SCALED_EPSILON);
+            if (!b.contains(whole)) { out.kept.push_back(p); continue; }
+            if (const Polygons rest = diff(Polygons{Polygon(out.outline)}, Polygons{p}); !rest.empty()) {
+                out.outline = std::max_element(rest.begin(), rest.end(), [](const Polygon& x, const Polygon& y) { return x.area() < y.area(); })->points;
+                const BoundingBox r = get_extents(Polygon(out.outline));
+                out.box = BoundingBoxf(unscale(r.min), unscale(r.max));
+            }
+        }
+        return out;
+    }
+
+    // Settings a project made for a plate go with its last model: they would surprise the next one.
+    void forget_empty_plate(int p)
+    {
+        for (const ModelObject* o : m_model.objects)
+            for (const ModelInstance* i : o->instances)
+                if (plate_of(i) == p) return;
+        if (p >= 0 && p < int(m_plate_own.size())) m_plate_own[p] = {};
+    }
+
     json arrange(const json& a)
     {
         const DynamicPrintConfig full = m_bundle.full_config();
@@ -992,12 +1058,11 @@ private:
         double gap = a.value("gap", 0.0);
         if (gap <= 0) gap = by_object ? double(params.clearance_radius) : 5.0 + 2.0 * (full.has("brim_width") ? std::min(5.0, full.opt_float("brim_width")) : 0.0);
         params.min_obj_distance = scaled(gap);
-        const Points       bed  = get_bed_shape(full);
+        const FreeBed      room = free_bed(full);
+        const Points&      bed  = room.outline;
         arrangement::update_arrange_params(params, &full, items);
         arrangement::update_selected_items_inflation(items, &full, params);
-        PrintConfig bed_config;
-        bed_config.apply(full, true);
-        for (const Polygon& p : get_bed_excluded_area(bed_config)) {
+        for (const Polygon& p : room.kept) {
             arrangement::ArrangePolygon ap;
             ap.poly.contour   = p;
             ap.is_virt_object = true;
@@ -1018,6 +1083,9 @@ private:
         }
         const BoundingBoxf plate = bed_box();
         double aside = plate.max.x() + 10.;
+        for (const ModelObject* o : m_model.objects)
+            for (size_t k = 0; k < o->instances.size(); ++k)
+                if (plate_of(o->instances[k]) == m_plate && std::find(instances.begin(), instances.end(), o->instances[k]) == instances.end()) aside = std::max(aside, o->instance_bounding_box(k).max.x() + 5.);
         for (size_t k = 0; k < items.size(); ++k) {
             if (items[k].bed_idx != 0) {
                 ++left_out;
@@ -1181,16 +1249,23 @@ private:
         }
         const Vec2d edge = foot + Vec2d(margin, margin), wall = cone ? foot : Vec2d(0, 0);
 
-        const BoundingBoxf area = bed_box();
+        const BoundingBoxf plate = bed_box();
+        const FreeBed      room  = free_bed(full);
+        BoundingBoxf       area  = room.box;
+        if (const auto* reach = full.option<ConfigOptionPointsGroups>("extruder_printable_area")) // every nozzle has to get there
+            for (const Vec2ds& points : reach->values)
+                if (points.size() > 2) {
+                    const BoundingBoxf b(points);
+                    area.min = area.min.cwiseMax(b.min);
+                    area.max = area.max.cwiseMin(b.max);
+                }
         std::vector<BoundingBoxf> taken;
         for (const ModelObject* o : model.objects)
             for (size_t i = 0; i < o->instances.size(); ++i) {
                 const BoundingBoxf3 bb = o->instance_bounding_box(i);
                 taken.emplace_back(Vec2d(bb.min.x(), bb.min.y()), Vec2d(bb.max.x(), bb.max.y()));
             }
-        PrintConfig bed_config;
-        bed_config.apply(full, true);
-        const Polygons kept = get_bed_excluded_area(bed_config);
+        const Polygons& kept = room.kept;
         const double free = brim + 3.; // to the nearest model, which may have a brim too
         auto fits = [&](const Vec2d& p) {
             const BoundingBoxf me(p - wall, Vec2d(p + size + wall));
@@ -1198,7 +1273,7 @@ private:
             if (lo.x() < area.min.x() || lo.y() < area.min.y() || hi.x() > area.max.x() || hi.y() > area.max.y()) return false;
             if (bed.type() == BuildVolume_Type::Circle)
                 for (const Vec2d& c : {lo, hi, Vec2d(lo.x(), hi.y()), Vec2d(hi.x(), lo.y())})
-                    if ((c - area.center()).norm() > 0.5 * area.size().x()) return false;
+                    if ((c - plate.center()).norm() > 0.5 * plate.size().x()) return false;
             if (!kept.empty()) {
                 const BoundingBox around(Point::new_scale(me.min.x() - free, me.min.y() - free), Point::new_scale(me.max.x() + free, me.max.y() + free));
                 if (!intersection(Polygons{around.polygon()}, kept).empty()) return false;
@@ -1261,6 +1336,8 @@ private:
         // full has one value per filament, for looking things up. Print::apply picks the nozzle variant of each filament
         // itself, so it needs the lists as the presets hold them (raw).
         DynamicPrintConfig full = m_bundle.full_config(), raw = m_bundle.full_config(false);
+        for (const std::string& f : m_bundle.filament_presets)
+            if (!m_bundle.filaments.find_preset(f)) return {{"done", false}, {"error", "filament_missing"}};
         const PlateOwn own_plate = m_plate_own[m_plate];
         for (const std::string& key : own_plate.config.keys()) {
             const auto* order = own_plate.config.option<ConfigOptionInts>(key);
@@ -1333,7 +1410,7 @@ private:
         const bool  reach = check.error_code & 3; // more than the nozzle in use can get to, on printers with two
         m_result.toolpath_outside = check.error_code != 0 || paths_leave_plate(m_result, bed);
         if (m_result.toolpath_outside) m_warnings.push_back({{"text", reach ? "nozzle_cannot_reach" : "toolpath_outside"}, {"critical", true}});
-        if (m_result.filament_printable_reuslt.has_value()) { // for printers with several plates, where the filament does not take to this one
+        if ((is_bbl() || full.opt_bool("support_multi_bed_types")) && m_result.filament_printable_reuslt.has_value()) { // for printers with several plates, where the filament does not take to this one
             m_warnings.push_back({{"text", "filament_not_for_plate"}, {"critical", true}});
             m_result.toolpath_outside = true;
         }
@@ -1614,7 +1691,7 @@ private:
         c["set_options"] = [this](const json& a) {
             const std::string scope = a.at("scope");
             const int         index = a.value("index", -1);
-            for (const auto& [k, v] : a.at("values").items()) // what the visitor sets now counts more than what a project set for a plate
+            if (!a.value("keep_plates", false)) for (const auto& [k, v] : a.at("values").items()) // what the visitor sets now counts more than what a project set for a plate
                 for (PlateOwn& own : m_plate_own) own.config.erase(k);
             auto apply = [&](DynamicPrintConfig& target) {
                 DynamicPrintConfig next = target;
@@ -1722,6 +1799,7 @@ private:
                 for (size_t k = 0; k < o->instances.size(); ++k)
                     if (o->instances[k]->id().id == a["instance"].get<size_t>()) { o->delete_instance(k); break; }
             } else m_model.delete_object(o);
+            for (int p = 0; p < int(m_plate_own.size()); ++p) forget_empty_plate(p);
             touch();
             return nullptr;
         };
