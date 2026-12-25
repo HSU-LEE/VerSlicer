@@ -7,7 +7,7 @@
 #   ./scripts/make_macos_installer.sh --build-only # only prepare portable .app
 #
 # Environment (optional, for signing / notarization — see package_macos_dmg.sh):
-#   ARCH, CONFIG, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+#   ARCH, CONFIG, APPLE_SIGNING_IDENTITY, APPLE_INSTALLER_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
 
 set -euo pipefail
 
@@ -34,6 +34,10 @@ for arg in "$@"; do
 done
 
 SOURCE_APP="${PROJECT_DIR}/build/${ARCH}/src/${CONFIG}/verslicer.app"
+if [ "${ARCH}" = "universal" ]; then
+    # build_release_macos.sh merges the two architectures here.
+    SOURCE_APP="${PROJECT_DIR}/build/universal/OrcaSlicer/Verslicer.app"
+fi
 PORTABLE_APP="${PROJECT_DIR}/build/${ARCH}/dist/VerSlicer.app"
 
 if [ "${DO_BUILD}" -eq 1 ]; then

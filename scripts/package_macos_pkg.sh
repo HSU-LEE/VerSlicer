@@ -6,7 +6,10 @@
 # Usage:
 #   ./scripts/package_macos_pkg.sh [path/to/VerSlicer.app] [output.pkg]
 # Environment (optional):
+#   APPLE_SIGNING_IDENTITY   — "Developer ID Application: Your Name (TEAMID)" to sign the app
 #   APPLE_INSTALLER_IDENTITY — "Developer ID Installer: Your Name (TEAMID)" to sign the .pkg
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD — notarize the .pkg (needs both identities)
+#   SKIP_NOTARIZE=1          — skip notarization even if credentials are set
 
 set -euo pipefail
 
@@ -14,6 +17,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ARCH="${ARCH:-arm64}"
 ENTITLEMENTS="${PROJECT_DIR}/scripts/disable_validation.entitlements"
+# shellcheck source=scripts/lib/macos_sign.sh
+source "${SCRIPT_DIR}/lib/macos_sign.sh"
 
 APP_PATH="${1:-${PROJECT_DIR}/build/${ARCH}/dist/VerSlicer.app}"
 VERSION="$(grep -E '^set\(VERSLICER_VERSION' "${PROJECT_DIR}/version.inc" 2>/dev/null \
@@ -32,9 +37,8 @@ echo "Staging VerSlicer.app..."
 mkdir -p "${WORK}/root"
 ditto --noqtn --noextattr "${APP_PATH}" "${WORK}/root/VerSlicer.app"
 xattr -cr "${WORK}/root/VerSlicer.app" 2>/dev/null || true
-SIGN_ARGS=(--force --deep --options runtime --sign -)
-[ -f "${ENTITLEMENTS}" ] && SIGN_ARGS+=(--entitlements "${ENTITLEMENTS}")
-codesign "${SIGN_ARGS[@]}" "${WORK}/root/VerSlicer.app"
+SIGN_ID="$(resolve_signing_identity)"
+sign_app_bundle "${WORK}/root/VerSlicer.app" "${SIGN_ID}"
 
 # Install exactly where we put it, even if another VerSlicer.app exists elsewhere.
 pkgbuild --analyze --root "${WORK}/root" "${WORK}/components.plist" >/dev/null
@@ -51,13 +55,15 @@ pkgbuild --root "${WORK}/root" \
 mkdir -p "${WORK}/resources"
 cp "${PROJECT_DIR}/scripts/pkg/welcome.html" "${PROJECT_DIR}/scripts/pkg/conclusion.html" "${WORK}/resources/"
 
+HOST_ARCHS="${ARCH}"
+[ "${ARCH}" = "universal" ] && HOST_ARCHS="arm64,x86_64"
 cat > "${WORK}/distribution.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>VerSlicer ${VERSION}</title>
     <welcome file="welcome.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
-    <options customize="never" require-scripts="false" hostArchitectures="${ARCH}"/>
+    <options customize="never" require-scripts="false" hostArchitectures="${HOST_ARCHS}"/>
     <domains enable_localSystem="true"/>
     <choices-outline><line choice="default"/></choices-outline>
     <choice id="default" title="VerSlicer"><pkg-ref id="com.verslicer.app"/></choice>
@@ -68,8 +74,14 @@ XML
 mkdir -p "$(dirname "${OUT_PKG}")"
 rm -f "${OUT_PKG}"
 PB_ARGS=(--distribution "${WORK}/distribution.xml" --resources "${WORK}/resources" --package-path "${WORK}")
-[ -n "${APPLE_INSTALLER_IDENTITY:-}" ] && PB_ARGS+=(--sign "${APPLE_INSTALLER_IDENTITY}")
+[ -n "${APPLE_INSTALLER_IDENTITY:-}" ] && PB_ARGS+=(--sign "${APPLE_INSTALLER_IDENTITY}" --timestamp)
 productbuild "${PB_ARGS[@]}" "${OUT_PKG}"
+
+if [ -n "${APPLE_INSTALLER_IDENTITY:-}" ]; then
+    notarize_file "${OUT_PKG}" "${SIGN_ID}"
+else
+    echo "Installer package is unsigned (set APPLE_INSTALLER_IDENTITY to sign and notarize it)."
+fi
 
 echo "Done: ${OUT_PKG}"
 ls -lah "${OUT_PKG}"

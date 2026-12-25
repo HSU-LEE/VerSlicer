@@ -5,6 +5,8 @@ Run on a **Release** build installed from the DMG, on a Mac that has not run Ver
 ## Install and launch
 - [ ] DMG opens; dragging to Applications works; first launch shows no "damaged" or "unidentified developer" warning (signed builds only).
 - [ ] About shows version 3.2.x.
+- [ ] macOS set to Korean → the first launch and the setup wizard are in Korean.
+- [ ] A Terminal `open "verslicer://open?file=<https link to an .stl>"` downloads and opens the model, both while VerSlicer runs and when it starts it.
 - [ ] No Keychain password prompt on launch, including right after installing an update over a connected 3.2.0.
 
 ## Privacy notice and ChatGPT
@@ -21,6 +23,7 @@ Run on a **Release** build installed from the DMG, on a Mac that has not run Ver
 - [ ] Bambu Connect not installed → pressing it explains why and **Download Bambu Connect** opens the Bambu wiki download section (not a 404).
 - [ ] Bambu Connect installed → slice, press it → Bambu Connect opens with the sliced file ready to print.
 - [ ] Print button menu → **Print plate** → relaunch: the button still reads Print plate.
+- [ ] ⌘⇧G on a sliced plate does the same as the print button.
 - [ ] Device tab with a cloud-connected Bambu printer: the Bambu Connect note shows; **Dismiss** hides it for good; **Open Bambu Connect** opens the app (or the download page).
 - [ ] Smart Print panel shows readiness, workflow and insights; the link at the bottom opens Preferences on the Smart Print tab.
 

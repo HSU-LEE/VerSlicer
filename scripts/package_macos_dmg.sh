@@ -22,6 +22,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENTITLEMENTS="${PROJECT_DIR}/scripts/disable_validation.entitlements"
 ARCH="${ARCH:-arm64}"
+# shellcheck source=scripts/lib/macos_sign.sh
+source "${SCRIPT_DIR}/lib/macos_sign.sh"
 
 DEFAULT_APP="${PROJECT_DIR}/build/${ARCH}/dist/VerSlicer.app"
 FALLBACK_APP="${PROJECT_DIR}/build/${ARCH}/OrcaSlicer/Verslicer.app"
@@ -51,7 +53,7 @@ if [ -L "${APP_PATH}/Contents/Resources" ]; then
 fi
 
 APP_NAME="$(basename "${APP_PATH}" .app)"
-VERSION="$(grep -E '^set\(SoftFever_VERSION' "${PROJECT_DIR}/version.inc" 2>/dev/null | sed -E 's/.*"([^"]+)".*/\1/' || echo "0.0.0")"
+VERSION="$(grep -E '^set\(VERSLICER_VERSION' "${PROJECT_DIR}/version.inc" 2>/dev/null | sed -E 's/.*"([^"]+)".*/\1/' || echo "0.0.0")"
 OUT_DIR="$(cd "$(dirname "${APP_PATH}")" && pwd)"
 if [ -z "${OUT_DMG}" ]; then
     OUT_DMG="${OUT_DIR}/${APP_NAME}-macOS-${ARCH}-${VERSION}.dmg"
@@ -64,23 +66,6 @@ cleanup() {
     rm -rf "${STAGING}" "${DMG_TMP}" 2>/dev/null || true
 }
 trap cleanup EXIT
-
-resolve_signing_identity() {
-    if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-        echo "${APPLE_SIGNING_IDENTITY}"
-        return
-    fi
-    local found
-    found="$(security find-identity -v -p codesigning 2>/dev/null \
-        | grep 'Developer ID Application' \
-        | head -1 \
-        | sed -E 's/^[[:space:]]*[0-9]+[[:space:]]+([0-9A-F]+)[[:space:]]+"(.+)"$/\2/' || true)"
-    if [ -n "${found}" ]; then
-        echo "${found}"
-        return
-    fi
-    echo "-"
-}
 
 check_bundle_portable() {
     echo "Checking embedded library paths..."
@@ -107,80 +92,9 @@ check_bundle_portable() {
     echo "  OK (no Homebrew/build-machine paths in Mach-O binaries)"
 }
 
-sign_file() {
-    local target="$1"
-    local identity="$2"
-    local args=(--force --options runtime)
-    if [ -f "${ENTITLEMENTS}" ]; then
-        args+=(--entitlements "${ENTITLEMENTS}")
-    fi
-    if [ "${identity}" != "-" ]; then
-        args+=(--timestamp)
-    fi
-    args+=(--sign "${identity}" "${target}")
-    codesign "${args[@]}" 2>/dev/null || codesign --force --sign "${identity}" "${target}"
-}
-
-sign_app_bundle() {
-    local app="$1"
-    local identity="$2"
-
-    echo "Signing ${app} (identity: ${identity})..."
-
-    local sign_args=(--force --options runtime)
-    if [ -f "${ENTITLEMENTS}" ]; then
-        sign_args+=(--entitlements "${ENTITLEMENTS}")
-    fi
-    if [ "${identity}" != "-" ]; then
-        sign_args+=(--timestamp)
-        # Developer ID: sign nested Mach-O binaries before the bundle.
-        while IFS= read -r -d '' f; do
-            sign_file "${f}" "${identity}"
-        done < <(find "${app}/Contents" -type f -print0 | while IFS= read -r -d '' f; do
-            if file -b "${f}" | grep -q 'Mach-O'; then
-                printf '%s\0' "${f}"
-            fi
-        done)
-        sign_args+=(--deep)
-    else
-        sign_args+=(--deep)
-    fi
-    sign_args+=(--sign "${identity}" "${app}")
-    codesign "${sign_args[@]}"
-
-    codesign --verify --deep --strict --verbose=2 "${app}"
-    echo "  codesign verify: OK"
-}
-
 strip_attributes() {
     local path="$1"
     xattr -cr "${path}" 2>/dev/null || true
-}
-
-notarize_dmg() {
-    local dmg="$1"
-  if [ "${SKIP_NOTARIZE:-}" = "1" ]; then
-        return 0
-    fi
-    if [ -z "${APPLE_ID:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ] || [ -z "${APPLE_APP_PASSWORD:-}" ]; then
-        echo "Notarization skipped (set APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD to enable)."
-        return 0
-    fi
-    if [ "${SIGN_ID}" = "-" ]; then
-        echo "Notarization requires a Developer ID certificate (not ad-hoc)."
-        return 0
-    fi
-
-    echo "Submitting to Apple notarization (may take several minutes)..."
-    xcrun notarytool submit "${dmg}" \
-        --apple-id "${APPLE_ID}" \
-        --team-id "${APPLE_TEAM_ID}" \
-        --password "${APPLE_APP_PASSWORD}" \
-        --wait
-
-    xcrun stapler staple "${dmg}"
-    xcrun stapler validate "${dmg}"
-    echo "  notarization + staple: OK"
 }
 
 SIGN_ID="$(resolve_signing_identity)"
@@ -262,7 +176,7 @@ if [ "${SIGN_ID}" != "-" ]; then
     codesign --force --sign "${SIGN_ID}" "${OUT_DMG}"
 fi
 
-notarize_dmg "${OUT_DMG}"
+notarize_file "${OUT_DMG}" "${SIGN_ID}"
 
 echo ""
 echo "Done: ${OUT_DMG}"
