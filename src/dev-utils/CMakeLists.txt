@@ -106,7 +106,7 @@ if (ORCA_TOOLS)
     target_link_libraries(assistant_pipeline_test libslic3r boost_headeronly)
     target_compile_definitions(assistant_pipeline_test PRIVATE -DBOOST_ALL_NO_LIB -DASSISTANT_HEADLESS_TEST)
 
-    add_executable(mesh_assist_test mesh_assist_test.cpp)
+    add_executable(mesh_assist_test mesh_assist_test.cpp nanosvg_impl.cpp)
     target_include_directories(mesh_assist_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
     target_link_libraries(mesh_assist_test libslic3r boost_headeronly)
     target_compile_definitions(mesh_assist_test PRIVATE -DBOOST_ALL_NO_LIB)
@@ -116,7 +116,7 @@ if (ORCA_TOOLS)
     target_link_libraries(print_planner_test libslic3r boost_headeronly)
     target_compile_definitions(print_planner_test PRIVATE -DBOOST_ALL_NO_LIB)
 
-    add_executable(smart_print_test smart_print_test.cpp)
+    add_executable(smart_print_test smart_print_test.cpp nanosvg_impl.cpp)
     target_include_directories(smart_print_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
     target_link_libraries(smart_print_test libslic3r boost_headeronly)
     target_compile_definitions(smart_print_test PRIVATE -DBOOST_ALL_NO_LIB
