@@ -78,6 +78,9 @@ export const BRIMS = [
 /** Settings the sentence already speaks for; anything else the user changed is counted at its end. */
 export const SPOKEN = new Set(['layer_height', 'enable_support', 'support_type', 'brim_type', 'brim_width']);
 
+/** Which of the changed settings are the user's own, not what the purpose set. */
+export const ownKeys = (changed, cfg, purposeKeys, options) => changed.filter((k) => !purposeKeys.includes(k) || !(k in options) || !(sameValue(cfg[k], options[k]) || (options[k] === 'top' && cfg[k] !== 'no ironing')));
+
 export const sameValue = (a, b) => {
   const flat = (v) => (Array.isArray(v) ? v.join(',') : v === true ? '1' : v === false ? '0' : String(v ?? ''));
   const x = flat(a), y = flat(b);

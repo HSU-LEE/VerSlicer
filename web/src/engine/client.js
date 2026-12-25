@@ -10,16 +10,19 @@ export class Engine extends EventTarget {
   #module = null;   // compiled WebAssembly, reused when the worker is replaced
   #base;
   #size;
+  #version;
+  started = false;  // has run at least once on this page
   vendors = new Map(); // vendor id -> profile files, so a new worker gets them back
 
-  constructor(base, size) { super(); this.#base = base; this.#size = size; }
+  constructor(base, size, version) { super(); this.#base = base; this.#size = size; this.#version = version; }
 
   async start() {
     this.#worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.#worker.onmessage = ({ data }) => this.#receive(data);
     this.#worker.onerror = (e) => this.#failAll(new EngineError(e.message || 'worker failed', 'crashed'));
-    const { module, version } = await this.send('start', { base: this.#base, wasmModule: this.#module, wasmSize: this.#size });
+    const { module, version } = await this.send('start', { base: this.#base, wasmModule: this.#module, wasmSize: this.#size, release: this.#version });
     if (module) this.#module = module;
+    this.started = true;
     return version;
   }
 

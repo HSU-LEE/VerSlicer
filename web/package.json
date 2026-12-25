@@ -10,7 +10,7 @@
     "build": "vite build && node scripts/finish.mjs",
     "preview": "vite preview",
     "test": "node --test \"test/unit/*.test.mjs\"",
-    "test:engine": "node test/engine.mjs && node test/towers.mjs",
+    "test:engine": "node test/engine.mjs && node test/towers.mjs && node test/regressions.mjs",
     "test:vendors": "node test/vendors.mjs",
     "e2e": "node test/e2e.mjs"
   },

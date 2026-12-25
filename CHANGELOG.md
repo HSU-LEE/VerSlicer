@@ -17,6 +17,7 @@
 - The VFA calibration test is back in the menu.
 - 749 lost translations recovered.
 - RH3D and Wanhao printer profiles can slice again.
+- A project with more filaments than its printer has nozzles keeps all of them. Before, printers without a filament changer lost every filament after the first.
 
 ## 3.2.2
 

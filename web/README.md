@@ -29,7 +29,7 @@ npm run dev                  # or: npm run build, output in web/dist
 
 ```bash
 npm test                     # request parser, sentence, layer grouping
-npm run test:engine          # engine alone: profiles, Benchy, cut, paint, presets, files, prime tower
+npm run test:engine          # engine alone: profiles, Benchy, cut, paint, presets, files, prime tower, past defects
 npm run test:vendors         # one printer of every bundled brand
 npm run build && npm run e2e # the visitor's path in Chromium
 ```

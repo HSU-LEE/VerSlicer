@@ -1,11 +1,11 @@
 // Controller: engine, models, changes, slicing, files, input. Every change to the job goes through
 // change(), so every change can be undone and marks an older slicing result as out of date.
 import * as THREE from 'three';
-import { Engine } from './engine/client.js';
+import { Engine, EngineError } from './engine/client.js';
 import { overhangAnchor, Stage } from './stage.js';
 import { $, $$, S, esc, first, hasModel, isMac, nozzle, phone, touch } from './state.js';
 import { L, lang, t, tr, trMessage } from './i18n.js';
-import { BRIMS, PURPOSES, SUPPORTS, purposeOptions, sameValue } from './words.js';
+import { BRIMS, PURPOSES, SUPPORTS, ownKeys, purposeOptions, sameValue } from './words.js';
 import { SYMPTOMS, understand } from './understand.js';
 import { prefs, store } from './store.js';
 import { explain, indexSettings, isVector, labelOf, search } from './settings.js';
@@ -26,7 +26,9 @@ function toast(text, undo) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, undo ? 8000 : 4500);
 }
-const fetchJson = async (path) => { const r = await fetch(BASE + path); if (!r.ok) throw new Error(`HTTP ${r.status}: ${path}`); return r.json(); };
+/** The engine and its data keep their names from release to release: the version keeps old copies out of caches. */
+const VERSION = import.meta.env.VITE_DATA_VERSION ?? 'dev';
+const fetchJson = async (path) => { const r = await fetch(`${BASE}${path}?v=${VERSION}`); if (!r.ok) throw new Error(`HTTP ${r.status}: ${path}`); return r.json(); };
 const selected = () => S.selected ?? [];
 /** What a tool acts on: the selection, or the only model. */
 const targets = () => { if (selected().length) return selected(); const all = S.objects.flatMap((o) => o.instances.filter((i) => i.plate === S.plate).map((i) => ({ object: o.id, instance: i.id }))); return all.length === 1 ? all : []; };
@@ -34,6 +36,7 @@ const everything = () => S.objects.flatMap((o) => o.instances.filter((i) => i.pl
 function render() {
   const items = selected().length ? selected() : everything();
   view.render({ box: boxOf(items) });
+  stage.locked = S.phase === 'slicing' || reviving;
   stage.draw();
 }
 function boxOf(items) {
@@ -129,12 +132,20 @@ async function overhangOf(obj, inst) {
 // ---- changes ------------------------------------------------------------------------------------
 
 let working = Promise.resolve();
+/** Everything that touches the engine's job runs here, one after the other. Never wait for it from inside. */
+const queued = (action) => (working = working.then(action).catch(async (e) => { if (e.code === 'canceled') return; console.error(e); await failed(e); render(); }));
+/** Tells what went wrong; a dead engine is replaced by a new one with the job as last kept. */
+async function failed(e) {
+  toast(friendly(e));
+  if (e.code === 'crashed' || e.code === 'out_of_memory') { beforeSlice = null; await revive(); }
+}
 /** Runs one undoable change. Errors leave everything as it was. */
 function change(action, { message, objects = true, config = true, undoable = true } = {}) {
-  working = working.then(async () => {
-    if (S.phase === 'slicing') await cancelSlice();
-    if (undoable) await engine.call('snapshot');
+  return queued(async () => {
+    let taken = false;
     try {
+      if (S.phase === 'slicing') await cancelSlice();
+      if (undoable) { await engine.call('snapshot'); taken = true; }
       const result = await action();
       if (config) await readConfig();
       if (objects) await readObjects(); else if (undoable) S.es.undo++;
@@ -145,16 +156,19 @@ function change(action, { message, objects = true, config = true, undoable = tru
       saveSoon();
       return result;
     } catch (e) {
-      if (undoable && e.code !== 'crashed' && e.code !== 'canceled') await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {});
-      if (config) await readConfig().catch(() => {});
-      if (objects) await readObjects().catch(() => {});
-      if (e.code !== 'canceled') { console.warn(e); toast(friendly(e)); }
+      if (e.code === 'canceled') return undefined;
+      console.warn(e);
+      if (e.code !== 'crashed' && e.code !== 'out_of_memory') {
+        if (taken) await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {});
+        if (config) { await readConfig().catch(() => {}); syncPrinter(); }
+        if (objects) await readObjects().catch(() => {});
+      }
+      await failed(e);
       return undefined;
     } finally { render(); }
   });
-  return working;
 }
-const FRIENDLY = { 'Loading of a model file failed.': 'badModel', 'The supplied file couldn\'t be read because it\'s empty': 'badModel', already_has_parts: 'splitOne', no_model_in_file: 'badModel', last_part: 'lastPart', system_name: 'sysName', out_of_memory: 'errMemory', crashed: 'errCrash' };
+const FRIENDLY = { 'Loading of a model file failed.': 'badModel', page_changed: 'pageChanged', no_profiles: 'noProfiles', 'The supplied file couldn\'t be read because it\'s empty': 'badModel', already_has_parts: 'splitOne', no_model_in_file: 'badModel', last_part: 'lastPart', system_name: 'sysName', out_of_memory: 'errMemory', crashed: 'errCrash', not_sliced: 'stale', bad_name: 'badName', empty_name: 'badName' };
 const friendly = (e) => (FRIENDLY[e.code] ? t(FRIENDLY[e.code]) : trMessage(e.message));
 
 /** changes: [{ scope, key, to }]; vector settings get the same value for every nozzle variant. */
@@ -209,7 +223,7 @@ async function applyPurpose(id) {
 
 async function loadVendor(id) {
   if (engine.vendors.has(id)) return false;
-  const files = await fetchJson(`data/profiles/${encodeURIComponent(id)}.json`);
+  const files = await fetchJson(`data/profiles/${encodeURIComponent(id)}.json`).catch((e) => { console.warn(e); throw new EngineError('no_profiles'); });
   await engine.send('vendor', { files });
   engine.vendors.set(id, files);
   return true;
@@ -219,26 +233,40 @@ async function choosePrinter(vendor, model, preset) {
   const entry = S.printers.find((p) => p.vendor === vendor && p.model === model);
   if (!entry) return;
   preset ??= (entry.variants.find((v) => v.nozzle === '0.4') ?? entry.variants[0]).preset;
-  S.printer = { vendor, model, preset };
-  prefs.set('printer', S.printer);
-  if (!S.engineReady) { render(); return; }
+  const wanted = { vendor, model, preset };
+  if (!S.engineReady) { S.printer = wanted; prefs.set('printer', wanted); render(); return; }
   S.busy = t('loadingPrinter');
   render();
+  await queued(() => switchPrinter(wanted, true));
+  S.busy = '';
+  render();
+  await openPending();
+}
+/** Puts the engine and the page on a printer. The page follows only when the engine is there. */
+async function switchPrinter(wanted, undoable) {
+  if (S.phase === 'slicing') await cancelSlice();
+  const before = S.printerReady ? { purpose: S.purpose, colors: S.es.colors } : null;
+  let taken = false;
   try {
-    if (S.phase === 'slicing') await cancelSlice();
-    const keep = S.printerReady ? { purpose: S.purpose, colors: S.es.colors } : null;
-    const fresh = (await loadVendor('OrcaFilamentLibrary')) | (await loadVendor(vendor));
+    const fresh = (await loadVendor('OrcaFilamentLibrary')) | (await loadVendor(wanted.vendor));
+    if (before && undoable) { await engine.call('snapshot'); taken = true; }
     if (fresh || !S.printerReady) await engine.call('load_profiles');
-    await engine.call('select_printer', { name: preset });
-    const bed = prefs.get(`bed.${model}`, null);
+    await engine.call('select_printer', { name: wanted.preset });
+    if (before) { // new profiles come with one spool: bring back the others
+      await engine.call('set_filament_count', { count: before.colors.length });
+      for (const [slot, color] of before.colors.entries()) await engine.call('set_color', { slot, color });
+    }
+    const bed = prefs.get(`bed.${wanted.model}`, null);
     if (bed) await engine.call('set_options', { scope: 'project', values: { curr_bed_type: bed } });
-    else if (vendor === 'BBL') await engine.call('set_options', { scope: 'project', values: { curr_bed_type: 'Textured PEI Plate' } });
-    const spool = prefs.get(`filament.${preset}`, null);
+    else if (wanted.vendor === 'BBL') await engine.call('set_options', { scope: 'project', values: { curr_bed_type: 'Textured PEI Plate' } });
+    const spool = prefs.get(`filament.${wanted.preset}`, null);
     if (spool) await engine.call('select_filament', { slot: 0, name: spool }).catch(() => {});
     await readConfig();
     S.presets = await engine.call('presets');
+    S.printer = wanted;
+    prefs.set('printer', wanted);
     S.printerReady = true; S.slot = 0;
-    const purpose = keep?.purpose ?? S.purpose;
+    const purpose = before?.purpose ?? S.purpose;
     S.purpose = 'plain'; S.purposeKeys = [];
     if (purpose !== 'plain') await applyPurpose(purpose).catch(console.warn);
     await readConfig();
@@ -248,16 +276,28 @@ async function choosePrinter(vendor, model, preset) {
     lookForSpots();
     pickLesson();
     if (S.link) await applyLink();
-  } catch (e) { console.error(e); toast(friendly(e)); }
-  S.busy = '';
-  render();
-  await openPending();
+    saveSoon();
+  } catch (e) {
+    if (taken && e.code !== 'crashed' && e.code !== 'canceled') { await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {}); await readConfig(); syncPrinter(); }
+    throw e;
+  }
 }
+/** The page shows the printer the engine is on: after undo, or with a project. */
+function syncPrinter() {
+  const { name, model, nozzles } = S.es.printer;
+  if (S.printer?.preset === name) return;
+  const known = S.printers.find((p) => p.variants.some((v) => v.preset === name)) ?? S.printers.find((p) => p.model === model);
+  if (!known) return;
+  const variant = known.variants.find((v) => v.preset === name) ?? known.variants.find((v) => Number(v.nozzle) === nozzles[0]) ?? known.variants[0];
+  S.printer = { vendor: known.vendor, model: known.model, preset: variant.preset };
+  prefs.set('printer', S.printer);
+  showPlate();
+}
+/** The slot whose filament is being edited: undo and projects can change it. */
+const syncSlot = () => { if (S.es.filaments[S.slot] !== S.es.filament) S.slot = Math.max(0, S.es.filaments.indexOf(S.es.filament)); };
 function showPlate() {
   const p = S.es.printer;
-  const css = getComputedStyle(document.documentElement), c = (n) => css.getPropertyValue(n).trim();
   stage.setPlate({ area: p.area, excluded: p.excluded, name: S.printer.model, height: p.height });
-  void c;
 }
 function stageTheme() {
   const css = getComputedStyle(document.documentElement), c = (n) => css.getPropertyValue(n).trim();
@@ -297,25 +337,35 @@ async function openFile(file) {
     S.busy = t('reading', { n: file.name });
     render();
   }
-  let info = null;
+  const old = new Set(S.objects.map((o) => o.id));
   const ok = await change(async () => {
     if (/\.(step|stp)$/.test(low)) {
-      const { readStep } = await import('./step.js');
-      for (const part of await readStep(bytes)) await engine.send('addMesh', { name: part.name || file.name.replace(KINDS, ''), positions: part.positions, indices: part.indices });
+      const { readStep } = await import('./step.js').catch(() => { throw new EngineError('page_changed'); });
+      const parts = await readStep(bytes), base = file.name.replace(KINDS, '');
+      let into = 0; // all solids of a file make one model, placed as in the file
+      for (const [k, part] of parts.entries()) into = await engine.send('addMesh', { name: part.name || base, positions: part.positions, indices: part.indices, into, last: k === parts.length - 1 });
+      if (!into) throw new EngineError('no_model_in_file');
+      if (parts.length > 1) await engine.call('rename', { object: into, name: base });
     } else {
-      info = await engine.send('load', { name: file.name, bytes, args: { as_project: project, replace: project } }, [bytes]);
-      if (info.project) await followProject(info);
+      const load = () => { const data = project ? bytes.slice(0) : bytes; return engine.send('load', { name: file.name, bytes: data, args: { as_project: project, replace: project } }, [data]); };
+      let info = await load();
+      if (info.project) {
+        // Read against another brand's profiles, a project loses its filaments: get the right ones and read it again.
+        const entry = S.printers.find((p) => p.model === info.printer_model);
+        if (entry && await loadVendor(entry.vendor)) { await engine.call('load_profiles'); info = await load(); }
+        await followProject(info);
+      }
     }
     return true;
   });
   S.busy = '';
   if (ok) {
-    if (empty || project) S.fileName = file.name;
+    if (empty || project) { S.fileName = file.name; S.modelUrl = file.url ?? ''; }
     S.result = project ? null : S.result;
     if (S.view === 'preview') setView('prepare');
-    const box = boxOf(everything());
+    const added = everything().filter((i) => !old.has(i.object)), box = boxOf(added);
     if (empty) { stage.fit(); if (S.purpose === 'plain' && !file.sample && !project && !S.panel) queueMicrotask(() => openWord($('[data-word="purpose"]'))); }
-    if (box && Math.max(...box.max.map((m, i) => m - box.min[i])) < 5 && /\.(stl|obj)$/.test(low)) tinyHint();
+    if (box && Math.max(...box.max.map((m, i) => m - box.min[i])) < 5 && /\.(stl|obj)$/.test(low)) tinyHint(added);
     if (!empty && !project) await engine.call('arrange', { gap: 0 }).then(readObjects).catch(() => {});
   } else if (!hasModel()) S.fileName = '';
   render();
@@ -326,7 +376,9 @@ function looksLikeProject(bytes) {
   return new TextDecoder('latin1').decode(tail).includes('Metadata/project_settings.config');
 }
 const askProject = (name) => askYesNo(name, t('openAs', { n: esc(name) }), t('openModels'), t('openProject'));
-const confirmFetch = (u) => askYesNo(decodeURIComponent(u.pathname.split('/').pop()), t('fetchAsk', { h: `<strong>${esc(u.host)}</strong>` }), t('cancel'), t('fetchYes'));
+/** The file name in an address, readable when it can be. */
+const fileNameOf = (u) => { const raw = u.pathname.split('/').pop(); try { return decodeURIComponent(raw); } catch { return raw; } };
+const confirmFetch = (u) => askYesNo(fileNameOf(u), t('fetchAsk', { h: `<strong>${esc(u.host)}</strong>` }), t('cancel'), t('fetchYes'));
 function askYesNo(title, html, no, yes) {
   return new Promise((resolve) => {
     const d = $('#infoDialog');
@@ -340,36 +392,21 @@ function askYesNo(title, html, no, yes) {
 }
 /** After a project's settings are in the engine, move the page to its printer if we know it. */
 async function followProject(info) {
-  const entry = S.printers.find((p) => p.model === info.printer_model);
   await readConfig();
   S.presets = await engine.call('presets');
-  S.purpose = 'plain'; S.purposeKeys = [];
-  if (entry && entry.model !== S.printer.model) {
-    // The project was read against another vendor's profiles: load the right ones, keep the project's values.
-    const wanted = Object.fromEntries(['print', 'filament'].map((s) => [s, S.cfg[s]]));
-    await loadVendor(entry.vendor);
-    await engine.call('load_profiles');
-    const preset = entry.variants.find((v) => v.preset === info.printer) ?? entry.variants.find((v) => Number(v.nozzle) === nozzle()) ?? entry.variants[0];
-    S.printer = { vendor: entry.vendor, model: entry.model, preset: preset.preset };
-    prefs.set('printer', S.printer);
-    await engine.call('select_printer', { name: preset.preset });
-    await readConfig();
-    for (const scope of ['print', 'filament']) {
-      const diff = Object.fromEntries(Object.entries(wanted[scope]).filter(([k, v]) => S.defs[k] && k in S.cfg[scope] && !/_id$|compatible|inherits/.test(k) && !sameValue(v, S.cfg[scope][k])));
-      if (Object.keys(diff).length) await engine.call('set_options', { scope, values: diff, force: true }).catch((e) => console.warn(scope, e.message));
-    }
-    S.presets = await engine.call('presets');
-  } else if (!entry && info.printer_model) toast(t('foreignPrinter'));
-  await readConfig();
+  S.purpose = 'plain'; S.purposeKeys = []; S.slot = 0;
+  syncSlot();
+  if (info.printer_model && !S.printers.some((p) => p.model === info.printer_model)) toast(t('foreignPrinter'));
+  syncPrinter();
   showPlate();
 }
-function tinyHint() {
+function tinyHint(items) {
   const el = $('#toast');
   toast(t('inches'));
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = t('toInch');
-  b.onclick = () => { el.hidden = true; scaleBy(25.4); };
+  b.onclick = () => { el.hidden = true; change(() => transformItems(items, (c) => about(c, new THREE.Matrix4().makeScale(25.4, 25.4, 25.4))), { config: false }).then(() => stage.fit()); };
   el.append(b);
 }
 function download(bytes, name, type = 'application/octet-stream') {
@@ -407,7 +444,7 @@ function saveSoon() {
 async function saveNow() {
   clearTimeout(saveTimer);
   if (!unsavedSince) return;
-  if (S.phase === 'slicing') { saveTimer = setTimeout(saveNow, 1500); return; } // the engine is busy; slice() kept the job
+  if (S.phase === 'slicing' || reviving) { saveTimer = setTimeout(saveNow, 1500); return; } // the engine is busy, or still empty
   const since = unsavedSince;
   unsavedSince = 0;
   try { await keep(await saveSession()); } catch { unsavedSince = since; } // tried again with the next change
@@ -418,7 +455,7 @@ async function saveSession() {
   if (!S.printerReady || !S.objects.length) return null;
   const bytes = await engine.send('exportFile', { command: 'export_3mf', path: '/work/session.3mf', args: { gcode: false } });
   const diff = (scope) => Object.fromEntries((S.es.dirty[scope]?.changed ?? []).filter((k) => k in S.cfg[scope]).map((k) => [k, S.cfg[scope][k]]));
-  return { name: S.fileName, date: Date.now(), printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: { print: diff('print'), filament: diff('filament'), printer: diff('printer') }, purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, bytes };
+  return { name: S.fileName, date: Date.now(), printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: { print: diff('print'), filament: diff('filament'), printer: diff('printer') }, purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, slot: S.es.filaments[S.slot] === S.es.filament ? S.slot : Math.max(0, S.es.filaments.indexOf(S.es.filament)), modelUrl: S.modelUrl, bytes };
 }
 async function restoreSession(s) {
   await engine.call('select_printer', { name: s.printer.preset });
@@ -427,12 +464,15 @@ async function restoreSession(s) {
   for (let i = s.filaments.length - 1; i >= 0; i--) await engine.call('select_filament', { slot: i, name: s.filaments[i] }).catch(() => {});
   for (let i = 0; i < s.colors.length; i++) await engine.call('set_color', { slot: i, color: s.colors[i] });
   if (s.bed) await engine.call('set_options', { scope: 'project', values: { curr_bed_type: s.bed } }).catch(() => {});
+  S.slot = s.slot ?? 0; // the unsaved changes below belong to this one
+  await engine.call('select_filament', { slot: S.slot }).catch(() => {});
   for (const [scope, values] of Object.entries(s.diff)) if (Object.keys(values).length) await engine.call('set_options', { scope, values, force: true }).catch((e) => console.warn(scope, e.message));
   await engine.send('load', { name: 'session.3mf', bytes: s.bytes, args: { as_project: false, replace: true, keep_plates: true } });
   if (s.plate) await engine.call('set_plate', { plate: s.plate }).catch(() => {});
-  S.purpose = s.purpose; S.purposeKeys = s.purposeKeys; S.fileName = s.name;
+  S.purpose = s.purpose; S.purposeKeys = s.purposeKeys; S.fileName = s.name; S.modelUrl = s.modelUrl ?? '';
   stage.forgetMeshes(); meshStamp.clear();
   await readConfig();
+  syncPrinter();
   S.presets = await engine.call('presets');
   await readObjects();
   lookForSpots();
@@ -444,7 +484,14 @@ async function openRecent() {
   if (!S.printerReady) { S.wantRecent = true; return; }
   S.busy = t('reading', { n: s.name });
   render();
-  try { await restoreSession(s); stage.fit(); } catch (e) { toast(friendly(e)); }
+  await queued(async () => {
+    try { await restoreSession(s); stage.fit(); } catch (e) {
+      console.warn(e);
+      toast(friendly(e));
+      S.recent = null; // this job does not open: do not start the next engine with it either
+      if (e.code === 'crashed' || e.code === 'out_of_memory') await revive(null);
+    }
+  });
   S.busy = '';
   render();
 }
@@ -454,11 +501,12 @@ async function keepUserPresets() { await store.set('presets', await engine.send(
 
 async function sendThumbnail() { const p = stage.thumbnail(512); if (p) await engine.send('thumbnail', p); }
 
-let beforeSlice = null, sliceRun = 0;
+let beforeSlice = null, sliceRun = 0, sliceSent = false, reviving = false;
 async function slice() {
   if (S.phase === 'slicing' || !hasModel()) return;
   if (!S.engineReady || !S.printerReady) { S.wantSlice = true; render(); return; }
   await working;
+  if (S.phase === 'slicing' || !hasModel()) return; // pressed twice, or the model went meanwhile
   closePop(false);
   Object.assign(S, { wantSlice: false, proposal: null, phase: 'slicing', error: null, progress: { percent: 0, text: '' } });
   const run = ++sliceRun;
@@ -467,9 +515,15 @@ async function slice() {
   render();
   const began = performance.now();
   try {
-    beforeSlice = await saveSession();
-    keep(beforeSlice); // a slice that takes the tab down must not take the job with it
+    beforeSlice = null;
+    sliceSent = false;
+    const session = await saveSession();
+    if (run !== sliceRun) return;
+    beforeSlice = session;
+    keep(session); // a slice that takes the tab down must not take the job with it
     await sendThumbnail();
+    if (run !== sliceRun) return;
+    sliceSent = true;
     const r = await engine.call('slice');
     if (run !== sliceRun) return;
     if (!r.done) throw Object.assign(new Error(r.error), { code: r.error, key: r.key, objects: r.objects });
@@ -484,7 +538,7 @@ async function slice() {
     if (run !== sliceRun || e.code === 'canceled') return;
     S.phase = 'error';
     S.error = { message: e.message, code: e.code, key: e.key, objects: e.objects };
-    if (e.code === 'crashed' || e.code === 'out_of_memory') await revive();
+    if (e.code === 'crashed' || e.code === 'out_of_memory') await queued(() => revive());
   }
   render();
 }
@@ -492,22 +546,26 @@ async function cancelSlice() {
   if (S.phase !== 'slicing') return;
   sliceRun++;
   S.phase = 'idle';
-  await revive();
+  if (sliceSent) await revive(); // before that nothing runs that would have to be stopped
   render();
 }
-/** A fresh engine with the same job. */
-async function revive() {
-  const s = beforeSlice ?? await store.get('session');
+/** A fresh engine with the same job; null: without one. */
+async function revive(session) {
+  reviving = true;
   S.busy = t('compiling');
   render();
   try {
+    const s = session === undefined ? beforeSlice ?? await store.get('session') : session;
     await engine.restart();
     await engine.send('restoreUserFiles', { files: (await store.get('presets')) ?? {} });
     await engine.call('load_profiles');
-    if (s) await restoreSession(s); else await choosePrinter(S.printer.vendor, S.printer.model, S.printer.preset);
+    if (s) await restoreSession(s); else await switchPrinter(S.printer, false);
     if (S.result) S.stale = true;
-  } catch (e) { console.error(e); S.engineError = t('engineFail'); }
-  S.busy = '';
+  } catch (e) {
+    console.error(e);
+    if (session === undefined && e.code === 'crashed') return await revive(null); // the kept job itself stops the engine
+    S.engineError = t(navigator.onLine ? 'pageChanged' : 'engineFail'); // it ran before: a release can have replaced its files
+  } finally { reviving = false; S.busy = ''; }
 }
 
 function setView(v) {
@@ -592,12 +650,11 @@ const actions = {
 };
 
 async function undo(redo) {
-  await working;
-  working = working.then(async () => {
+  return queued(async () => {
     if (S.phase === 'slicing') await cancelSlice();
     if (await engine.call(redo ? 'redo' : 'undo')) {
       for (const id of meshStamp.keys()) paintStale.add(id);
-      await readConfig(); await readObjects();
+      await readConfig(); syncPrinter(); syncSlot(); await readObjects();
       S.presets = await engine.call('presets');
       if (S.purpose !== 'plain' && !S.purposeKeys.every((k) => !sameValue(S.cfg.print[k], S.base.print[k]) || sameValue(S.cfg.print[k], S.purposes[S.purpose].options[k]))) { S.purpose = 'plain'; S.purposeKeys = []; }
       if (S.result) S.stale = true;
@@ -605,8 +662,7 @@ async function undo(redo) {
       toast(t(redo ? 'redone' : 'undone'));
     }
     render();
-  }).catch((e) => toast(friendly(e)));
-  return working;
+  });
 }
 
 let strokes = null;
@@ -667,11 +723,14 @@ async function say(raw) {
     else if (plan.symptom) answer(L(['이렇게 바꾸면 나아집니다.', 'These changes should help.']));
     const acts = plan.actions.filter((a) => a.type !== 'slice');
     if (acts.length && !hasModel() && !acts.some((a) => a.type === 'undo')) answer(t('aiNoModel'));
+    else if (needsPick(acts)) answer(t('pickFirst'));
     else if (acts.length) { for (const a of acts) await actions[a.type]?.(a); answer(a11yDone(acts), { undo: acts.some((a) => !['check', 'undo'].includes(a.type)) }); }
     if (plan.actions.some((a) => a.type === 'slice')) { if (S.proposal) await applyProposal(); slice(); if (phone()) close(); }
   }
   render();
 }
+/** With several models and none chosen, these would not know which one is meant. */
+const needsPick = (acts) => hasModel() && !targets().length && acts.some((a) => ['rotate', 'scale', 'height', 'delete', 'cut', 'mirror', 'copies'].includes(a.type));
 function a11yDone(acts) {
   if (acts.some((a) => a.type === 'check')) { const n = view.openSpots().filter((s) => !s.done).length; return n ? `${n > 1 ? t('checksTitle', { n }) : t('checksOne')}: ${view.openSpots().filter((s) => !s.done).map((s) => L(view.SPOT[s.id].text)).join(' ')}` : t('fine'); }
   return t('aiDone');
@@ -688,7 +747,7 @@ async function cloud(text) {
   try {
     const r = await ai.ask(text, {
       propose: (list) => (S.aiMode === 'tell' ? 'The user chose Explain. Nothing can be changed.' : propose(list) ? 'The review card is shown. Wait for the user; do not say it was applied.' : 'All of these already have that value.'),
-      act: async (a) => { if (!actions[a.type]) return 'Unknown action'; if (!hasModel()) return 'There is no model on the plate.'; if (a.type === 'scale' && !(a.factor > 0.005 && a.factor < 100)) return 'factor is out of range'; await actions[a.type](a); return 'Done.'; },
+      act: async (a) => { if (!actions[a.type]) return 'Unknown action'; if (!hasModel()) return 'There is no model on the plate.'; if (a.type === 'scale' && !(a.factor > 0.005 && a.factor < 100)) return 'factor is out of range'; if (needsPick([a])) return 'Nothing was done: there are several models. Ask the user to select one first.'; await actions[a.type](a); return 'Done.'; },
     });
     answer(r.refused ? t('aiRefused') : r.text || t('aiDone'));
   } catch (e) {
@@ -704,7 +763,7 @@ async function applyProposal() {
     if (p.purpose) { S.purpose = p.purpose; S.purposeKeys = rows.map((r) => r.key).filter((k) => k in S.purposes[p.purpose].options); }
     return true;
   });
-  if (ok) answer(t('applied', { n: rows.length }), { undo: true });
+  if (ok) answer(t('applied', { n: rows.length }), { undo: true }); else S.proposal = p;
   render();
 }
 
@@ -752,22 +811,27 @@ function feedback(id) {
 const encode = (o) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const decode = (s) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))));
 async function copyLink() {
-  const values = Object.fromEntries((S.es.dirty.print.changed ?? []).filter((k) => S.defs[k] && !S.purposeKeys.includes(k) && !/_id$|compatible|inherits|gcode|post_process|filename/.test(k)).map((k) => [k, S.cfg.print[k]]));
+  const values = Object.fromEntries(view.ownPrintKeys().filter((k) => !/gcode|post_process|filename/.test(k)).map((k) => [k, S.cfg.print[k]]));
+  // Another layer height is another preset, not a changed setting.
+  if (S.es.print !== first(S.cfg.printer.default_print_profile) && !S.purposeKeys.includes('layer_height')) values.layer_height = S.cfg.print.layer_height;
   const url = `${BASE}#job=${encode({ v: 1, p: S.purpose, s: values, ...(S.modelUrl ? { m: S.modelUrl } : {}) })}`;
   try { await navigator.clipboard.writeText(url); toast(t('linkCopied')); } catch { prompt(t('mLink'), url); }
 }
 function readLink() {
   const hash = new URLSearchParams(location.hash.slice(1)), job = hash.get('job'), model = new URLSearchParams(location.search).get('model') ?? hash.get('model');
   if (!job && !model) return;
-  try { S.link = job ? decode(job) : { v: 1, p: 'plain', s: {} }; } catch { return; }
-  if (model) S.link.m = model;
+  let link = {};
+  if (job) try { link = decode(job); } catch { link = null; }
+  const plain = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!plain(link)) link = {};
+  S.link = { v: 1, p: Object.hasOwn(PURPOSES, link.p) ? link.p : 'plain', s: plain(link.s) ? link.s : {}, m: model ?? (typeof link.m === 'string' ? link.m : '') };
   history.replaceState(null, '', location.pathname);
   if (S.link.m) fetchModel(S.link.m);
 }
 async function applyLink() {
   const link = S.link;
   S.link = null;
-  if (PURPOSES[link.p] && link.p !== 'plain') await applyPurpose(link.p).catch(console.warn);
+  if (link.p !== 'plain') await applyPurpose(link.p).catch(console.warn);
   // Settings from a link are data from a stranger: only known print settings, never code.
   const list = Object.entries(link.s ?? {}).filter(([k]) => S.defs[k]?.scope === 'print' && !S.defs[k].multiline && !S.defs[k].code && k in S.cfg.print && !/gcode|post_process|filename/.test(k)).map(([key, to]) => ({ scope: 'print', key, to }));
   let n = 0;
@@ -783,9 +847,10 @@ async function fetchModel(url) {
   try {
     const r = await fetch(u.href);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    S.modelUrl = u.href;
-    await addFiles([new File([await r.blob()], decodeURIComponent(u.pathname.split('/').pop()))]);
-  } catch (e) { toast(t('brokenFile', { n: u.pathname.split('/').pop(), e: e.message })); }
+    const file = new File([await r.blob()], fileNameOf(u));
+    file.url = u.href; // so that a settings link can point at it
+    await addFiles([file]);
+  } catch (e) { toast(t('brokenFile', { n: fileNameOf(u), e: e.message })); }
 }
 
 // ---- panels, dialogs ----------------------------------------------------------------------------
@@ -851,7 +916,7 @@ function savePresetDialog() {
     e.preventDefault();
     const data = new FormData(e.target);
     try {
-      for (const s of scopes) if (data.get(s).trim()) await engine.call('save_preset', { scope: s, name: data.get(s).trim() });
+      for (const s of scopes) if (data.get(s).trim()) await engine.call('save_preset', { scope: s, name: data.get(s).trim(), ...(s === 'filament' ? { slot: S.slot } : {}) });
       await keepUserPresets();
       await readConfig();
       S.presets = await engine.call('presets');
@@ -877,7 +942,7 @@ function menu(show) {
 }
 const menuActions = {
   open: () => $('#file').click(),
-  async new() { S.selected = []; await change(() => engine.call('clear'), { config: false }); S.fileName = ''; S.result = null; S.stale = false; stage.clearPaths(); setView('prepare'); if (S.purpose !== 'plain') await change(() => applyPurpose('plain')); store.remove('session'); S.recent = null; render(); },
+  async new() { S.selected = []; await change(() => engine.call('clear'), { config: false }); S.fileName = ''; S.modelUrl = ''; S.result = null; S.stale = false; stage.clearPaths(); setView('prepare'); if (S.purpose !== 'plain') await change(() => applyPurpose('plain')); store.remove('session'); S.recent = null; render(); },
   project: () => saveFile('project'), link: copyLink, presets: presetsDialog,
   desktop: () => window.open(`${SITE}/releases/latest`, '_blank', 'noopener'), source: () => window.open(SITE, '_blank', 'noopener'),
   about: () => dialog(`VerSlicer ${S.version?.app ?? ''}`, `<p>${t('about1')}</p><p>${t('about2')}</p><p><a href="${SITE}" target="_blank" rel="noopener">${t('mSource')}</a></p>`),
@@ -894,6 +959,7 @@ async function useSample() {
 // ---- events -------------------------------------------------------------------------------------
 
 const pickSetting = (kind, id) => (kind === 'support' ? SUPPORTS : BRIMS).find((c) => c.id === id).set;
+const ONE_MODEL = ['obj', 'pickobj', 'delpart', 'turn', 'act', 'fix', 'plate', 'delplate', 'addplate', 'pos', 'rot', 'size', 'percent', 'rename', 'parttype', 'objslot', 'partslot', 'addpart', 'toplate'];
 const asChanges = (set) => Object.entries(set).map(([key, to]) => ({ scope: 'print', key, to }));
 
 document.addEventListener('click', async (e) => {
@@ -902,6 +968,7 @@ document.addEventListener('click', async (e) => {
   if (!e.target.closest('#menu, #menuList')) menu(false);
   if (!b || b.tagName === 'A') return;
   const d = b.dataset, has = (k) => k in d;
+  if (S.phase === 'slicing' && ONE_MODEL.some(has)) return toast(t('whileSlicing')); // the new engine would not know this model
   if (b.id === 'scrim') return closePop();
   if (b.id === 'menu') return menu(true);
   if (d.menu) { menu(false); return menuActions[d.menu](); }
@@ -910,10 +977,10 @@ document.addEventListener('click', async (e) => {
   if (d.printer) { closePop(false); return choosePrinter(d.vendor, d.printer); }
   if (d.variant) { closePop(false); return choosePrinter(S.printer.vendor, S.printer.model, d.variant); }
   if (d.filament) { const slot = S.slot; closePop(false); await change(() => engine.call('select_filament', { slot, name: d.filament }), { objects: false }); if (!slot) prefs.set(`filament.${S.printer.preset}`, d.filament); return $('[data-word="filament"]')?.focus(); }
-  if (d.slot !== undefined) { S.slot = Number(d.slot); await engine.call('select_filament', { slot: S.slot }); await readConfig(); render(); return reopen('filament'); }
+  if (d.slot !== undefined) return pickSlot(Number(d.slot));
   if (has('addfilament') || has('dropfilament')) { const n = S.es.filaments.length + (has('addfilament') ? 1 : -1); S.slot = Math.min(S.slot, n - 1); await change(() => engine.call('set_filament_count', { count: n })); return reopen('filament'); }
   if (d.purpose) { closePop(false); await change(() => applyPurpose(d.purpose)); return $('[data-word="purpose"]')?.focus(); }
-  if (d.process) { closePop(false); await change(async () => { const p = S.purpose; await engine.call('select_print', { name: d.process }); await readConfig(); S.purposeKeys = []; if (p !== 'plain') { const { list, keys } = purposeChanges(p); await setOptions(list.filter((c) => c.key !== 'layer_height' && c.key in S.cfg.print)); S.purposeKeys = keys.filter((k) => k !== 'layer_height'); } }); return $('[data-word="layer"]')?.focus(); }
+  if (d.process) { closePop(false); const mine = Object.fromEntries(view.ownPrintKeys().filter((k) => k !== 'layer_height').map((k) => [k, S.cfg.print[k]])); await change(async () => { const p = S.purpose; await engine.call('select_print', { name: d.process }); await readConfig(); S.purposeKeys = []; if (p !== 'plain') { const { list, keys } = purposeChanges(p); await setOptions(list.filter((c) => c.key !== 'layer_height' && c.key in S.cfg.print)); S.purposeKeys = keys.filter((k) => k !== 'layer_height'); } if (Object.keys(mine).length) await engine.call('set_options', { scope: 'print', values: mine, force: true }); }); return $('[data-word="layer"]')?.focus(); }
   if (d.choice) { const [kind, id] = d.choice.split(':'); closePop(false); await change(() => setOptions(asChanges(pickSetting(kind, id)))); return $(`[data-word="${kind}"]`)?.focus(); }
   if (d.related) { S.cat = d.related; S.onlyChanged = false; $('#onlyChanged').checked = false; return open('settings'); }
   if (d.view) { setView(d.view); return render(); }
@@ -937,7 +1004,7 @@ document.addEventListener('click', async (e) => {
   if (d.pin) { const el = $(`#spot${d.pin}`); el.scrollIntoView({ block: 'nearest' }); return $('button', el)?.focus(); }
   if (d.zoom) return stage.zoomBy(Number(d.zoom));
   if (d.look) return stage.look(d.look);
-  if (d.tool) { if (d.tool === 'arrange') return actions.arrange(); if (d.tool === 'trash') return actions.delete(); if (d.tool === 'objects') { if (!selected().length && targets().length) { S.selected = targets(); stage.select(S.selected, true); } return S.panel === 'objects' ? close() : open('objects'); } setTool(d.tool); return render(); }
+  if (d.tool) { if (d.tool === 'arrange') return actions.arrange(); if (d.tool === 'trash') return S.phase === 'slicing' ? toast(t('whileSlicing')) : actions.delete(); if (d.tool === 'objects') { if (!selected().length && targets().length) { S.selected = targets(); stage.select(S.selected, true); } return S.panel === 'objects' ? close() : open('objects'); } setTool(d.tool); return render(); }
   if (d.turn) return rotateBy(Number(d.turn), 90);
   if (d.act) return actions[d.act]();
   if (d.paintkind) { S.paint.kind = d.paintkind; S.paint.state = 1; return render(); }
@@ -955,7 +1022,7 @@ document.addEventListener('click', async (e) => {
   if (has('discard')) { S.proposal = null; return render(); }
   if (has('apply')) return applyProposal();
   if (has('slice')) return slice();
-  if (has('cancel')) return cancelSlice();
+  if (has('cancel')) return queued(cancelSlice);
   if (d.errfix) { S.phase = 'idle'; S.error = null; if (d.errfix !== 'simplify') S.selected = []; await actions[d.errfix](); return d.errfix === 'simplify' ? undefined : slice(); }
   if (has('export')) return exportDialog();
   if (d.save) return saveFile(d.save);
@@ -973,6 +1040,16 @@ document.addEventListener('click', async (e) => {
   if (b.id === 'lang') { lang.index ^= 1; prefs.set('lang', lang.index); if (S.layout && S.printerReady) indexSettings(); view.labels(); return render(); }
   if (b.id === 'help') return $('#keysDialog').showModal();
 });
+
+/** Another spool in the filament list. The engine holds unsaved changes for one filament at a time. */
+async function pickSlot(slot) {
+  const name = S.es.filaments[slot], leaves = name !== S.es.filament && S.es.dirty.filament.changed.length > 0;
+  closePop(false);
+  if (leaves && !await askYesNo(tr(S.es.filament).replace(/ @.*$/, ''), t('slotAsk', { n: S.es.dirty.filament.changed.length }), t('slotStay'), t('slotDrop'))) return reopen('filament');
+  const select = async () => { await engine.call('select_filament', { slot }); S.slot = slot; };
+  await (leaves ? change(select, { objects: false }) : queued(async () => { await select(); await readConfig(); render(); }));
+  return reopen('filament');
+}
 
 async function objectAction(what) {
   const object = selected()[0]?.object, item = selected()[0];
@@ -997,6 +1074,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', async (e) => {
   const x = e.target, d = x.dataset, n = Number(String(x.value).replace(',', '.'));
+  if (S.phase === 'slicing' && ONE_MODEL.some((k) => k in d)) { toast(t('whileSlicing')); return render(); }
   if (x.id === 'file') { const files = [...x.files]; x.value = ''; return addFiles(files); }
   if (x.id === 'onlyChanged') { S.onlyChanged = x.checked; return render(); }
   if (x.id === 'singleKeys') return prefs.set('singleKeys', x.checked);
@@ -1052,7 +1130,7 @@ document.addEventListener('keydown', (e) => {
   if (mod && k === 'y' && !typing && !isMac) return hit(() => undo(true));
   if (mod && k === 'enter') return hit(slice);
   if (mod && k === 'e' && S.result && !S.stale) return hit(exportDialog);
-  if (mod && k === 'd' && targets().length) return hit(() => actions.copies({ add: 1 }));
+  if (mod && k === 'd' && targets().length && S.phase !== 'slicing') return hit(() => actions.copies({ add: 1 }));
   const list = !$('#pop').hidden ? $$('#pop li button') : !$('#menuList').hidden ? $$('#menuList button') : null;
   if (list && /^arrow(up|down)$/.test(k)) return hit(() => { const i = list.indexOf(document.activeElement); list[(i + (k === 'arrowdown' ? 1 : -1) + list.length) % list.length]?.focus(); });
   if (typing || mod || e.altKey || S.phase === 'slicing') return;
@@ -1098,6 +1176,7 @@ async function startEngine() {
   S.download = null; S.compiling = false;
   render();
   try {
+    if (!engine) await loadData();
     S.version = await engine.start();
     const files = await store.get('presets');
     if (files) await engine.send('restoreUserFiles', { files });
@@ -1108,7 +1187,7 @@ async function startEngine() {
     S.engineReady = true; S.compiling = false;
   } catch (e) {
     console.error(e);
-    S.engineError = typeof WebAssembly !== 'object' || /validat|CompileError|unsupported|Invalid opcode/i.test(String(e.message)) ? t('oldBrowser') : t('engineFail');
+    S.engineError = typeof WebAssembly !== 'object' || /validat|CompileError|unsupported|Invalid opcode/i.test(String(e.message)) ? t('oldBrowser') : navigator.onLine && engine?.started ? t('pageChanged') : t('engineFail');
     render();
     return;
   }
@@ -1116,6 +1195,18 @@ async function startEngine() {
   if (S.printer) await choosePrinter(S.printer.vendor, S.printer.model, S.printer.preset);
   if (S.wantRecent) { S.wantRecent = false; await openRecent(); }
   if (S.wantSlice) slice();
+}
+
+async function loadData() {
+  const [printers, layout, ko, size] = await Promise.all([fetchJson('data/printers.json'), fetchJson('data/layout.json'), fetchJson('data/ko.json').catch(() => ({})), fetchJson('engine/size.json').catch(() => ({ wasm: 0 }))]);
+  S.printers = printers; S.layout = layout; lang.engine = ko;
+  if (S.printer && !printers.some((p) => p.model === S.printer.model && p.variants.some((v) => v.preset === S.printer.preset))) S.printer = null;
+  engine = new Engine(BASE, size.wasm, VERSION);
+  engine.addEventListener('download', ({ detail }) => { S.download = detail; view.render({ box: null }); });
+  engine.addEventListener('compiling', () => { S.compiling = true; render(); });
+  engine.addEventListener('progress', ({ detail }) => { if (S.phase !== 'slicing') return; S.progress = { percent: Math.max(S.progress.percent, Math.min(100, detail.percent)), text: detail.text }; view.footer(); });
+  readLink();
+  render();
 }
 
 async function main() {
@@ -1137,17 +1228,16 @@ async function main() {
   store.get('session').then((s) => { if (s) { S.recent = { name: s.name, date: s.date }; render(); } });
   render();
 
-  const [printers, layout, ko, size] = await Promise.all([fetchJson('data/printers.json'), fetchJson('data/layout.json'), fetchJson('data/ko.json').catch(() => ({})), fetchJson('engine/size.json').catch(() => ({ wasm: 0 }))]);
-  S.printers = printers; S.layout = layout; lang.engine = ko;
-  if (S.printer && !printers.some((p) => p.model === S.printer.model && p.variants.some((v) => v.preset === S.printer.preset))) S.printer = null;
-  engine = new Engine(BASE, size.wasm);
-  engine.addEventListener('download', ({ detail }) => { S.download = detail; view.render({ box: null }); });
-  engine.addEventListener('compiling', () => { S.compiling = true; render(); });
-  engine.addEventListener('progress', ({ detail }) => { if (S.phase !== 'slicing') return; S.progress = { percent: Math.max(S.progress.percent, Math.min(100, detail.percent)), text: detail.text }; view.footer(); });
-  readLink();
-  render();
   await startEngine();
-  if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register(`${BASE}sw.js`).catch(() => {});
+  if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register(`${BASE}sw.js`).then(() => navigator.serviceWorker.ready).then(keepFiles).catch(() => {});
+}
+/** On the first visit everything was loaded before the service worker was there. Pass it the files once more (from the
+ *  browser's own cache), so that the page works offline and an open tab survives a new release. */
+async function keepFiles() {
+  if (!navigator.serviceWorker.controller) await new Promise((r) => { navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }); });
+  const loaded = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(BASE) && !u.startsWith('blob:'));
+  for (const url of new Set([...loaded, BASE + 'engine/verslicer.js?v=' + VERSION, BASE + 'engine/verslicer.wasm?v=' + VERSION])) await fetch(url, { cache: 'force-cache' }).then((r) => r.arrayBuffer()).catch(() => {});
+  S.offline = true;
 }
 window.verslicer = { state: S, get engine() { return engine; }, get stage() { return stage; } }; // for support and tests
 main().catch((e) => { console.error(e); S.engineError = t('engineFail'); render(); });

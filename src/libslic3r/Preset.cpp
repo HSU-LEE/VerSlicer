@@ -459,7 +459,9 @@ void Preset::normalize(DynamicPrintConfig &config)
         }
     }
 
-    if (config.option("filament_diameter") != nullptr) {
+    if (const auto* filament_diameter = dynamic_cast<const ConfigOptionFloats*>(config.option("filament_diameter")); filament_diameter != nullptr) {
+        // VerSlicer: a project may use more filaments than the printer has nozzles. Counting nozzles dropped all but the first.
+        n = std::max(n, filament_diameter->values.size());
         // This config contains single or multiple filament presets.
         // Ensure that the filament preset vector options contain the correct number of values.
         const auto &defaults = FullPrintConfig::defaults();

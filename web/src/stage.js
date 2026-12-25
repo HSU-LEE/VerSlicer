@@ -247,12 +247,14 @@ export class Stage extends EventTarget {
     }
   }
   setTool(tool) { this.tool = tool; this.#attach(); this.draw(); }
+  /** The models cannot be touched while the layers are shown or the engine is slicing. */
+  #busy() { return Boolean(this.paths?.visible || this.locked); }
   #attach() {
     const groups = [...this.selection].map((k) => this.#group(k)).filter(Boolean);
     const mode = { move: 'translate', rotate: 'rotate', scale: 'scale' }[this.tool];
     this.cutPlane.visible = this.tool === 'cut' && groups.length > 0;
     if (this.cutPlane.visible) this.setCut(this.cut ?? 0.5);
-    if (!mode || !groups.length || this.paths) { this.handle.detach(); return; }
+    if (!mode || !groups.length || this.#busy()) { this.handle.detach(); return; }
     const box = new THREE.Box3();
     for (const g of groups) box.expandByObject(g);
     box.getCenter(this.pivot.position);
@@ -314,7 +316,7 @@ export class Stage extends EventTarget {
     let down = null, painting = false;
     this.canvas.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
-      if (this.tool === 'paint' && e.button === 0 && !this.paths) {
+      if (this.tool === 'paint' && e.button === 0 && !this.#busy()) {
         const hit = this.#pick(e, true);
         if (hit) { painting = true; this.orbit.enabled = false; this.canvas.setPointerCapture(e.pointerId); this.dispatchEvent(new Event('paintstart')); this.#stroke(hit); }
       }
@@ -324,7 +326,7 @@ export class Stage extends EventTarget {
     this.canvas.addEventListener('pointercancel', finish);
     this.canvas.addEventListener('pointerup', (e) => {
       if (painting) return finish();
-      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5 || this.handle.dragging || this.paths) return;
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5 || this.handle.dragging || this.#busy()) return;
       if (this.tool === 'paint') return;
       const hit = this.#pick(e);
       if (this.tool === 'flat' && hit) {

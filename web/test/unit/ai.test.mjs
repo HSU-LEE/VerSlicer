@@ -54,3 +54,11 @@ test('a refusal or a failed turn leaves no trace in the conversation', async () 
   await ai.ask('다시', {});
   assert.equal(sent.at(-1).messages.length, before + 1);
 });
+
+test('switches reach the engine as switches', async () => {
+  S.defs = { enable_support: { scope: 'print', type: 'bool' }, wall_loops: { scope: 'print', type: 'int' } };
+  let got;
+  replies.push({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't2', name: 'propose_changes', input: { changes: [{ key: 'enable_support', value: 'true', why: '' }, { key: 'wall_loops', value: '4', why: '' }] } }] }, { stop_reason: 'end_turn', content: [text('ok')] });
+  await ai.ask('서포트', { propose: (list) => { got = list.map((c) => c.to); return 'shown'; } });
+  assert.deepEqual(got, [true, '4']);
+});

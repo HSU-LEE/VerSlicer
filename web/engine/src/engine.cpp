@@ -31,6 +31,7 @@
 #include "libslic3r/BuildVolume.hpp"
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/CutUtils.hpp"
+#include "libslic3r/FlushVolCalc.hpp"
 #include "libslic3r/Format/3mf.hpp"
 #include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
@@ -162,8 +163,21 @@ public:
         return its_to_val(v->mesh().its);
     }
 
-    // Mesh added from JavaScript (STEP converted by the page).
-    double add_mesh(const std::string& name, const em::val& positions, const em::val& indices)
+    // Meshes from JavaScript (STEP converted by the page). The solids of one file become the parts of one object,
+    // placed as in the file: pass the id returned for the first one as `into`, and `last` with the final one.
+    double add_mesh(const std::string& name, const em::val& positions, const em::val& indices, double into, bool last)
+    {
+        ModelObject* obj = into > 0 ? find_object(size_t(into)) : nullptr;
+        if (auto its = mesh_from(positions, indices); !its.indices.empty()) {
+            if (obj) obj->add_volume(TriangleMesh(std::move(its)))->name = name;
+            else obj = m_model.add_object(name.c_str(), "", TriangleMesh(std::move(its)));
+        }
+        if (!obj) return 0;
+        if (last) finish_new_objects({obj}, true);
+        return double(obj->id().id);
+    }
+
+    static indexed_triangle_set mesh_from(const em::val& positions, const em::val& indices)
     {
         const std::vector<float>    p = em::convertJSArrayToNumberVector<float>(positions);
         const std::vector<uint32_t> i = em::convertJSArrayToNumberVector<uint32_t>(indices);
@@ -172,14 +186,11 @@ public:
         for (size_t k = 0; k + 2 < p.size(); k += 3) its.vertices.emplace_back(p[k], p[k + 1], p[k + 2]);
         its.indices.reserve(i.size() / 3);
         for (size_t k = 0; k + 2 < i.size(); k += 3) {
-            if (i[k] >= its.vertices.size() || i[k + 1] >= its.vertices.size() || i[k + 2] >= its.vertices.size()) return 0;
+            if (i[k] >= its.vertices.size() || i[k + 1] >= its.vertices.size() || i[k + 2] >= its.vertices.size()) return {};
             its.indices.emplace_back(int(i[k]), int(i[k + 1]), int(i[k + 2]));
         }
         its_merge_vertices(its);
-        if (its.indices.empty()) return 0;
-        ModelObject* obj = m_model.add_object(name.c_str(), "", TriangleMesh(std::move(its)));
-        finish_new_objects({obj}, true);
-        return double(obj->id().id);
+        return its;
     }
 
     // Everything the layer preview needs, one entry per move.
@@ -246,6 +257,7 @@ private:
     Model                    m_sliced_model;
     ThumbnailData            m_thumb;
     json                     m_warnings = json::array();
+    bool                     m_no_room_for_tower = false;
 
     // ---- helpers ------------------------------------------------------------------------------
 
@@ -422,6 +434,7 @@ private:
         m_bundle.filaments.select_preset_by_name(m_bundle.filament_presets.front(), true);
         fill_colors();
         m_bundle.update_compatible(sel, sel);
+        for (int i = 0; i < int(m_bundle.filament_presets.size()); ++i) auto_flush_volumes(i);
         touch();
         return state();
     }
@@ -437,6 +450,48 @@ private:
                     colors->values[i] = palette[k % 8];
         m_bundle.project_config.option<ConfigOptionStrings>("filament_multi_colour", true)->values = colors->values;
         m_bundle.project_config.option<ConfigOptionStrings>("filament_colour_type", true)->values.assign(colors->values.size(), "1");
+    }
+
+    // How much to purge when changing from or to this slot, from the colours, the nozzle and support materials.
+    // Same rules as Sidebar::auto_calc_flushing_volumes_internal and get_min_flush_volumes on the desktop.
+    void auto_flush_volumes(int changed)
+    {
+        const DynamicPrintConfig full = m_bundle.full_config();
+        const size_t n = m_bundle.filament_presets.size(), nozzles = std::max(1, m_bundle.get_printer_extruder_count());
+        const auto&  colors = m_bundle.project_config.option<ConfigOptionStrings>("filament_colour", true)->values;
+        auto&        values = m_bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix", true)->values;
+        if (n < 2 || colors.size() < n || values.size() != n * n * nozzles) return;
+        const auto*  support = full.option<ConfigOptionBools>("filament_is_support");
+        const auto   at      = [](const auto* opt, size_t i, auto otherwise) { return opt && !opt->values.empty() ? decltype(otherwise)(opt->get_at(i)) : otherwise; };
+        for (size_t z = 0; z < nozzles; ++z) {
+            const int  dataset = at(full.option<ConfigOptionIntsNullable>("nozzle_flush_dataset"), z, 0);
+            const int  nozzle  = at(full.option<ConfigOptionFloatsNullable>("nozzle_volume"), z, 0);
+            const auto* level_opt = full.option<ConfigOptionInt>("enable_long_retraction_when_cut");
+            const int  level   = level_opt ? level_opt->value : 0;
+            const double printer_pull = at(full.option<ConfigOptionFloats>("retraction_distances_when_cut"), z, 18.);
+            auto matrix = get_flush_volumes_matrix(values, int(z), nozzles);
+            for (size_t from = 0; from < n; ++from) {
+                const int own  = at(full.option<ConfigOptionBools>("filament_long_retractions_when_cut"), from, 0);
+                double    pull = level && at(full.option<ConfigOptionBools>("long_retractions_when_cut"), z, 0) == 1 ? printer_pull : 0.;
+                if (own == 0) pull = 0;
+                else if (own == 1 && level == LongRectrationLevel::EnableFilament) {
+                    pull = at(full.option<ConfigOptionFloats>("filament_retraction_distances_when_cut"), from, printer_pull);
+                    if (std::isnan(pull)) pull = printer_pull;
+                }
+                FlushVolCalculator calculator(int(nozzle - PI * 1.75 * 1.75 / 4 * int(pull)), g_max_flush_volume, dataset);
+                for (size_t to = 0; to < n; ++to) {
+                    if (from == to || (int(from) != changed && int(to) != changed)) continue;
+                    ColorRGBA a, b;
+                    decode_color(colors[from], a);
+                    decode_color(colors[to], b);
+                    int v = calculator.calc_flush_vol(a.a_uchar(), a.r_uchar(), a.g_uchar(), a.b_uchar(), b.a_uchar(), b.r_uchar(), b.g_uchar(), b.b_uchar());
+                    if (at(support, from, 0)) v = std::max(v, g_min_flush_volume_from_support);
+                    if (at(support, to, 0)) v = g_flush_volume_to_support;
+                    matrix[n * from + to] = v;
+                }
+            }
+            set_flush_volumes_matrix(values, matrix, int(z), nozzles);
+        }
     }
 
     json preset_list(const PresetCollection& c) const
@@ -566,9 +621,9 @@ private:
         return {{"objects", out}, {"plate", m_plate}, {"plates", m_plate_names}, {"undo", m_undo.size()}, {"redo", m_redo.size()}, {"sliced", m_sliced}};
     }
 
-    Vec2d plate_origin(int index, int count) const
+    Vec2d plate_origin(int index, int count) const { return plate_origin(index, count, bed_box().size()); }
+    static Vec2d plate_origin(int index, int count, const Vec2d& size)
     {
-        const Vec2d size = bed_box().size();
         const int   cols = std::max(1, int(std::ceil(std::sqrt(double(count)) - 1e-9)));
         return Vec2d((index % cols) * size.x() * (1. + PLATE_GAP), -(index / cols) * size.y() * (1. + PLATE_GAP));
     }
@@ -590,6 +645,10 @@ private:
         NoBackup     cleanup{loaded};
         if (loaded.objects.empty()) fail("no_model_in_file");
 
+        // The bed the file was made for: its plates are spread over one big plane.
+        BoundingBoxf file_bed;
+        if (const auto* area = config.option<ConfigOptionPoints>("printable_area")) file_bed = BoundingBoxf(area->values);
+
         const bool is_project = boost::ends_with(low, ".3mf") && a.value("as_project", false) && !config.empty();
         if (a.value("replace", false)) { m_model.clear_objects(); m_plate_of.clear(); m_plate_names = {""}; m_plate = 0; }
         if (is_project) {
@@ -604,16 +663,12 @@ private:
         }
         const bool with_plates = is_project || a.value("keep_plates", false);
         const int  first       = with_plates ? 0 : m_plate;
-        // Where each copy sits: a saved project spreads its plates over one big plane.
-        std::map<std::pair<int, int>, int> where;
-        if (own_3mf && plates.size() > 1)
-            for (size_t p = 0; p < plates.size(); ++p)
-                for (const auto& oi : plates[p]->objects_and_instances) where[oi] = int(p);
         const int count = std::max<int>(1, int(plates.size()));
         if (with_plates && count > 1) {
             m_plate_names.assign(count, "");
             for (int p = 0; p < count; ++p) m_plate_names[p] = plates[p]->plate_name;
         }
+        if (!file_bed.defined) file_bed = bed_box();
         const bool   has_positions = boost::ends_with(low, ".3mf") || boost::ends_with(low, ".amf");
         const double unit          = a.value("scale", 1.0);
         ModelObjectPtrs added;
@@ -625,10 +680,13 @@ private:
             if (unit != 1.0) o->scale(unit);
             finish_new_objects({o}, !has_positions);
             for (size_t ii = 0; ii < o->instances.size(); ++ii) {
-                auto      it = where.find({int(oi), int(ii)});
-                const int p  = it == where.end() ? 0 : it->second;
-                if (own_3mf && count > 1) {
-                    const Vec2d org = plate_origin(p, count);
+                int p = 0;
+                if (own_3mf && count > 1) { // the nearest plate, as on the desktop: also for a copy beside its plate
+                    const Vec3d at   = o->instance_bounding_box(ii).center();
+                    double      best = std::numeric_limits<double>::max();
+                    for (int k = 0; k < count; ++k)
+                        if (const double d = (plate_origin(k, count, file_bed.size()) + file_bed.center() - Vec2d(at.x(), at.y())).norm(); d < best) { best = d; p = k; }
+                    const Vec2d org = plate_origin(p, count, file_bed.size());
                     o->instances[ii]->set_offset(o->instances[ii]->get_offset() - Vec3d(org.x(), org.y(), 0));
                 }
                 m_plate_of[o->instances[ii]->id().id] = with_plates ? p : first;
@@ -839,7 +897,18 @@ private:
         const Points       bed  = get_bed_shape(full);
         arrangement::update_arrange_params(params, &full, items);
         arrangement::update_selected_items_inflation(items, &full, params);
-        arrangement::arrange(items, bed, params);
+        arrangement::ArrangePolygons taken; // parts of the plate the printer needs for itself
+        PrintConfig bed_config;
+        bed_config.apply(full, true);
+        for (const Polygon& p : get_bed_excluded_area(bed_config)) {
+            arrangement::ArrangePolygon ap;
+            ap.poly.contour   = p;
+            ap.is_virt_object = true;
+            ap.bed_idx        = 0;
+            ap.height         = 1;
+            taken.push_back(std::move(ap));
+        }
+        arrangement::arrange(items, taken, bed, params);
         int left_out = 0;
         for (size_t k = 0; k < items.size(); ++k) {
             if (items[k].bed_idx != 0) { ++left_out; continue; }
@@ -951,9 +1020,10 @@ private:
 
     // Where the prime tower goes. The desktop computes this in PartPlate.cpp (estimate_wipe_tower_size,
     // set_default_wipe_tower_pos_for_plate) and lets the user drag it; here it also looks for a spot free of models.
-    // Returns whether the settings changed.
-    bool place_prime_tower(DynamicPrintConfig& full, const Model& model, const BuildVolume& bed, const std::vector<unsigned int>& used)
+    // The size is an estimate until the tower exists; then pass the real one. Returns whether the position changed.
+    bool place_prime_tower(DynamicPrintConfig& full, const Model& model, const BuildVolume& bed, const std::vector<unsigned int>& used, const Vec2d& real = Vec2d::Zero())
     {
+        m_no_room_for_tower = false;
         const bool smooth = full.opt_enum<TimelapseType>("timelapse_type") == TimelapseType::tlSmooth;
         if (!full.opt_bool("enable_prime_tower") || (used.size() < 2 && !smooth)) return false;
 
@@ -969,9 +1039,12 @@ private:
             const double side = rib / std::sqrt(2.) + std::max(depth + full.opt_float("wipe_tower_extra_rib_length"), by_volume);
             size = Vec2d(side, side);
         } else {
-            const double width = full.opt_float("prime_tower_width");
-            size = Vec2d(width, std::max(least, volume / (layer * width) * gap));
+            // Every change takes whole lines across the tower.
+            const double width = full.opt_float("prime_tower_width"), line = 1.25 * full.option<ConfigOptionFloats>("nozzle_diameter")->get_at(0);
+            const double rows  = std::ceil(full.opt_float("prime_volume") / (layer * line) / std::max(1., width - 2. * line));
+            size = Vec2d(width, std::max(least, std::max<size_t>(1, used.size() - 1) * rows * line * gap + line));
         }
+        if (real.x() > 0 && real.y() > 0) size = real;
         double brim = full.opt_float("prime_tower_brim_width");
         if (brim < 0) brim = WipeTower::get_auto_brim_by_height(float(height));
         double margin = 2. + brim;
@@ -1008,12 +1081,13 @@ private:
             for (double y = lo.y(); y <= hi.y() + EPSILON; y += 5.)
                 for (double x = lo.x(); x <= hi.x() + EPSILON; x += 5.)
                     if (const Vec2d p(x, y); fits(p) && (p - want).norm() < score) { score = (p - want).norm(); found = p; }
-            if (score == std::numeric_limits<double>::max()) m_warnings.push_back({{"text", "no_room_for_tower"}, {"critical", true}});
+            m_no_room_for_tower = score == std::numeric_limits<double>::max();
             best = found;
         }
+        const bool moved = xs->values != std::vector<double>{best.x()} || ys->values != std::vector<double>{best.y()};
         xs->values.assign(1, best.x());
         ys->values.assign(1, best.y());
-        return true;
+        return moved;
     }
 
     // The desktop checks this in its G-code viewer. Start-up lines may leave the plate, the print may not.
@@ -1025,17 +1099,34 @@ private:
         return box.defined && !bed.all_paths_inside(result, box);
     }
 
+    static std::map<std::string, std::string> invalid_override(DynamicPrintConfig full, const std::vector<const DynamicPrintConfig*>& own)
+    {
+        for (const DynamicPrintConfig* c : own) full.apply(*c, true);
+        return full.validate(true);
+    }
+
     json slice()
     {
         m_sliced   = false;
         m_warnings = json::array();
         m_result.reset();
-        DynamicPrintConfig full = m_bundle.full_config();
+        // full has one value per filament, for looking things up. Print::apply picks the nozzle variant of each filament
+        // itself, so it needs the lists as the presets hold them (raw).
+        DynamicPrintConfig full = m_bundle.full_config(), raw = m_bundle.full_config(false);
         if (auto invalid = full.validate(true); !invalid.empty())
             return {{"done", false}, {"error", invalid.begin()->second}, {"key", invalid.begin()->first}};
         m_print        = std::make_unique<Print>();
         m_sliced_model = plate_model();
         if (m_sliced_model.objects.empty()) return {{"done", false}, {"error", "empty_plate"}};
+
+        for (const ModelObject* o : m_sliced_model.objects) {
+            std::vector<const DynamicPrintConfig*> own;
+            for (const ModelVolume* v : o->volumes) own.push_back(&v->config.get());
+            for (const auto& [range, config] : o->layer_config_ranges) own.push_back(&config.get());
+            auto bad = invalid_override(full, {&o->config.get()});
+            for (size_t k = 0; k < own.size() && bad.empty(); ++k) bad = invalid_override(full, {&o->config.get(), own[k]});
+            if (!bad.empty()) return {{"done", false}, {"error", o->name + ": " + bad.begin()->second}, {"key", bad.begin()->first}};
+        }
 
         const Vec3d origin(0, 0, 0);
         BuildVolume bed(full.option<ConfigOptionPoints>("printable_area")->values, full.opt_float("printable_height"), {}, {});
@@ -1055,8 +1146,14 @@ private:
             } else if (s.percent >= 0) vs_progress(s.percent, s.text.c_str());
         });
         for (ModelObject* o : m_sliced_model.objects) m_print->auto_assign_extruders(o);
-        m_print->apply(m_sliced_model, full);
-        if (place_prime_tower(full, m_sliced_model, bed, m_print->extruders(true))) m_print->apply(m_sliced_model, full);
+        m_print->apply(m_sliced_model, raw);
+        const auto place_tower = [&](const Vec2d& real) {
+            if (!place_prime_tower(full, m_sliced_model, bed, m_print->extruders(true), real)) return false;
+            raw.apply_only(full, {"wipe_tower_x", "wipe_tower_y"});
+            m_print->apply(m_sliced_model, raw);
+            return true;
+        };
+        place_tower(Vec2d::Zero());
         if (m_print->empty()) return {{"done", false}, {"error", "empty_plate"}};
         StringObjectException warning;
         const auto err = m_print->validate(&warning);
@@ -1066,6 +1163,12 @@ private:
         Model::setExtruderParams(full, int(m_bundle.filament_presets.size()));
         Model::setPrintSpeedTable(full, m_print->config());
         m_print->process();
+        if (m_print->has_wipe_tower()) {
+            const auto& tower = m_print->wipe_tower_data();
+            const bool  rib   = full.opt_enum<WipeTowerWallType>("wipe_tower_wall_type") == WipeTowerWallType::wtwRib;
+            if (place_tower(rib && tower.bbx.defined ? Vec2d(tower.bbx.size()) : Vec2d(full.opt_float("prime_tower_width"), tower.depth))) m_print->process();
+        }
+        if (m_no_room_for_tower) m_warnings.push_back({{"text", "no_room_for_tower"}, {"critical", true}});
         m_print->export_gcode(m_gcode_path, &m_result, [this](const ThumbnailsParams& p) { return thumbnails(p); });
         const std::string conflict = m_print->get_conflict_string();
         if (!conflict.empty()) m_warnings.push_back({{"text", conflict}, {"critical", true}});
@@ -1302,10 +1405,13 @@ private:
                 const std::string n = a["name"];
                 if (!m_bundle.filaments.find_preset(n)) fail("No such preset: " + n);
                 m_bundle.set_filament_preset(slot, n);
-            }
+                auto_flush_volumes(int(slot));
+            } else if (m_bundle.filaments.get_selected_preset_name() == m_bundle.filament_presets[slot])
+                return state(); // the same spool type: its unsaved changes hold for this slot too
+            const bool discards = a.contains("name") || m_bundle.filaments.get_edited_preset().is_dirty;
             m_bundle.filaments.select_preset_by_name(m_bundle.filament_presets[slot], true);
             m_bundle.update_compatible(PresetSelectCompatibleType::Never);
-            touch();
+            if (discards) touch();
             return state();
         };
         c["set_filament_count"] = [this](const json& a) {
@@ -1316,6 +1422,7 @@ private:
             auto& colors = m_bundle.project_config.option<ConfigOptionStrings>("filament_colour", true)->values;
             for (size_t i = before; i < colors.size(); ++i) colors[i].clear(); // a new spool gets a colour of its own
             fill_colors();
+            for (int i = int(before); i < n; ++i) auto_flush_volumes(i);
             for (ModelObject* o : m_model.objects) {
                 if (o->config.has("extruder") && o->config.extruder() > n) o->config.set("extruder", 1);
                 for (ModelVolume* v : o->volumes)
@@ -1330,6 +1437,7 @@ private:
             if (slot >= colors->values.size()) fail("No such filament slot");
             colors->values[slot] = a.at("color").get<std::string>();
             fill_colors();
+            auto_flush_volumes(int(slot));
             touch();
             return state();
         };
@@ -1384,11 +1492,17 @@ private:
             PresetCollection& col = collection(a.at("scope"));
             const std::string n   = boost::trim_copy(a.at("name").get<std::string>());
             if (n.empty()) fail("empty_name");
+            if (n.find_first_of("<>[]:/\\|?*\"") != std::string::npos) fail("bad_name"); // it becomes a file name
             const Preset* old = col.find_preset(n);
             if (old && (old->is_system || old->is_default)) fail("system_name");
             boost::filesystem::create_directories(std::string(DATA_DIR) + "/user/" + WEB_USER);
             m_bundle.update_user_presets_directory(WEB_USER);
-            m_bundle.save_changes_for_preset(n, col.type(), {}, false);
+            const std::vector<std::string> spools = m_bundle.filament_presets;
+            m_bundle.save_changes_for_preset(n, col.type(), {}, false); // puts a filament into the first slot
+            if (col.type() == Preset::TYPE_FILAMENT) {
+                m_bundle.filament_presets = spools;
+                m_bundle.set_filament_preset(std::min(a.value("slot", size_t(0)), spools.size() - 1), n);
+            }
             return state();
         };
         c["delete_preset"] = [this](const json& a) {
@@ -1465,6 +1579,8 @@ private:
                 if (v.is_null()) next.erase(k);
                 else set_option(next, k, v, -1);
             }
+            DynamicPrintConfig full = m_bundle.full_config();
+            if (auto bad = invalid_override(full, {&o->config.get(), &next}); !bad.empty() && full.validate(true).empty()) fail(bad.begin()->second);
             cfg.assign_config(next);
             touch();
             return object_json(o);
@@ -1592,7 +1708,7 @@ Engine& engine()
 
 std::string call(std::string name, std::string args) { return engine().call(name, args); }
 em::val     mesh(double o, double v) { return engine().mesh(o, v); }
-double      add_mesh(std::string name, em::val p, em::val i) { return engine().add_mesh(name, p, i); }
+double      add_mesh(std::string name, em::val p, em::val i, double into, bool last) { return engine().add_mesh(name, p, i, into, last); }
 em::val     toolpaths() { return engine().toolpaths(); }
 void        set_thumbnail(int w, int h, em::val px) { engine().set_thumbnail(w, h, px); }
 em::val     painted(double o, double v, std::string kind, int state) { return engine().painted(o, v, kind, state); }

@@ -24,7 +24,7 @@ jobs:
       # Dependencies take ~1h to build; rebuild only when deps/ changes.
       - name: Restore dependencies
         id: deps-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
           key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
@@ -32,6 +32,13 @@ jobs:
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
         run: ./build_release_macos.sh -d -x -a arm64
+      # At once: a failure further down must not cost another hour.
+      - name: Save dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/build/arm64/OrcaSlicer_dep
+          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
 
       - name: Restore ccache
         uses: actions/cache@v4
@@ -59,7 +66,7 @@ jobs:
 
       - name: Restore dependencies
         id: deps-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
           key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}

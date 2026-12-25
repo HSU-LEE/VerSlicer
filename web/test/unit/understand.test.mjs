@@ -51,3 +51,30 @@ test('problems lead to their remedy', () => {
   for (const s of SYMPTOMS) for (const c of s.changes) if (typeof c.to === 'function') assert.ok(Number.isFinite(c.to('100')), `${s.id} ${c.key}`);
 });
 test('small talk is not guessed at', () => { for (const s of ['안녕', 'hello', 'ㅋㅋㅋ', '']) assert.equal(understand(s).kind, 'none', s); });
+
+test('percentages: "20% bigger" adds, "to 50%" names the new size', () => {
+  const scale = (s) => understand(s).actions?.find((a) => a.type === 'scale')?.factor;
+  for (const [say, factor] of [['make it 20% bigger', 1.2], ['20% 줄여줘', 0.8], ['10% 키워줘', 1.1], ['scale down by 10%', 0.9], ['30% 작게', 0.7],
+    ['50%로 줄여줘', 0.5], ['scale to 50%', 0.5], ['scale 50%', 0.5], ['120% 키워줘', 1.2], ['크기 80%', 0.8]]) assert.equal(scale(say), factor, say);
+});
+
+test('what is refused is not done', () => {
+  const plan = (s) => { const p = understand(s); return { acts: (p.actions ?? []).map((a) => a.type), set: Object.fromEntries((p.changes ?? []).map((c) => [c.key, c.to])) }; };
+  for (const s of ["don't delete the model", '자르지 마', '이 모델 삭제하지 마', 'do not rotate it 90 degrees', '슬라이스하지 마', "don't slice yet", 'never cut it', '배치하지 말고']) assert.deepEqual(plan(s).acts, [], s);
+  assert.deepEqual(plan("set infill to 40% but don't slice yet"), { acts: [], set: { sparse_infill_density: '40%' } });
+  const both = plan('슬라이스 하지 말고 서포트만 켜줘');
+  assert.deepEqual(both.acts, []);
+  assert.equal(both.set.enable_support, true);
+  const mixed = plan("don't add supports, rotate 90 degrees");
+  assert.deepEqual(mixed.acts, ['rotate']);
+  assert.equal(mixed.set.enable_support, false);
+});
+
+test('on and off belong to the word they stand with', () => {
+  const set = (s) => Object.fromEntries((understand(s).changes ?? []).map((c) => [c.key, c.to]));
+  for (const s of ['서포트를 지워줘', '서포트 필요 없어', 'delete support', '서포트 하지 마', 'no supports']) assert.equal(set(s).enable_support, false, s);
+  assert.deepEqual([set('서포트 끄고 브림 켜줘').enable_support, set('서포트 끄고 브림 켜줘').brim_type], [false, 'outer_only']);
+  const en = set('print with no brim but tree supports');
+  assert.deepEqual([en.enable_support, en.brim_type], [true, 'no_brim']);
+  for (const s of ['첫 층 0.3mm로', 'first layer 0.3']) assert.deepEqual(set(s), { initial_layer_print_height: 0.3 }, s);
+});

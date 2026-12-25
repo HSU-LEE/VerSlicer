@@ -23,3 +23,15 @@ test('every warning code of the engine is put into words', () => {
   assert.ok(codes.length >= 7, codes.join());
   for (const code of codes) assert.ok(code in WARNINGS, code);
 });
+
+test('every text the page asks for exists', () => {
+  const dir = new URL('web/src/', root), wanted = new Set();
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
+    const code = fs.readFileSync(new URL(f, dir), 'utf8');
+    for (const m of code.matchAll(/\bt\('(\w+)'/g)) wanted.add(m[1]);
+    for (const m of code.matchAll(/const FRIENDLY = \{(.*?)\};/gs)) for (const v of m[1].matchAll(/: '(\w+)'/g)) wanted.add(v[1]);
+  }
+  for (const m of fs.readFileSync(new URL('web/index.html', root), 'utf8').matchAll(/data-t(?:-\w+)?="(\w+)"/g)) wanted.add(m[1]);
+  assert.ok(wanted.size > 100);
+  assert.deepEqual([...wanted].filter((k) => !TEXT[k]), []);
+});

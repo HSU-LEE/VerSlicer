@@ -1,7 +1,7 @@
 // Everything the page shows, drawn from the shared state. No engine calls here.
 import { $, $$, S, esc, first, hasModel, icon, isMac, nozzle, phone } from './state.js';
 import { L, TEXT, WARNINGS, lang, t, tr, trMessage } from './i18n.js';
-import { BRIMS, PURPOSES, SPOKEN, SUPPORTS, brimWord, layerWord, num, purposeNote, ro, sameValue, supportWord } from './words.js';
+import { BRIMS, PURPOSES, SPOKEN, SUPPORTS, brimWord, layerWord, num, ownKeys, purposeNote, purposeOptions, ro, sameValue, supportWord } from './words.js';
 import { changedRows, labelOf, renderSettings, show } from './settings.js';
 import { ROLE_COLOR, rampColor } from './toolpaths.js';
 import { connected } from './ai.js';
@@ -58,7 +58,9 @@ export function sentence() {
     ? `Print on ${nb(w('printer'))} in ${nb(`${w('filament')},`)} ${nb(`${w('purpose')},`)} in ${nb(`${w('layer')},`)} ${w('support')} and ${nb(`${w('brim')}${extra ? ',' : '.'}`)}${extra ? ` with ${nb(`${extra}.`)}` : ''}`
     : `${nb(`${w('printer')}에서`)} ${nb(`${w('filament')}${ro(L(now.filament.phrase))},`)} ${w('purpose')} ${nb(`${w('layer')}으로`)} ${w('support')} ${w('brim')}${extra ? `, ${nb(`${extra}로`)}` : ''} 출력합니다.`;
 }
-export const customCount = () => changedRows().filter((r) => !SPOKEN.has(r.key) && !S.purposeKeys.includes(r.key)).length;
+/** Print settings the user changed. What the purpose set does not count, unless it was changed afterwards. */
+export const ownPrintKeys = () => ownKeys((S.es.dirty.print.changed ?? []).filter((k) => S.defs[k] && k in S.cfg.print && !/_id$|compatible|inherits/.test(k)), S.cfg.print, S.purposeKeys, S.purpose === 'plain' ? {} : purposeOptions(S.purpose, S.purposes[S.purpose].options, nozzle()));
+export const customCount = () => { const own = new Set(ownPrintKeys()); return changedRows().filter((r) => !SPOKEN.has(r.key) && (!S.purposeKeys.includes(r.key) || own.has(r.key))).length; };
 
 // ---- word choices -------------------------------------------------------------------------------
 

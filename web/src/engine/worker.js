@@ -23,12 +23,12 @@ async function download(url) {
 }
 
 const ops = {
-  async start({ base, wasmModule, wasmSize }) {
+  async start({ base, wasmModule, wasmSize, release }) {
     self.wasmSize = wasmSize;
-    const factory = (await import(/* @vite-ignore */ `${base}engine/verslicer.js`)).default;
+    const factory = (await import(/* @vite-ignore */ `${base}engine/verslicer.js?v=${release}`)).default;
     let module = wasmModule;
     if (!module) {
-      const bytes = await download(`${base}engine/verslicer.wasm`);
+      const bytes = await download(`${base}engine/verslicer.wasm?v=${release}`);
       post({ event: 'compiling' });
       module = await WebAssembly.compile(bytes);
     }
@@ -65,7 +65,7 @@ const ops = {
     try { return call('load_file', { path, name, ...args }); }
     finally { try { engine.FS.unlink(path); } catch { /* already gone */ } }
   },
-  addMesh({ name, positions, indices }) { return engine.addMesh(name, positions, indices); },
+  addMesh({ name, positions, indices, into, last }) { return engine.addMesh(name, positions, indices, into, last); },
   mesh({ object, volume }) { return share(engine.mesh(object, volume)); },
   painted({ object, volume, kind, state }) { return share(engine.painted(object, volume, kind, state)); },
   toolpaths() { return share(engine.toolpaths()); },

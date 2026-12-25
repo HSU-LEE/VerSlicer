@@ -14,6 +14,7 @@
 #include <libslic3r/Exception.hpp>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/SLA/Hollowing.hpp>
+#include <slic3r/Utils/ColorSpaceConvert.hpp>
 
 extern "C" {
 int    pthread_setname_np(pthread_t, const char*) { return 0; } // only names threads for debuggers
@@ -23,6 +24,18 @@ void*  scalable_calloc(size_t n, size_t s) { return std::calloc(n, s); }
 void*  scalable_realloc(void* p, size_t n) { return std::realloc(p, n); }
 void*  scalable_aligned_malloc(size_t n, size_t a) { return ::aligned_alloc(a, (n + a - 1) / a * a); }
 void   scalable_aligned_free(void* p) { std::free(p); }
+}
+
+// From slic3r/Utils/ColorSpaceConvert.cpp, which needs wxWidgets. For the purge volumes.
+void RGB2HSV(float r, float g, float b, float* h, float* s, float* v)
+{
+    const float high = std::max({r, g, b}), delta = high - std::min({r, g, b});
+    if (std::abs(delta) < 0.001) *h = 0.f;
+    else if (high == r) *h = 60.f * std::fmod((g - b) / delta, 6.f);
+    else if (high == g) *h = 60.f * ((b - r) / delta + 2);
+    else *h = 60.f * ((r - g) / delta + 4);
+    *s = std::abs(high) < 0.001 ? 0.f : delta / high;
+    *v = high;
 }
 
 namespace Slic3r {

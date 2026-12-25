@@ -93,7 +93,13 @@ async function run(name, input, handlers) {
     const list = (Array.isArray(input.changes) ? input.changes : []).filter((c) => c && typeof c.key === 'string');
     const unknown = list.filter((c) => !S.defs[c.key]).map((c) => c.key);
     if (unknown.length) throw new Error(`Unknown setting keys: ${unknown.join(', ')}. Use find_settings first.`);
-    return handlers.propose(list.map((c) => ({ scope: S.defs[c.key].scope, key: c.key, to: String(c.value), why: [String(c.why ?? ''), String(c.why ?? '')] })));
+    const value = (c) => {
+      if (!S.defs[c.key].type.startsWith('bool')) return String(c.value);
+      const on = /^(true|on|yes|1)$/i.test(c.value), off = /^(false|off|no|0)$/i.test(c.value);
+      if (!on && !off) throw new Error(`${c.key} is a switch: use "true" or "false".`);
+      return on;
+    };
+    return handlers.propose(list.map((c) => ({ scope: S.defs[c.key].scope, key: c.key, to: value(c), why: [String(c.why ?? ''), String(c.why ?? '')] })));
   }
   if (name === 'model_action') return handlers.act(input);
   throw new Error(`Unknown tool: ${name}`);

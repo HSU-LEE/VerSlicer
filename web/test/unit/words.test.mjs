@@ -23,3 +23,10 @@ test('equal values are not changes', () => {
   assert.ok(sameValue('0.2', 0.2)); assert.ok(sameValue('1', true)); assert.ok(sameValue(['1', '2'], '1,2')); assert.ok(sameValue('15%', '15%'));
   assert.ok(!sameValue('15%', '15')); assert.ok(!sameValue('', '0')); assert.ok(!sameValue('grid', 'gyroid'));
 });
+
+test('a purpose setting changed afterwards is the user’s own', async () => {
+  const { ownKeys } = await import('../../src/words.js');
+  const options = { wall_loops: 4, layer_height: 0.2, ironing_type: 'top' }, keys = Object.keys(options);
+  assert.deepEqual(ownKeys(['wall_loops', 'brim_width'], { wall_loops: '4', brim_width: '5' }, keys, options), ['brim_width']);
+  assert.deepEqual(ownKeys(['wall_loops', 'ironing_type'], { wall_loops: '8', ironing_type: 'topmost' }, keys, options), ['wall_loops']);
+});

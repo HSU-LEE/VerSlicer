@@ -3,7 +3,8 @@
 const VERSION = 'dev';
 const CACHE = `verslicer-${VERSION}`;
 
-self.addEventListener('install', () => self.skipWaiting());
+// A new release waits until every open tab of the old one is closed: those still need files from the old cache.
+// The new page works meanwhile, because everything it loads has a new address.
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const name of await caches.keys()) if (name.startsWith('verslicer-') && name !== CACHE) await caches.delete(name);
   await self.clients.claim();
@@ -18,7 +19,7 @@ self.addEventListener('fetch', (e) => {
     const key = page ? new Request(self.registration.scope) : e.request;
     if (page) { // the page itself: newest when online, stored copy when not
       try {
-        const fresh = await fetch(e.request);
+        const fresh = await fetch(e.request.url, { cache: 'no-cache' }); // asks the site even within its 10 minutes of caching
         if (fresh.ok) cache.put(key, fresh.clone());
         return fresh;
       } catch { return (await cache.match(key)) ?? Response.error(); }

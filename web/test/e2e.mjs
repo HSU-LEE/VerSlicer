@@ -12,12 +12,26 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url)), dist = path.resolve(here, '../dist'), shots = path.join(here, 'shots');
 fs.mkdirSync(shots, { recursive: true });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+let release = 1, asked = []; // release 2: the same site as if published again, without the files of release 1
+const build = fs.readFileSync(path.join(dist, 'index.html'), 'utf8').match(/index-[\w-]+\.js/)[0], worker = fs.readdirSync(path.join(dist, 'assets')).find((f) => /^worker-/.test(f));
+const code = fs.readFileSync(path.join(dist, 'assets', build), 'utf8'), version = code.match(/[`"']([0-9a-f]{12})[`"']/)[1];
+function republished(url) {
+  if (url === '/VerSlicer/') return fs.readFileSync(path.join(dist, 'index.html'), 'utf8').replaceAll(build, 'index-new.js');
+  if (url.endsWith('/index-new.js')) return code.replaceAll(version, 'newrelease00').replaceAll(worker, 'worker-new.js');
+  if (url.endsWith('/worker-new.js')) return fs.readFileSync(path.join(dist, 'assets', worker), 'utf8');
+  if (url.endsWith('/sw.js')) return fs.readFileSync(path.join(dist, 'sw.js'), 'utf8').replace(/VERSION = '\w+'/, "VERSION = 'two'");
+  return url.endsWith(build) || url.endsWith(worker) ? 404 : null;
+}
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  asked.push(req.url);
+  const again = release === 2 ? republished(url) : null;
+  if (again === 404) { res.writeHead(404).end(); return; }
+  if (again) { res.writeHead(200, { 'content-type': url.endsWith('.js') ? 'text/javascript' : 'text/html', 'cache-control': 'max-age=600' }).end(again); return; }
   if (!url.startsWith('/VerSlicer/')) { res.writeHead(404).end(); return; }
   const file = path.join(dist, url.slice(11) || 'index.html');
   if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
-  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-encoding': 'gzip' });
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'max-age=600' }); // as GitHub Pages does
   fs.createReadStream(file).pipe(zlib.createGzip({ level: 1 })).pipe(res);
 }).listen(0);
 await new Promise((r) => server.once('listening', r));
@@ -28,7 +42,7 @@ const problems = [], outside = new Set();
 async function visit(options = {}, query = '') {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', acceptDownloads: true, ...options });
   const page = await context.newPage();
-  page.setDefaultTimeout(120_000);
+  page.setDefaultTimeout(45_000);
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   page.on('request', (r) => { if (!r.url().startsWith(site) && !/^(data|blob):/.test(r.url())) outside.add(r.url()); });
@@ -47,6 +61,34 @@ async function slice(page) {
   await sliced(page);
   assert.equal(await page.evaluate(() => window.verslicer.state.error?.message ?? ''), '', 'slicing error');
 }
+
+/** A cube as a binary STL file. */
+function cube(name, size = 20) {
+  const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const buffer = Buffer.alloc(84 + 50 * faces.length);
+  buffer.writeUInt32LE(faces.length, 80);
+  faces.forEach((f, i) => f.forEach((c, k) => corners[c].forEach((v, j) => buffer.writeFloatLE(v * size, 84 + 50 * i + 12 + 12 * k + 4 * j))));
+  return { name, mimeType: 'model/stl', buffer };
+}
+const state = (page, read) => page.evaluate(read);
+const calm = (page) => page.waitForFunction(() => window.verslicer.state.printerReady && !window.verslicer.state.busy && window.verslicer.state.phase !== 'slicing');
+async function choose(page, printer) {
+  await page.locator('.word[data-word=printer]').click();
+  await page.locator('#pq').fill(printer);
+  await page.locator(`[data-printer="${printer}"]`).click();
+  await calm(page);
+}
+async function add(page, ...files) {
+  const before = await state(page, () => window.verslicer.state.objects.length);
+  await page.locator('#file').setInputFiles(files);
+  await page.waitForFunction((n) => window.verslicer.state.objects.length >= n && !window.verslicer.state.busy, before + files.length);
+  await page.keyboard.press('Escape');
+}
+async function pick(page, word, button) { await page.locator(`.word[data-word=${word}]`).click(); await page.locator(button).click(); }
+async function tell(page, words) { const n = await state(page, () => window.verslicer.state.chat.length); await page.evaluate((w) => { const i = [...document.querySelectorAll('[data-ask] input')].find((x) => x.offsetParent); i.value = w; i.form.requestSubmit(); }, words); await page.waitForFunction((k) => window.verslicer.state.chat.length > k + 1 || window.verslicer.state.proposal, n); }
+const kept = async (page) => { const now = await state(page, () => Date.now()); await page.waitForFunction((t) => window.verslicer.state.kept >= t, now); };
+/** The page and the engine must always mean the same printer. */
+const samePrinter = async (page, name) => assert.deepEqual(await state(page, async () => [window.verslicer.state.printer.preset, (await window.verslicer.engine.call('state')).printer.name]), [name, name]);
 
 const only = process.argv[2];
 const tests = {
@@ -268,6 +310,205 @@ const tests = {
     await page.waitForFunction(() => { const i = window.verslicer.state.objects[0].instances[0]; return i.max[2] - i.min[2] <= 180; });
     step('too large: one press makes it fit');
     await page.context().close();
+  },
+
+  // What a review found: each step used to lose or mix up something.
+  async jobs() {
+    const page = await visit({ locale: 'en-US', serviceWorkers: 'block' }); // it would answer before the blocked requests below
+    await choose(page, 'Bambu Lab P1S');
+    await add(page, cube('one.stl'));
+    await choose(page, 'Bambu Lab A1 mini');
+    await samePrinter(page, 'Bambu Lab A1 mini 0.4 nozzle');
+    await page.keyboard.press('Control+z');
+    await shows(page, '#sentence', /P1S/);
+    await samePrinter(page, 'Bambu Lab P1S 0.4 nozzle');
+    assert.equal(await state(page, () => window.verslicer.state.objects.length), 1);
+    step('undo of a printer change keeps page and engine together');
+
+    await page.route('**/profiles/Prusa.json*', (r) => r.abort());
+    await choose(page, 'Prusa MK4S');
+    await samePrinter(page, 'Bambu Lab P1S 0.4 nozzle');
+    await page.unroute('**/profiles/Prusa.json*');
+    step('a printer that cannot be loaded is not shown as chosen');
+
+    await page.locator('.word[data-word=filament]').click();
+    await page.locator('[data-addfilament]').click();
+    await page.waitForFunction(() => window.verslicer.state.es.filaments.length === 2);
+    await page.locator('#pop [data-slot="1"]').click();
+    await page.waitForFunction(() => window.verslicer.state.slot === 1);
+    await state(page, async () => { const f = window.verslicer.state.presets.filament.find((x) => x.compatible && x.alias === 'Bambu PETG HF'); document.querySelector('#popList').innerHTML = `<li><button type="button" data-filament="${f.name}">x</button></li>`; });
+    await page.locator('#popList [data-filament]').click();
+    await page.waitForFunction(() => /PETG/.test(window.verslicer.state.es.filament));
+    await page.keyboard.press('/');
+    await page.locator('#q').fill('nozzle_temperature');
+    await page.locator('#o-nozzle_temperature').fill('251');
+    await page.locator('#o-nozzle_temperature').press('Enter');
+    await page.waitForFunction(() => String([window.verslicer.state.cfg.filament.nozzle_temperature].flat()[0]) === '251');
+    await page.keyboard.press('Escape');
+    await page.locator('.word[data-word=filament]').click();
+    await page.locator('#pop [data-slot="0"]').click();
+    await page.locator('#infoBody [value=no]').click();
+    assert.equal(await state(page, () => String([window.verslicer.state.cfg.filament.nozzle_temperature].flat()[0])), '251');
+    await page.keyboard.press('Escape');
+    step('looking at another spool asks before unsaved changes go');
+
+    const look = () => state(page, async () => { const s = window.verslicer.state, e = await window.verslicer.engine.call('state'); return { slot: s.slot, filament: e.filament, spools: e.filaments, temperature: String([(await window.verslicer.engine.call('config', { scope: 'filament' })).nozzle_temperature].flat()[0]), walls: s.cfg.print.wall_loops, supports: s.cfg.print.enable_support, objects: s.objects.map((o) => o.instances.map((i) => [i.plate, ...i.offset.map(Math.round)])) }; });
+    await page.locator('[data-tool=objects]').click();
+    await page.locator('[data-addplate]').click();
+    await page.waitForFunction(() => window.verslicer.state.plates.length === 2);
+    await add(page, cube('two.stl', 25));
+    await pick(page, 'support', '[data-choice="support:tree"]');
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.enable_support === '1');
+    const before = await look();
+    assert.deepEqual(before.objects.map((o) => o[0][0]), [0, 1]);
+    await page.locator('#foot [data-slice]').click();
+    await page.waitForFunction(() => window.verslicer.state.progress.percent > 0 || window.verslicer.state.phase !== 'slicing');
+    if (await page.locator('#foot [data-cancel]').count()) await page.locator('#foot [data-cancel]').click();
+    await idle(page);
+    assert.deepEqual(await look(), before);
+    step('cancel brings back both plates and the edited spool');
+
+    await kept(page).catch(() => {});
+    await page.reload();
+    await page.locator('[data-recent]').click();
+    await idle(page);
+    assert.deepEqual(await look(), before);
+    await samePrinter(page, 'Bambu Lab P1S 0.4 nozzle');
+    step('so does opening the last job');
+
+    await slice(page);
+    await pick(page, 'purpose', '[data-purpose=functional]');
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.wall_loops === '4');
+    const undo = await state(page, () => window.verslicer.state.es.undo);
+    await state(page, () => { document.querySelector('#foot [data-slice]').click(); return new Promise((r) => { const wait = () => { const b = document.querySelector('#foot [data-cancel]'); if (b) { b.click(); r(); } else setTimeout(wait, 1); }; wait(); }); });
+    await idle(page);
+    assert.equal(await state(page, () => window.verslicer.state.cfg.print.wall_loops), '4');
+    assert.equal(await state(page, () => window.verslicer.state.es.undo), undo);
+    step('cancel at once loses nothing, not even undo');
+
+    await page.locator('[data-view=prepare]').click();
+    await page.locator('[data-tool=objects]').click();
+    await state(page, () => { window.verslicer.stage.select([], true); window.verslicer.state.selected = []; });
+    await page.keyboard.press('0');
+    const [x, y] = await state(page, () => { const i = window.verslicer.state.objects[1].instances[0], [a, b] = window.verslicer.stage.project([(i.min[0] + i.max[0]) / 2, (i.min[1] + i.max[1]) / 2, i.max[2]]), r = document.querySelector('#view').getBoundingClientRect(); return [r.left + a, r.top + b]; });
+    await page.mouse.click(x, y);
+    await page.waitForFunction(() => window.verslicer.state.selected.length === 1, undefined, { timeout: 5000 });
+    step('models can still be picked after slicing');
+
+    await page.locator('.word[data-word=layer]').click();
+    const other = await state(page, () => [...document.querySelectorAll('#pop [data-process]')].find((b) => b.getAttribute('aria-pressed') !== 'true').dataset.process);
+    await page.locator(`#pop [data-process="${other}"]`).click();
+    await page.waitForFunction((n) => window.verslicer.state.es.print === n, other);
+    assert.deepEqual(await state(page, () => [window.verslicer.state.cfg.print.enable_support, window.verslicer.state.cfg.print.wall_loops]), ['1', '4']);
+    step('another layer height keeps the other settings');
+    await page.context().close();
+  },
+
+  async words() {
+    const page = await visit({ locale: 'en-US' });
+    await choose(page, 'Bambu Lab P1S');
+    await add(page, cube('one.stl'), cube('two.stl', 30));
+    const sizes = () => state(page, () => window.verslicer.state.objects.map((o) => Math.round(o.instances[0].max[2] - o.instances[0].min[2])));
+    await tell(page, 'scale 200%');
+    await shows(page, '#panel, body', /several models/);
+    assert.deepEqual(await sizes(), [20, 30]);
+    await tell(page, "don't delete the model");
+    assert.equal((await sizes()).length, 2);
+    step('nothing happens to an unnamed or a refused model');
+
+    await add(page, cube('1.stl', 1));
+    await page.locator('#toast button').click();
+    await page.waitForFunction(() => window.verslicer.state.objects.length === 3 && window.verslicer.state.objects[2].instances[0].max[2] > 25);
+    assert.deepEqual(await sizes(), [20, 30, 25]);
+    step('inches: only the new model grows');
+
+    // a file without a model, and one that stops the engine
+    await page.locator('#file').setInputFiles({ name: 'broken.stl', mimeType: 'model/stl', buffer: Buffer.from('not a model') });
+    await shows(page, '#toast', /empty or damaged/);
+    await kept(page).catch(() => {});
+    await state(page, () => { const e = window.verslicer.engine, call = e.call.bind(e); e.call = (name, args) => (name === 'arrange' ? Promise.reject(Object.assign(new Error('Aborted()'), { code: 'crashed' })) : call(name, args)); window.restarts = 0; const restart = e.restart.bind(e); e.restart = () => { window.restarts++; delete e.call; return restart(); }; });
+    await page.locator('[data-tool=arrange]').click();
+    await page.waitForFunction(() => window.restarts === 1 && !window.verslicer.state.busy && window.verslicer.state.objects.length === 3);
+    await page.locator('[data-tool=arrange]').click();
+    await page.waitForFunction(() => window.verslicer.state.es.undo > 0);
+    step('a stopped engine is replaced and works on');
+    await page.context().close();
+
+    // links
+    const job = (o) => `#job=${Buffer.from(JSON.stringify(o)).toString('base64url')}`;
+    for (const query of [job(null), job({ p: 'constructor', s: 5 }), job([1])]) {
+      const p = await visit({ locale: 'en-US' }, query);
+      await p.waitForFunction(() => window.verslicer.state.engineReady);
+      await p.context().close();
+    }
+    const asked = await visit({ locale: 'en-US' }, '?model=https://models.example/100%25%.stl');
+    await shows(asked, '#infoBody', /models\.example/);
+    await asked.locator('#infoBody [value=no]').click();
+    await asked.context().close();
+    step('odd links are harmless, and a download names its site');
+
+    // the page data fails once
+    const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' }), slow = await context.newPage();
+    let first = true;
+    await slow.route('**/printers.json*', (r) => { if (first) { first = false; return r.abort(); } return r.continue(); });
+    await slow.goto(site);
+    await slow.locator('[data-retry]').click();
+    await slow.waitForFunction(() => window.verslicer.state.engineReady, undefined, { timeout: 60_000 });
+    await context.close();
+    step('"Try again" works after a lost connection');
+  },
+
+  async projects() {
+    // two spools on another printer of the same brand, and of a brand this page has not loaded yet
+    for (const [printer, brand, spool] of [['Bambu Lab A1', 'BBL', 'Bambu PETG HF'], ['Prusa MK4S', 'Prusa', 'Prusa Generic PETG']]) {
+      const maker = await visit({ locale: 'en-US' });
+      await choose(maker, printer);
+      await add(maker, cube('one.stl'), cube('two.stl', 25));
+      const made = await maker.evaluate(async (alias) => {
+        const { engine, state } = window.verslicer, name = state.presets.filament.find((f) => f.compatible && f.alias.startsWith(alias)).name;
+        await engine.call('set_filament_count', { count: 2 });
+        await engine.call('select_filament', { slot: 1, name });
+        await engine.call('set_color', { slot: 1, color: '#123456' });
+        await engine.call('set_options', { scope: 'print', values: { wall_loops: 6 } });
+        await engine.call('set_object_options', { object: state.objects[1].id, values: { extruder: 2 } });
+        const bytes = await engine.send('exportFile', { command: 'export_3mf', path: '/work/x.3mf', args: { gcode: false } }), now = await engine.call('state');
+        return { bytes: [...bytes], filaments: now.filaments, colors: now.colors, print: now.print };
+      }, spool);
+      await maker.context().close();
+      const reader = await visit({ locale: 'en-US' });
+      await choose(reader, 'Bambu Lab P1S');
+      await reader.locator('#file').setInputFiles({ name: 'x.3mf', mimeType: 'model/3mf', buffer: Buffer.from(made.bytes) });
+      await reader.locator('#infoBody [value=yes]').click();
+      await idle(reader);
+      await samePrinter(reader, `${printer} 0.4 nozzle`);
+      const got = await reader.evaluate(async () => { const s = await window.verslicer.engine.call('state'); return { filaments: s.filaments, colors: s.colors, walls: window.verslicer.state.cfg.print.wall_loops, print: s.print }; });
+      assert.deepEqual(got, { filaments: made.filaments, colors: made.colors, walls: '6', print: made.print }, brand);
+      await reader.context().close();
+    }
+    step('projects bring their printer, every spool and their settings');
+  },
+
+  async release() {
+    const old = await visit({ locale: 'en-US' });
+    await choose(old, 'Bambu Lab P1S');
+    await add(old, cube('one.stl'));
+    await old.waitForFunction(() => window.verslicer.state.offline);
+    release = 2; asked = [];
+    const fresh = await old.context().newPage();
+    fresh.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    await fresh.goto(site);
+    await fresh.waitForFunction(() => window.verslicer.state.engineReady);
+    assert.ok(asked.some((u) => u.includes('verslicer.wasm?v=newrelease00')), 'the new page loads the new engine');
+    assert.ok(asked.some((u) => u.includes('printers.json?v=newrelease00')), 'and the new profiles');
+    step('a new release never runs on old files');
+    await old.bringToFront();
+    await old.locator('#foot [data-slice]').click();
+    await old.waitForFunction(() => window.verslicer.state.progress.percent > 0 || window.verslicer.state.phase !== 'slicing');
+    await old.evaluate(() => window.verslicer.engine.restart());
+    assert.ok(await old.evaluate(() => window.verslicer.engine.call('version')));
+    step('a tab from before the release can still restart its engine');
+    release = 1;
+    await old.context().close();
   },
 
   async phone() {

@@ -5,7 +5,15 @@
 const n = (s) => Number(String(s).replace(',', '.'));
 const has = (text, re) => re.test(text);
 
-const OFF = /(꺼|끄|빼|없애|없이|제거|하지\s*마|말고|안\s*(써|넣|해|할)|\boff\b|\bno\b|without|disable|remove|don'?t|turn off)/i;
+const OFF = /(꺼|끄|빼|없애|없이|제거|지워|지우|필요\s*없|하지\s*마|말고|안\s*(써|넣|해|할)|\boff\b|\bno\b|\bnot\b|without|disable|remove|delete|cancel|don'?t|turn off)/i;
+/** Is this thing to be switched off? Only the part of the sentence that names it counts. */
+const isOff = (text, name) => OFF.test(text.split(/,|(?<=[끄켜빼넣하]고)\s|\s(?:but|and)\s/i).find((part) => name.test(part)) ?? text);
+
+/** "Don't slice", "자르지 마": the thing named is not to be done. Taken out before looking for actions. */
+const REFUSED = [
+  /\b(?:don'?t|do not|never|without|not)\s+(?:\w+\s+){0,2}?(?:slic\w*|delet\w*|remov\w*|cut\w*|rotat\w*|turn\w*(?!\s+o)|scal\w*|resiz\w*|arrang\w*|mov\w*|copy\w*|duplicat\w*|repair\w*|center\w*)[^,.;]*?(?=[,.;]|\s(?:but|and|just|only)\s|$)/gi,
+  /(?:[^\s,.]+\s+){0,1}[^\s,.]*(?:슬라이스|썰|자르|잘라|삭제|지우|돌리|회전|기울이|키우|줄이|복사|복제|배치|정렬|눕히|수리)\s*(?:하)?지\s*(?:는\s*)?(?:마세요|마라|마|말고|말아\s*줘|말아|말)/g,
+];
 
 const PURPOSE_WORDS = [
   ['vase', /꽃병|화병|vase/i], ['toy', /장난감|완구|\btoy/i], ['gift', /선물|\bgift|전시/i],
@@ -38,6 +46,7 @@ export const SYMPTOMS = [
 
 /** Direct "name + number" requests. */
 const NUMBERS = [
+  { key: 'initial_layer_print_height', scope: 'print', re: /(?:첫\s*(?:층|레이어)|초기\s*(?:층|레이어)|(?:first|initial) layer)(?:\s*(?:높이|두께|height|thickness))?[^\d]{0,8}(0?\.\d+)\s*(?:mm|미리)?/i, to: (v) => (v >= 0.04 && v <= 1.2 ? v : null) },
   { key: 'sparse_infill_density', scope: 'print', re: /(?:채우기|인필|내부\s*채움|속\s*채움|infill)[^\d]{0,14}(\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로|percent)?|(\d+(?:\.\d+)?)\s*(?:%|percent)\s*infill/i, to: (v) => (v <= 100 ? `${v}%` : null) },
   { key: 'wall_loops', scope: 'print', re: /(?:벽|외벽\s*수|wall(?:s| loops)?|perimeters?)[^\d]{0,10}(\d+)\s*(?:개|겹|줄|loops?|walls?)?(?!\s*(?:mm|\.|%))|(\d+)\s*(?:walls|perimeters)/i, to: (v) => (v >= 1 && v <= 20 ? v : null) },
   { key: 'layer_height', scope: 'print', re: /(?:층|레이어|layer)(?:\s*(?:높이|두께|height|thickness))?[^\d]{0,8}(0?\.\d+)|(0?\.\d+)\s*(?:mm|미리)?\s*(?:층|레이어|layer)/i, to: (v) => (v >= 0.04 && v <= 1.2 ? v : null) },
@@ -70,7 +79,8 @@ export function understand(raw) {
   if (/^(되돌려|되돌리|취소|실행\s*취소|원래대로|undo|revert)/i.test(text)) return { kind: 'plan', changes, actions: [{ type: 'undo' }] };
 
   // Numbers first: they are the most specific.
-  let rest = text;
+  const wanted = REFUSED.reduce((s, re) => s.replace(re, ' '), text).replace(/\s+/g, ' ').trim();
+  let rest = wanted;
   for (const r of NUMBERS) {
     const m = r.re.exec(rest);
     if (!m) continue;
@@ -89,14 +99,19 @@ export function understand(raw) {
     actions.push({ type: 'rotate', axis, degrees: n(m[1]) });
     rest = rest.replace(m[0], ' ');
   }
-  if (/(크기|키워|키우|줄여|줄이|축소|확대|scale|resize|bigger|smaller|배로)/i.test(rest) && !/삼각형|triangle/i.test(rest)) {
-    if ((m = /(\d+(?:\.\d+)?)\s*(?:%|퍼센트|percent)/i.exec(rest))) actions.push({ type: 'scale', factor: n(m[1]) / 100 });
+  if (/(크기|키워|키우|크게|작게|줄여|줄이|축소|확대|scale|resize|bigger|larger|smaller|shrink|enlarge|배로)/i.test(rest) && !/삼각형|triangle/i.test(rest)) {
+    if ((m = /(to\s+)?(\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로|percent)\s*(으?로)?/i.exec(rest))) {
+      // "20% bigger" adds to the size, "to 50%" and "120%" name the new one.
+      const v = n(m[2]) / 100, by = v < 1 && !m[1] && !m[3];
+      const less = by && /(줄여|줄이|축소|작게|smaller|scale (it )?down|reduce|shrink)/i.test(rest), more = by && /(키워|키우|확대|크게|bigger|larger|scale (it )?up|enlarge)/i.test(rest);
+      actions.push({ type: 'scale', factor: Number((less ? 1 - v : more ? 1 + v : v).toFixed(4)) });
+    }
     else if ((m = /(\d+(?:\.\d+)?)\s*(?:배|x\b|times)/i.exec(rest))) actions.push({ type: 'scale', factor: n(m[1]) });
     else if (/(두\s*배|twice|double)/i.test(rest)) actions.push({ type: 'scale', factor: 2 });
     else if (/(절반|반으로|half)/i.test(rest)) actions.push({ type: 'scale', factor: 0.5 });
     else if ((m = /(\d+(?:\.\d+)?)\s*(mm|cm|미리|센티)/i.exec(rest))) actions.push({ type: 'height', mm: n(m[1]) * (/cm|센티/i.test(m[2]) ? 10 : 1), axis: /(가로|너비|폭|width)/i.test(rest) ? 'x' : /(세로|깊이|depth)/i.test(rest) ? 'y' : 'z' });
     if (actions.some((x) => x.type === 'scale' && !(x.factor > 0.005 && x.factor <= 100))) return { kind: 'none' };
-    if (actions.some((x) => x.type === 'scale' || x.type === 'height')) rest = rest.replace(/(크기|키워|키우|줄여|줄이|축소|확대|scale|resize|bigger|smaller|half|절반|반으로)/gi, ' ');
+    if (actions.some((x) => x.type === 'scale' || x.type === 'height')) rest = rest.replace(/(크기|키워|키우|크게|작게|줄여|줄이|축소|확대|scale|resize|bigger|larger|smaller|shrink|enlarge|half|절반|반으로)/gi, ' ');
   }
   if ((m = /(\d+)\s*(?:개|벌|copies|copy|times)/i.exec(rest)) && /(복사|복제|늘려|만들어|뽑아|출력|더|cop(y|ies)|duplicate|clone)/i.test(rest)) {
     const count = Math.min(200, n(m[1]));
@@ -105,22 +120,22 @@ export function understand(raw) {
   if (/(눕혀|눕히|바닥에\s*맞|방향.*(잡|맞춰|바꿔)|auto[- ]?orient|lay (it )?(flat|down)|best orientation)/i.test(rest) && !actions.some((x) => x.type === 'rotate')) actions.push({ type: 'orient' });
   if (/(배치|정렬|나란히|arrange|line (them )?up)/i.test(rest)) actions.push({ type: 'arrange' });
   if (/(가운데|중앙|cent(er|re))/i.test(rest)) actions.push({ type: 'center' });
-  if (/(반으로|둘로|절반으로)\s*(잘라|자르|나눠)|cut (it )?in half|(잘라|자르)/i.test(text) && !/(잘라내지)/.test(text)) actions.push({ type: 'cut' });
+  if (/(반으로|둘로|절반으로)\s*(잘라|자르|나눠)|cut (it )?in half|(잘라|자르)/i.test(wanted)) actions.push({ type: 'cut' });
   if (/(삭제|지워|없애\s*줘|delete|remove) ?(이거|모델|it|this|the model)?/i.test(rest) && /(모델|이거|물체|삭제|지워|delete|remove (it|this|the model))/i.test(rest) && !/(서포트|브림|설정|support|brim|칠|paint)/i.test(rest)) actions.push({ type: 'delete' });
   if (/(구멍|메쉬|mesh).*(메워|수리|고쳐)|repair/i.test(rest)) actions.push({ type: 'repair' });
 
   // Switches
   if (/서포트|지지대|받침|받쳐|\bsupports?\b/i.test(rest)) {
-    if (OFF.test(rest)) add('print', 'enable_support', false);
+    if (isOff(rest, /서포트|지지대|받침|받쳐|\bsupports?\b/i)) add('print', 'enable_support', false);
     else { add('print', 'enable_support', true); add('print', 'support_type', /일반|normal|regular/i.test(rest) ? 'normal(auto)' : 'tree(auto)'); }
   }
   if (/브림|\bbrim\b/i.test(rest) && !changes.some((c) => c.key === 'brim_width')) {
-    if (OFF.test(rest)) add('print', 'brim_type', 'no_brim');
+    if (isOff(rest, /브림|\bbrim\b/i)) add('print', 'brim_type', 'no_brim');
     else { add('print', 'brim_type', 'outer_only'); add('print', 'brim_width', 5); }
   }
-  if (/다림질|ironing/i.test(rest)) add('print', 'ironing_type', OFF.test(rest) ? 'no ironing' : 'top');
+  if (/다림질|ironing/i.test(rest)) add('print', 'ironing_type', isOff(rest, /다림질|ironing/i) ? 'no ironing' : 'top');
   if (/(재봉선|이음새|\bseam)/i.test(rest)) add('print', 'seam_position', /(뒤|back|rear)/i.test(rest) ? 'back' : /(무작위|흩|random)/i.test(rest) ? 'random' : 'aligned');
-  if (/(퍼지|까칠|거친\s*질감|fuzzy)/i.test(rest)) add('print', 'fuzzy_skin', OFF.test(rest) ? 'none' : 'external');
+  if (/(퍼지|까칠|거친\s*질감|fuzzy)/i.test(rest)) add('print', 'fuzzy_skin', isOff(rest, /퍼지|까칠|거친\s*질감|fuzzy/i) ? 'none' : 'external');
   if (/(하나씩|한\s*개씩|순서대로|one (by|at a) (one|time)|by object)/i.test(rest)) add('print', 'print_sequence', 'by object');
   for (const [id, re] of PATTERNS) if (re.test(rest)) { add('print', 'sparse_infill_pattern', id); break; }
 
@@ -129,7 +144,7 @@ export function understand(raw) {
 
   let purpose;
   if (!symptom && !changes.some((c) => c.key === 'layer_height' || c.key === 'sparse_infill_density')) purpose = PURPOSE_WORDS.find(([, re]) => re.test(rest))?.[0];
-  if (/(슬라이스|썰어|\bslice\b)/i.test(text) && !/slicer/i.test(text)) actions.push({ type: 'slice' });
+  if (/(슬라이스|썰어|\bslice\b)/i.test(wanted) && !/slicer/i.test(wanted)) actions.push({ type: 'slice' });
 
   if (!changes.length && !actions.length && !purpose) return { kind: 'none', number: spoken.test(text) };
   return { kind: 'plan', purpose, changes, actions, symptom: symptom?.id };
