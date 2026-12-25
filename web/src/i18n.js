@@ -4,6 +4,7 @@ export const TEXT = {
   badModel: ['이 파일에서 모델을 읽지 못했습니다. 비어 있거나 손상된 것 같습니다.', 'No model could be read from this file. It seems empty or damaged.'], lastPart: ['마지막 남은 부품은 지울 수 없습니다. 모델을 지우세요.', 'The last part cannot be removed. Delete the model instead.'],
   noProfiles: ['프린터 자료를 받지 못했습니다. 인터넷 연결을 확인하고 다시 골라 주세요.', 'The printer’s profiles could not be downloaded. Check your connection and choose it again.'],
   plateOwn: ['플레이트마다 따로 정한 설정(종류, 출력 순서, 꽃병 모드)도 가져왔습니다.', 'Settings made for single plates (type, print order, vase mode) came along too.'], filamentMissing: ['쓰던 필라멘트 설정이 없어졌습니다. 필라멘트를 다시 고르세요.', 'The settings of a filament are gone. Choose the filament again.'],
+  errEdge: ['‘{n}’이(가) 모서리로 서 있어 첫 층이 비어 있습니다. 바닥에 눕히거나 서포트를 켜세요.', '“{n}” stands on an edge, so its first layer is empty. Lay it flat or turn on supports.'], pOtherFilament: ['여기만 다른 필라멘트', 'Another filament here'],
   leftAside: ['{n}개는 자리가 없어 플레이트 옆에 두었습니다. 다른 플레이트로 옮기거나 지우세요.', '{n} did not fit and stand beside the plate. Move them to another plate or delete them.'],
   pauses: ['높이에 맞춘 일시정지나 색 바꾸기 {n}개도 가져왔습니다.', 'Pauses and colour changes by height came along: {n}.'], presetLost: ['이 프로필을 찾지 못해 다른 것으로 바꿨습니다: {n}', 'These profiles were not found and were replaced: {n}'],
   offline: ['인터넷에 연결되어 있지 않아 이 파일을 열 수 없습니다.', 'This file cannot be opened without an internet connection.'], aiFailed: ['하지 못했습니다. 바뀐 것은 없습니다.', 'That did not work. Nothing was changed.'],

@@ -309,7 +309,7 @@ const wanted = process.argv[2], cases = {
     assert.deepEqual(r.warnings.filter((w) => /tower|conflict/.test(w.text)), []);
   },
   async 'a job on the second filament gets its temperatures'() {
-    for (const [printer, vendor, type] of [['Prusa MK4S 0.4 nozzle', 'Prusa', 'ABS'], ['Prusa CORE One L 0.4 nozzle', 'Prusa', 'PETG'], ['Raise3D Pro3 0.4 nozzle (Dual)', 'Raise3D', 'PETG'], ['Anker M5 0.4 nozzle', 'Anker', 'ABS'], ['Anycubic Kobra X 0.4 nozzle', 'Anycubic', 'PETG']])
+    for (const [printer, vendor, type] of [['Prusa MK4S 0.4 nozzle', 'Prusa', 'ABS'], ['Prusa CORE One L 0.4 nozzle', 'Prusa', 'PETG'], ['Raise3D Pro3 0.4 nozzle (Dual)', 'Raise3D', 'PETG'], ['Anker M5 0.4 nozzle', 'Anker', 'ABS'], ['Lulzbot Taz 6 0.5 nozzle', 'Lulzbot', 'ABS'], ['Lulzbot Taz 4 or 5 0.5 nozzle', 'Lulzbot', 'ABS'], ['Raise3D Pro3 0.4 nozzle (Right)', 'Raise3D', 'PETG'], ['Raise3D Pro3 Plus 0.4 nozzle (Left)', 'Raise3D', 'PETG'], ['Anycubic Kobra X 0.4 nozzle', 'Anycubic', 'PETG']])
       for (const slot of [1, 2]) {
         const e = await start(printer, vendor);
         e.call('set_filament_count', { count: 2 });
@@ -376,6 +376,51 @@ const wanted = process.argv[2], cases = {
     f.call('undo');
     slice(f);
     assert.match(f.header('nozzle_temperature'), /,227$/);
+  },
+  async 'an unused second filament does not heat the bed'() {
+    const e = await start('Raise3D Pro3 0.4 nozzle (Dual)', 'Raise3D');
+    e.call('set_filament_count', { count: 2 });
+    e.call('select_filament', { slot: 1, name: e.call('presets').filament.find((f) => f.compatible && f.type === 'ABS').name });
+    cube(e, 15, 1);
+    slice(e);
+    const beds = [...e.m.FS.readFile('/work/plate.gcode', { encoding: 'utf8' }).matchAll(/^M1[49]0 S(\d+)/gm)].map((m) => Number(m[1]));
+    assert.ok(Math.max(...beds) < 70, beds.join());
+  },
+  async 'deleting a preset leaves the others selected'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle');
+    e.call('set_filament_count', { count: 2 });
+    const [pla] = e.call('state').filaments, print = e.call('state').print, abs = e.filament('Generic ABS');
+    e.call('select_filament', { slot: 1, name: abs });
+    e.call('save_preset', { scope: 'filament', name: 'A mine', slot: 1 });
+    e.call('save_preset', { scope: 'print', name: '0.10 mine' });
+    e.call('select_print', { name: print });
+    e.call('select_filament', { slot: 0, name: pla });
+    e.call('set_options', { scope: 'print', values: { wall_loops: 5 } });
+    assert.equal(e.call('delete_preset', { scope: 'print', name: '0.10 mine' }).changed, false);
+    assert.equal(e.call('state').print, print);
+    assert.deepEqual(e.call('state').dirty.print.changed, ['wall_loops']);
+    e.call('reset_options', { scope: 'print' });
+    assert.equal(e.call('state').print, print);
+    const now = e.call('delete_preset', { scope: 'filament', name: 'A mine' });
+    assert.deepEqual([now.changed, now.filament, now.filaments], [true, pla, [pla, abs]]);
+  },
+  async 'a model on its edge is named'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle'), object = cube(e, 30, 1), [o] = e.call('objects').objects;
+    e.call('transform', { object, instance: o.instances[0].id, rotation: [Math.PI / 6, 0, 0] });
+    const r = e.call('slice');
+    assert.deepEqual([r.done, r.error, r.objects], [false, 'empty_first_layer', ['cube']]);
+  },
+  async 'every setting survives being read and written back'() {
+    for (const printer of ['Bambu Lab H2D 0.4 nozzle', 'Bambu Lab P1S 0.4 nozzle']) {
+      const e = await start(printer);
+      cube(e, 15, 1, [150, 150]);
+      for (const scope of ['printer', 'print', 'filament']) {
+        const before = e.call('config', { scope });
+        for (const [key, value] of Object.entries(before)) try { e.call('set_options', { scope, values: { [key]: value }, force: true }); } catch (error) { assert.fail(`${key}: ${error.message}`); }
+        assert.deepEqual(e.call('config', { scope }), before, `${printer} ${scope}`);
+      }
+      slice(e);
+    }
   },
 };
 const first = (v) => (Array.isArray(v) ? v[0] : v);

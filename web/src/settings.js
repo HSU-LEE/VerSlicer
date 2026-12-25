@@ -75,7 +75,7 @@ function field(r) {
   if (d.multiline || d.code) return `<textarea class="code" rows="5" spellcheck="false" ${data}>${esc(v)}</textarea>`;
   if (d.color) return `<div class="field"><input type="color" ${data} value="${/^#[0-9a-f]{6}/i.test(v) ? v.slice(0, 7) : '#ffffff'}"></div>`;
   const whole = /^point/.test(d.type) || d.one_string;
-  const percent = /^percent/.test(d.type), text = whole && Array.isArray(raw) ? raw.join(', ') : percent ? v.replace('%', '') : v;
+  const percent = /^percent/.test(d.type), text = whole && Array.isArray(raw) ? raw.join(d.type === 'points_groups' ? '#' : ', ') : percent ? v.replace('%', '') : v;
   const unit = percent ? '%' : tr(d.unit ?? '').split('\n')[0];
   const numeric = /^(float|int|percent)/.test(d.type);
   return `<div class="field"><input ${data} ${numeric ? 'inputmode="decimal"' : ''} ${whole ? 'data-whole' : ''} autocomplete="off" value="${esc(text === 'nil' ? '' : text)}" ${d.nullable ? `placeholder="${t('inherit')}"` : ''} ${d.readonly ? 'readonly' : ''}>${unit && unit.length < 9 && !(d.type.startsWith('float_or') || d.type.startsWith('floats_or')) ? `<span>${esc(unit)}</span>` : ''}</div>`;

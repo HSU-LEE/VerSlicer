@@ -82,8 +82,11 @@ export function filamentRows(query) {
 export const popContent = {
   printer() {
     const cur = S.printers.find((p) => p.model === S.printer?.model && p.vendor === S.printer?.vendor);
+    const own = S.printerReady && cur ? S.presets.printer.filter((p) => p.user && p.model === cur.model) : [];
+    // Several variants can have the same nozzle: then their full names tell them apart.
+    const variants = cur ? [...cur.variants.map((v) => ({ ...v, label: cur.variants.filter((x) => x.nozzle === v.nozzle).length > 1 ? v.preset.replace(cur.model, '').trim() : t('nozzle', { n: v.nozzle }) })), ...own.map((p) => ({ preset: p.name, label: `${p.alias} (${t('mine')})` }))] : [];
     const plates = S.defs.curr_bed_type, showPlates = S.printerReady && plates && S.es.printer.multi_beds;
-    return `${S.printerReady && cur ? `<div class="pop-row">${cur.variants.length > 1 ? `<div class="seg seg-wrap" role="group">${cur.variants.map((v) => `<button type="button" data-variant="${esc(v.preset)}" aria-pressed="${v.preset === S.printer.preset}">${esc(t('nozzle', { n: v.nozzle }))}</button>`).join('')}</div>` : ''}${showPlates ? `<label class="line">${t('plateType')}<select id="bedType">${plates.values.map((v, i) => `<option value="${esc(v)}" ${v === S.es.bed_type ? 'selected' : ''}>${esc(tr(plates.labels[i]))}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+    return `${S.printerReady && cur ? `<div class="pop-row">${variants.length > 1 ? `<div class="seg seg-wrap" role="group">${variants.map((v) => `<button type="button" data-variant="${esc(v.preset)}" aria-pressed="${v.preset === S.printer.preset}">${esc(v.label)}</button>`).join('')}</div>` : ''}${showPlates ? `<label class="line">${t('plateType')}<select id="bedType">${plates.values.map((v, i) => `<option value="${esc(v)}" ${v === S.es.bed_type ? 'selected' : ''}>${esc(tr(plates.labels[i]))}</option>`).join('')}</select></label>` : ''}</div>` : ''}
       <div class="search">${icon('search')}<label class="sr" for="pq">${t('findPrinter')}</label><input id="pq" type="search" autocomplete="off" placeholder="${t('findPrinter')}"></div><ul id="popList">${printerRows('')}</ul>`;
   },
   filament() {
@@ -182,6 +185,7 @@ function errorCard() {
   else if (e.code === 'out_of_memory') { text = t('errMemory'); fixes.push(['simplify', t('fixSimplify')]); }
   else if (e.code === 'crashed') text = t('errCrash');
   else if (e.code === 'filament_missing') text = t('filamentMissing');
+  else if (e.code === 'empty_first_layer') { text = t('errEdge', { n: esc([...new Set(e.objects)].join(', ')) }); fixes.push(['orient', t('autoFlat')]); }
   else text = esc(text);
   return `<div class="alert" role="alert"><strong>${t('errT')}</strong>${text}${e.key && S.defs[e.key] ? ` <button type="button" class="btn-text" data-goto="${esc(e.key)}">${t('showSetting')}</button>` : ''}</div>${fixes.map(([id, label]) => `<button type="button" class="btn" data-errfix="${id}">${label}</button>`).join('')}`;
 }
@@ -260,7 +264,7 @@ export function objects() {
       ${o.volumes.length > 1 || o.volumes[0].type !== 'part' ? `<ul class="parts">${o.volumes.map((v) => `<li><span>${esc(v.name)}</span><select data-parttype="${o.id}:${v.id}" aria-label="${esc(v.name)}">${kinds.map(([id, k]) => `<option value="${id}" ${v.type === id ? 'selected' : ''}>${t(k)}</option>`).join('')}</select>${slots(v.extruder, `data-partslot="${o.id}:${v.id}"`, true)}<button type="button" class="btn-icon" data-delpart="${o.id}:${v.id}" aria-label="${t('del')} ${esc(v.name)}">${icon('trash')}</button></li>`).join('')}</ul>` : ''}
       <p class="hint">${t('triangles', { n: o.triangles.toLocaleString() })}${o.open_edges ? `, <span class="risk">${L(['열린 모서리', 'open edges'])} ${o.open_edges}</span>` : ''}</p>
       <div class="obj-tools"><button type="button" class="btn" data-obj="copy">${t('addCopy')}</button><button type="button" class="btn" data-obj="split">${t('splitObj')}</button><button type="button" class="btn" data-obj="parts">${t('splitParts')}</button>${o.open_edges ? `<button type="button" class="btn" data-obj="repair">${t('repair')}</button>` : ''}<button type="button" class="btn" data-obj="simplify">${t('simplify')}</button><button type="button" class="btn" data-obj="stl">${t('exportStl')}</button><button type="button" class="btn" data-obj="settings">${t('forThis')} ${L(['설정', 'settings'])}</button></div>
-      <label class="line">${t('addPart')}<select data-addpart="${o.id}"><option value="">…</option>${kinds.slice(1).map(([id, k]) => `<option value="${id}">${t(k)}</option>`).join('')}</select></label>
+      <label class="line">${t('addPart')}<select data-addpart="${o.id}"><option value="">…</option>${kinds.slice(1).filter(([id]) => id !== 'modifier' || many).map(([id, k]) => `<option value="${id}">${t(id === 'modifier' ? 'pOtherFilament' : k)}</option>`).join('')}</select></label>
       ${S.plates.length > 1 ? `<label class="line">${t('moveTo')}<select data-toplate="${o.id}">${S.plates.map((_, i) => `<option value="${i}" ${i === S.plate ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>` : ''}` : ''}</section>`;
   }).join('')}
     <section class="obj-more"><h3>${t('shapes')}</h3><div class="obj-tools">${['cube', 'cylinder', 'sphere', 'cone'].map((k) => `<button type="button" class="btn" data-shape="${k}">${t(k)}</button>`).join('')}</div>

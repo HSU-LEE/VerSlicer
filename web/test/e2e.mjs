@@ -680,6 +680,35 @@ const tests = {
     await slice(page);
     assert.equal(await page.locator('#foot [data-export]').isEnabled(), true);
     step('a failed plate does not spoil the others');
+    // to another plate: beside what is there
+    await page.locator('[data-view=prepare]').click();
+    if (!await page.locator('#objList').isVisible()) await page.locator('[data-tool=objects]').click();
+    if (!await page.locator('#objList [data-toplate]').isVisible()) await page.locator('#objList [data-pickobj]').first().click();
+    await page.locator('#objList [data-toplate]').selectOption({ value: '1' });
+    await page.waitForFunction(() => window.verslicer.state.objects.every((o) => o.instances[0].plate === 1));
+    const apart = () => page.evaluate(() => { const [a, b] = window.verslicer.state.objects.map((o) => o.instances[0]); return a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[1] <= b.min[1] || b.max[1] <= a.min[1]; });
+    assert.ok(await apart());
+    step('a model moved to another plate finds a free place');
+    // an own printer preset stays the choice
+    const model = await page.evaluate(() => window.verslicer.state.printer.model);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('/');
+    await page.locator('#q').fill('retraction_length');
+    await page.locator('#o-retraction_length').fill('1.1');
+    await page.locator('#o-retraction_length').press('Enter');
+    await page.waitForFunction(() => window.verslicer.state.es.dirty.printer.changed.includes('retraction_length'));
+    await page.locator('[data-savepreset]').click();
+    await page.locator('#presetForm [name=printer]').fill('My P1S');
+    await page.locator('#presetForm .btn-yes').click();
+    await page.waitForFunction(() => window.verslicer.state.printer.preset === 'My P1S');
+    await page.reload();
+    await calm(page);
+    assert.deepEqual(await page.evaluate(async () => [window.verslicer.state.printer.model, (await window.verslicer.engine.call('state')).printer.name, String([window.verslicer.state.cfg.printer.retraction_length].flat()[0])]), [model, 'My P1S', '1.1']);
+    await page.locator('.word[data-word=printer]').click();
+    await page.locator('#pop [data-variant="Bambu Lab P1S 0.4 nozzle"]').click();
+    await calm(page);
+    await samePrinter(page, 'Bambu Lab P1S 0.4 nozzle');
+    step('an own printer preset can be saved, kept and left');
     await page.context().close();
   },
 

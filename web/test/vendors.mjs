@@ -43,6 +43,15 @@ for (const id of ids) {
       // As a command of its own, or as a value for the printer's own start macro. Pellet printers heat zone by zone.
       if (!new RegExp(`(?<![\\d.])${nozzle}(?![\\d.])`).test(begin) && !/^M109 /m.test(begin)) throw new Error(`the nozzle is not heated to ${nozzle}`);
       if (bed && !/M1[49]0\b|BED|START/i.test(begin)) throw new Error('the bed is not heated');
+      if (s.printer.nozzles.length > 1 && !s.printer.bbl && !/START/i.test(begin)) { // the tool that prints is the one that was heated
+        let tool = 0, hot = new Set();
+        for (const line of gcode.split('\n')) {
+          const t = /^T(\d)\b/.exec(line), h = /^M10[49]\b(?=.*[SR](\d+))(?:.*T(\d))?/.exec(line);
+          if (t) tool = Number(t[1]);
+          else if (h) hot[Number(h[1]) > 150 ? 'add' : 'delete'](Number(h[2] ?? tool));
+          else if (/^G1 X.*E\d*\.?\d+/.test(line) && !hot.has(tool)) throw new Error(`prints with tool ${tool}, which is cold`);
+        }
+      }
       if (s.print === 'Default Setting') throw new Error('no print profile fits this nozzle: see NO_PROFILE in scripts/build-data.mjs');
       good++;
     } catch (e) {

@@ -124,7 +124,7 @@ const char* type_name(ConfigOptionType t)
     case coPercent: return "percent";         case coPercents: return "percents";
     case coFloatOrPercent: return "float_or_percent"; case coFloatsOrPercents: return "floats_or_percents";
     case coPoint: return "point";             case coPoints: return "points";
-    case coPoint3: return "point3";
+    case coPoint3: return "point3";           case coPointsGroups: return "points_groups";
     case coBool: return "bool";               case coBools: return "bools";
     case coEnum: return "enum";               case coEnums: return "enums";
     default: return "other";
@@ -381,19 +381,19 @@ private:
     {
         ConfigSubstitutionContext subst(ForwardCompatibilitySubstitutionRule::Disable);
         std::string               text;
+        const ConfigOptionDef*    def = print_config_def.get(key);
+        if (!def) fail("Unknown setting: " + key);
         if (value.is_string()) text = value.get<std::string>();
         else if (value.is_boolean()) text = value.get<bool>() ? "1" : "0";
         else if (value.is_number_integer()) text = std::to_string(value.get<long long>());
         else if (value.is_number()) { std::ostringstream ss; ss << value.get<double>(); text = ss.str(); }
         else if (value.is_array()) {
             for (const json& v : value) {
-                if (!text.empty()) text += ",";
+                if (!text.empty()) text += def->type == coPointsGroups ? "#" : ",";
                 text += v.is_string() ? v.get<std::string>() : v.is_boolean() ? (v.get<bool>() ? "1" : "0") : v.dump();
             }
         } else fail("Unsupported value for " + key);
 
-        const ConfigOptionDef* def = print_config_def.get(key);
-        if (!def) fail("Unknown setting: " + key);
         ConfigOption* opt = cfg.optptr(key, true);
         if (index >= 0 && opt && opt->is_vector()) {
             std::unique_ptr<ConfigOption> one(opt->clone());
@@ -586,6 +586,7 @@ private:
                 e["type"]   = p.config.opt_string("filament_type", 0u);
                 e["vendor"] = p.config.opt_string("filament_vendor", 0u);
             }
+            if (p.type == Preset::TYPE_PRINTER) e["model"] = p.config.opt_string("printer_model");
             out.push_back(std::move(e));
         }
         return out;
@@ -640,7 +641,7 @@ private:
                           {"mode", d->mode == comSimple ? "simple" : d->mode == comAdvanced ? "advanced" : "expert"}};
                 if (d->nullable) e["nullable"] = true;
                 if (d->multiline || d->full_width) e["multiline"] = true;
-                if (d->readonly) e["readonly"] = true;
+                if (d->readonly || k == "extruder_printable_area") e["readonly"] = true; // the desktop locks it too
                 if (d->is_code) e["code"] = true;
                 if (d->min > -FLT_MAX) e["min"] = d->min;
                 if (d->max < FLT_MAX) e["max"] = d->max;
@@ -1396,14 +1397,26 @@ private:
 
         Model::setExtruderParams(full, int(m_bundle.filament_presets.size()));
         Model::setPrintSpeedTable(full, m_print->config());
-        m_print->process();
-        if (m_print->has_wipe_tower()) {
-            const auto& tower = m_print->wipe_tower_data();
-            const bool  rib   = full.opt_enum<WipeTowerWallType>("wipe_tower_wall_type") == WipeTowerWallType::wtwRib;
-            if (place_tower(rib && tower.bbx.defined ? Vec2d(tower.bbx.size()) : Vec2d(full.opt_float("prime_tower_width"), tower.depth))) m_print->process();
+        try {
+            m_print->process();
+            if (m_print->has_wipe_tower()) {
+                const auto& tower = m_print->wipe_tower_data();
+                const bool  rib   = full.opt_enum<WipeTowerWallType>("wipe_tower_wall_type") == WipeTowerWallType::wtwRib;
+                if (place_tower(rib && tower.bbx.defined ? Vec2d(tower.bbx.size()) : Vec2d(full.opt_float("prime_tower_width"), tower.depth))) m_print->process();
+            }
+            if (m_no_room_for_tower) m_warnings.push_back({{"text", "no_room_for_tower"}, {"critical", true}});
+            m_print->export_gcode(m_gcode_path, &m_result, [this](const ThumbnailsParams& p) { return thumbnails(p); });
+        } catch (const SlicingErrors& e) { // its own text is just "Errors"
+            json                  names = json::array();
+            std::set<std::string> texts;
+            bool                  floats = true;
+            for (const SlicingError& one : e.errors_) {
+                texts.insert(one.what());
+                floats = floats && boost::contains(one.what(), "empty first layer");
+                for (const PrintObject* o : m_print->objects()) if (o->id().id == one.objectId()) names.push_back(o->model_object()->name);
+            }
+            return {{"done", false}, {"error", floats ? std::string("empty_first_layer") : boost::join(texts, " ")}, {"objects", names}};
         }
-        if (m_no_room_for_tower) m_warnings.push_back({{"text", "no_room_for_tower"}, {"critical", true}});
-        m_print->export_gcode(m_gcode_path, &m_result, [this](const ThumbnailsParams& p) { return thumbnails(p); });
         const std::string conflict = m_print->get_conflict_string();
         if (!conflict.empty()) m_warnings.push_back({{"text", conflict}, {"critical", true}});
         const auto& check = m_result.gcode_check_result;
@@ -1749,13 +1762,24 @@ private:
             const Preset*     p   = col.find_preset(a.at("name"));
             if (!p || p->is_system || p->is_default) fail("system_name");
             const std::string parent = p->inherits();
-            const bool        active = col.get_selected_preset_name() == p->name;
-            const std::string name   = p->name;
+            const std::string name = p->name, selected = col.get_selected_preset_name();
+            const DynamicPrintConfig edited = col.get_edited_preset().config;
+            bool changed = selected == name;
             if (!col.delete_preset(name)) fail("delete_failed");
-            if (active && !parent.empty()) col.select_preset_by_name(parent, true);
-            for (std::string& f : m_bundle.filament_presets) if (f == name) f = m_bundle.filaments.get_selected_preset_name();
-            m_bundle.update_compatible(PresetSelectCompatibleType::Always);
-            return state();
+            // The collection remembers the selected preset by its place in the list, and the list just moved.
+            if (!changed) {
+                col.select_preset_by_name(selected, true);
+                col.get_edited_preset().config = edited;
+                col.update_dirty();
+            } else if (col.find_preset(parent)) col.select_preset_by_name(parent, true);
+            if (&col == (PresetCollection*) &m_bundle.filaments)
+                for (std::string& f : m_bundle.filament_presets)
+                    if (f == name) { f = col.find_preset(parent) ? parent : col.get_selected_preset_name(); changed = true; }
+            m_bundle.update_compatible(PresetSelectCompatibleType::Never);
+            if (changed) touch();
+            json now = state();
+            now["changed"] = changed;
+            return now;
         };
 
         c["objects"]   = [this](const json&) { return objects(); };

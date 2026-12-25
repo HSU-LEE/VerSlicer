@@ -266,7 +266,13 @@ async function switchPrinter(wanted, undoable) {
     const fresh = (await loadVendor('OrcaFilamentLibrary')) | (await loadVendor(wanted.vendor));
     if (before && undoable) { await engine.call('snapshot'); taken = true; }
     if (fresh || !S.printerReady) await engine.call('load_profiles');
-    let now = await engine.call('select_printer', { name: wanted.preset });
+    let now;
+    try { now = await engine.call('select_printer', { name: wanted.preset }); } catch (e) {
+      const entry = S.printers.find((p) => p.vendor === wanted.vendor && p.model === wanted.model); // an own preset that is gone
+      if (entry.variants.some((v) => v.preset === wanted.preset)) throw e;
+      wanted = { ...wanted, preset: (entry.variants.find((v) => v.nozzle === '0.4') ?? entry.variants[0]).preset };
+      now = await engine.call('select_printer', { name: wanted.preset });
+    }
     if (before) { // new profiles come with one spool: bring back the others, as many as this printer takes
       now = await engine.call('set_filament_count', { count: before.colors.length });
       for (const [slot, color] of before.colors.slice(0, now.filaments.length).entries()) await engine.call('set_color', { slot, color });
@@ -304,7 +310,8 @@ function syncPrinter() {
   const known = S.printers.find((p) => p.variants.some((v) => v.preset === name)) ?? S.printers.find((p) => p.model === model);
   if (!known) return;
   const variant = known.variants.find((v) => v.preset === name) ?? known.variants.find((v) => Number(v.nozzle) === nozzles[0]) ?? known.variants[0];
-  S.printer = { vendor: known.vendor, model: known.model, preset: variant.preset };
+  const own = S.presets?.printer.some((p) => p.user && p.name === name);
+  S.printer = { vendor: known.vendor, model: known.model, preset: own ? name : variant.preset };
   prefs.set('printer', S.printer);
   showPlate();
 }
@@ -489,7 +496,7 @@ async function saveSession() {
   return { name: S.fileName, date: Date.now(), printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: { print: diff('print'), filament: diff('filament'), printer: diff('printer') }, purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, slot: S.es.filaments[S.slot] === S.es.filament ? S.slot : Math.max(0, S.es.filaments.indexOf(S.es.filament)), modelUrl: S.modelUrl, platesOf: objects.map((o) => o.instances.map((i) => i.plate)), bytes };
 }
 async function restoreSession(s) {
-  await engine.call('select_printer', { name: s.printer.preset });
+  await engine.call('select_printer', { name: s.printer.preset }).catch(() => engine.call('select_printer', { name: S.printer.preset })); // an own preset deleted since
   // The file holds everything, also filaments that exist only in a project. What it cannot tell is which of its values
   // are unsaved changes, and of which preset.
   await engine.send('load', { name: 'session.3mf', bytes: s.bytes, args: { as_project: true, restore: true, replace: true, plates_of: s.platesOf ?? [] } });
@@ -968,6 +975,7 @@ function savePresetDialog() {
       await keepUserPresets();
       await readConfig();
       S.presets = await engine.call('presets');
+      syncPrinter();
       S.purpose = 'plain'; S.purposeKeys = [];
       $('#infoDialog').close();
       toast(t('presetSaved', { n: data.get(scopes[0]).trim() }));
@@ -1040,7 +1048,7 @@ document.addEventListener('click', async (e) => {
   if (d.reset) { if (S.scope === 'object') return change(() => engine.call('set_object_options', { object: selected()[0].object, values: { [d.reset]: null } }), { config: false }); return change(() => engine.call('reset_options', { scope: d.scope, keys: [d.reset] }), { objects: false }); }
   if (has('resetall')) return change(async () => { for (const s of ['print', 'filament', 'printer']) if (S.es.dirty[s].changed.length) await engine.call('reset_options', { scope: s }); S.purpose = 'plain'; S.purposeKeys = []; }, { objects: false, message: t('aiDone') });
   if (has('savepreset')) return savePresetDialog();
-  if (d.delpreset) { const [scope, ...name] = d.delpreset.split(':'); try { await engine.call('delete_preset', { scope, name: name.join(':') }); await keepUserPresets(); await readConfig(); S.presets = await engine.call('presets'); } catch (err) { toast(friendly(err)); } presetsDialog(); return render(); }
+  if (d.delpreset) { const [scope, ...name] = d.delpreset.split(':'); try { const { changed } = await engine.call('delete_preset', { scope, name: name.join(':') }); await keepUserPresets(); await readConfig(); S.presets = await engine.call('presets'); syncPrinter(); syncSlot(); if (changed) { if (S.result) S.stale = true; saveSoon(); } } catch (err) { toast(friendly(err)); } presetsDialog(); return render(); }
   if (has('showall')) { S.showAll = true; return render(); }
   if (d.goto) return goTo(d.goto);
   if (d.fix) {
@@ -1145,7 +1153,7 @@ document.addEventListener('change', async (e) => {
   if (d.objslot) return change(() => engine.call('set_object_options', { object: Number(d.objslot), values: { extruder: n } }), { config: false });
   if (d.partslot) { const [object, volume] = d.partslot.split(':').map(Number); return change(() => engine.call('set_object_options', { object, volume, values: { extruder: n || null } }), { config: false }); }
   if (d.addpart && x.value) { const o = boxOf(selected()); return change(() => engine.call('add_shape', { kind: 'cube', object: Number(d.addpart), type: x.value, name: t({ modifier: 'pModifier', negative: 'pNegative', support_blocker: 'pBlocker', support_enforcer: 'pEnforcer' }[x.value]), size: Math.max(5, Math.min(40, Math.min(...o.max.map((m, i) => m - o.min[i])) / 2)) }), { config: false }); }
-  if (d.toplate) { const object = Number(d.toplate), o = S.objects.find((v) => v.id === object); S.selected = []; return change(async () => { for (const i of o.instances) if (i.plate === S.plate) await engine.call('transform', { object, instance: i.id, plate: n }); }, { config: false }); }
+  if (d.toplate) { const object = Number(d.toplate), o = S.objects.find((v) => v.id === object); S.selected = []; let left = 0; await change(async () => { const here = S.plate, moved = o.instances.filter((i) => i.plate === here).map((i) => i.id); for (const instance of moved) await engine.call('transform', { object, instance, plate: n }); await engine.call('set_plate', { plate: n }); left = await place(moved); await engine.call('set_plate', { plate: here }); }, { config: false }); if (left) toast(t('leftAside', { n: left })); return; }
   if (d.key) return settingInput(x);
 });
 async function settingInput(x) {
@@ -1251,7 +1259,7 @@ async function startEngine() {
 async function loadData() {
   const [printers, layout, ko, size] = await Promise.all([fetchJson('data/printers.json'), fetchJson('data/layout.json'), fetchJson('data/ko.json').catch(() => ({})), fetchJson('engine/size.json').catch(() => ({ wasm: 0 }))]);
   S.printers = printers; S.layout = layout; lang.engine = ko;
-  if (S.printer && !printers.some((p) => p.model === S.printer.model && p.variants.some((v) => v.preset === S.printer.preset))) S.printer = null;
+  if (S.printer && !printers.some((p) => p.vendor === S.printer.vendor && p.model === S.printer.model)) S.printer = null;
   engine = new Engine(BASE, size.wasm, VERSION);
   engine.addEventListener('download', ({ detail }) => { S.download = detail; view.render({ box: null }); });
   engine.addEventListener('compiling', () => { S.compiling = true; render(); });
