@@ -93,6 +93,8 @@ private:
     bool route_orchestrator_reply(const std::string& user_utf8);
     std::string build_send_user_message(const wxString& user_text, const std::string& user_utf8);
     bool route_model_link(const wxString& user_text);
+    // For m_change_request: say that Explain changed nothing, with a button that switches to Change and sends it again.
+    void offer_change(const wxString& why = {});
     bool route_assist_loop(const std::string& user_utf8, bool plate_has_model);
     void dispatch_single_shot_chat(const std::string& user_msg, const std::string& user_utf8);
     void on_models_loaded(const std::vector<std::string>& models, const std::string& error);
@@ -160,6 +162,7 @@ private:
     bool          m_apply_mode{true};         // the user's choice, saved
     bool          m_turn_apply{true};         // what the current message is handled as
     bool          m_only_explain_once{false}; // set while a question is submitted for the user
+    wxString      m_change_request;           // asked for while Explain is selected; offered after the answer
 
     // B3: compact pipeline progress strip (visible only during an active job).
     wxPanel*      m_pipeline_panel{nullptr};

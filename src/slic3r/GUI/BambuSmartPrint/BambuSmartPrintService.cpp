@@ -1058,6 +1058,7 @@ bool BambuSmartPrintService::apply_config_with_workflow(Plater* plater, const Dy
         show_info(plater, warn, _L("Smart Print — Safe mode"));
     }
 
+    const DynamicPrintConfig was = SmartPrintOrchestrator::full_plate_config(plater, &bundle);
     WrittenSettings written;
     for (const BambuSmartPrint::SettingChange& ch : BambuSmartPrint::ConfigSnapshot::diff(before, safe.config)) {
         try {
@@ -1085,14 +1086,10 @@ bool BambuSmartPrintService::apply_config_with_workflow(Plater* plater, const Dy
     publish_settings(plater, bundle, written, false);
 
     // Remember what is in the presets now, so the next suggestions do not adjust it again.
-    std::map<std::string, std::string> values;
-    const DynamicPrintConfig now = SmartPrintOrchestrator::full_plate_config(plater, &bundle);
-    for (const std::string& key : written.keys)
-        if (const ConfigOption* opt = now.option(key))
-            values[key] = opt->serialize();
+    const std::vector<std::string> keys(written.keys.begin(), written.keys.end());
     auto& store = BambuSmartPrint::PrinterLearningStore::instance();
-    store.record_applied_suggestion(printer_id, std::vector<std::string>(written.keys.begin(), written.keys.end()));
-    store.record_applied_values(printer_id, values);
+    store.record_applied_suggestion(printer_id, keys);
+    store.record_applied_values(printer_id, was, SmartPrintOrchestrator::full_plate_config(plater, &bundle), keys);
 
     if (trigger_reslice)
         plater->reslice();

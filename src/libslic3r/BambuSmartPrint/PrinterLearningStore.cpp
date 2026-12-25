@@ -441,18 +441,32 @@ void PrinterLearningStore::record_applied_suggestion(const std::string& printer_
     save();
 }
 
-void PrinterLearningStore::record_applied_values(const std::string& printer_id,
-                                                 const std::map<std::string, std::string>& values)
+// The value of an option, or the values of a list one by one.
+static std::vector<std::string> option_entries(const DynamicPrintConfig& config, const std::string& key)
 {
-    if (values.empty())
-        return;
+    const ConfigOption* opt = config.option(key);
+    if (!opt)
+        return {};
+    if (const auto* list = dynamic_cast<const ConfigOptionVectorBase*>(opt))
+        return list->vserialize();
+    return { opt->serialize() };
+}
+
+static std::string applied_id(const std::string& key, const std::string& value) { return key + "=" + value; }
+
+void PrinterLearningStore::record_applied_values(const std::string& printer_id, const DynamicPrintConfig& was,
+                                                 const DynamicPrintConfig& now, const std::vector<std::string>& keys)
+{
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         PrinterLearningProfile& p = m_profiles[printer_id];
         p.printer_id = printer_id;
-        for (const auto& [key, value] : values) {
-            const auto it = p.setting_adjustments.find(smart_print_lesson_name(key));
-            p.applied_settings[key] = { value, it == p.setting_adjustments.end() ? 0.f : it->second };
+        for (const std::string& key : keys) {
+            const auto                     it     = p.setting_adjustments.find(smart_print_lesson_name(key));
+            const std::vector<std::string> before = option_entries(was, key), after = option_entries(now, key);
+            for (size_t n = 0; n < after.size(); ++n)
+                if (n >= before.size() || before[n] != after[n])
+                    p.applied_settings[applied_id(key, after[n])] = { after[n], it == p.setting_adjustments.end() ? 0.f : it->second };
         }
     }
     save();
@@ -584,14 +598,14 @@ static bool category_paused(const PrinterLearningProfile& p, FailureCategory cat
     return it != p.category_bias_paused.end() && it->second;
 }
 
-bool PrinterLearningStore::still_applied(const PrinterLearningProfile* profile, const DynamicPrintConfig& base,
-                                         const std::string& key)
+const AppliedSetting* PrinterLearningStore::still_applied(const PrinterLearningProfile* profile, const DynamicPrintConfig& base,
+                                                          const std::string& key, size_t entry)
 {
-    if (!profile)
-        return false;
-    const auto          it  = profile->applied_settings.find(key);
-    const ConfigOption* opt = base.option(key);
-    return it != profile->applied_settings.end() && opt && opt->serialize() == it->second.value;
+    const std::vector<std::string> entries = profile ? option_entries(base, key) : std::vector<std::string>();
+    if (entry >= entries.size())
+        return nullptr;
+    const auto it = profile->applied_settings.find(applied_id(key, entries[entry]));
+    return it == profile->applied_settings.end() ? nullptr : &it->second;
 }
 
 void PrinterLearningStore::apply_profile(const PrinterLearningProfile& p, const DynamicPrintConfig& base,
@@ -617,20 +631,20 @@ void PrinterLearningStore::apply_profile(const PrinterLearningProfile& p, const 
         if (adj == p.setting_adjustments.end() || category_paused(p, lesson.category))
             continue;
         for (const std::string& key : smart_print_option_keys(config, lesson.name)) {
-            double delta = adj->second;
-            if (still_applied(&p, base, key)) {
-                delta -= p.applied_settings.at(key).bias;
-                if (delta * adj->second <= 0.)
-                    continue; // already in, or the lesson has faded since
-            }
-            if (std::string(lesson.name) == "bed_temperature")
+            const auto* temps    = std::string(lesson.name) == "bed_temperature" ? config.option<ConfigOptionInts>(key) : nullptr;
+            const auto  delta_of = [&](size_t n) {
+                double delta = adj->second;
+                if (const AppliedSetting* done = still_applied(&p, base, key, n)) {
+                    delta -= done->bias;
+                    if (delta * adj->second <= 0.)
+                        return 0.; // already in, or the lesson has faded since
+                }
                 // At most the 15 % that safe mode accepts, so that the lesson is not dropped as a whole.
-                if (const auto* temps = config.option<ConfigOptionInts>(key))
-                    for (int t : temps->values)
-                        if (t > 0)
-                            delta = std::min(delta, std::floor(0.15 * t));
-            delta = std::round(delta / lesson.step) * lesson.step;
-            if (config_shift(config, key, delta, lesson.lo, lesson.hi))
+                if (temps && n < temps->values.size() && temps->values[n] > 0)
+                    delta = std::min(delta, std::floor(0.15 * temps->values[n]));
+                return std::round(delta / lesson.step) * lesson.step;
+            };
+            if (config_shift(config, key, delta_of, lesson.lo, lesson.hi))
                 note(key, lesson.reason);
         }
     }

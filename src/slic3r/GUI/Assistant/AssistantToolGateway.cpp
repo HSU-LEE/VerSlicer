@@ -152,8 +152,8 @@ const std::vector<nlohmann::json>& chat_tool_defs()
         tool_def("clone_selection", "Copy a model.",
                  obj_schema(with(kTarget, {{"copies", {{"type", "integer"}, {"description", "How many copies to add, 1 to 50"}}}}))),
         tool_def("split_object", "Split a model made of loose parts into separate objects.", obj_schema(kTarget)),
-        tool_def("repair_mesh", "Repair a model with holes or bad edges.", obj_schema(kTarget)),
-        tool_def("mirror_mesh", "Mirror a model.",
+        tool_def("repair_mesh", "Repair a model with holes or bad edges: every part that needs it.", obj_schema(kTarget)),
+        tool_def("mirror_mesh", "Mirror a whole model, with all its parts.",
                  obj_schema(with(kTarget, {{"axis", {{"type", "string"}, {"enum", {"x", "y", "z"}}}}}))),
         tool_def("add_plate", "Add a build plate and select it.", obj_schema({})),
         tool_def("select_plate", "Select a build plate.",
@@ -161,7 +161,11 @@ const std::vector<nlohmann::json>& chat_tool_defs()
         tool_def("delete_plate", "Delete the current build plate. Asks the user to confirm.", obj_schema({})),
         tool_def("select_preset", "Switch to another saved preset. Asks the user to confirm.",
                  obj_schema({{"preset", {{"type", "string"}, {"enum", {"print", "filament", "printer"}}}},
-                             {"name", {{"type", "string"}, {"description", "Exact preset name"}}}},
+                             {"name", {{"type", "string"}, {"description", "Preset name. When there is none with this name, the "
+                                                                           "result lists the closest ones; never invent one."}}},
+                             {"filament_index", {{"type", "integer"},
+                                                 {"description", "For a filament preset with several filaments: which one to "
+                                                                 "switch, 0 is the first."}}}},
                             names({"preset", "name"}))),
         tool_def("save_project", "Save the project. Asks the user to confirm.", obj_schema({})),
         tool_def("rollback_apply", "Undo the last settings change the assistant made.", obj_schema({})),

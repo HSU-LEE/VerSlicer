@@ -9,12 +9,12 @@ namespace Slic3r { namespace GUI {
 
 class Plater;
 
-/** Apply mesh-level operations to the selected (or targeted) model volume. */
+/** Mesh-level operations on a model. */
 class AssistantMeshOps
 {
 public:
+    /** Repairs every broken part of the model, or only the part volume_index names. */
     static AssistantActionResult apply_repair_mesh(const nlohmann::json& action);
-    static AssistantActionResult apply_mirror_mesh(const nlohmann::json& action);
 
     static nlohmann::json mesh_health_for_plate(Plater* plater);
 

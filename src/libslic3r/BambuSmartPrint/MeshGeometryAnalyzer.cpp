@@ -22,6 +22,8 @@ namespace {
 constexpr double BED_EPS_MM = 0.2;
 // Default support threshold; also what 0 ("automatic") means for tree supports.
 constexpr int DEFAULT_THRESHOLD_DEG = 30;
+// A flat ceiling held on both sides prints as a bridge up to this span.
+constexpr double MAX_BRIDGE_MM = 15.0;
 
 // One model part in bed coordinates (the XY position on the plate is left out: it changes nothing here).
 struct WorldPart {
@@ -55,6 +57,92 @@ bool inside_other_part(const Vec3d& pt, const std::vector<WorldPart>& parts, siz
             return true; // the first surface below is left from the inside
     }
     return false;
+}
+
+// The facets of flat ceilings that print as short bridges: a pocket, a window, the roof of a cabin.
+// A ceiling that ends in the air on one side (an arm, a balcony) is not one.
+std::vector<bool> bridge_facets(const indexed_triangle_set& its, double bed_z)
+{
+    std::vector<bool> flat(its.indices.size(), false);
+    std::vector<int>  ceilings;
+    const int         vertex_count = int(its.vertices.size());
+    for (size_t i = 0; i < its.indices.size(); ++i) {
+        const stl_triangle_vertex_indices& tri = its.indices[i];
+        if (tri.minCoeff() < 0 || tri.maxCoeff() >= vertex_count)
+            return {};
+        flat[i] = its_face_normal(its, int(i)).z() < -0.9998f; // within 1 degree
+        if (flat[i] && its.vertices[tri[0]].z() > bed_z + BED_EPS_MM)
+            ceilings.push_back(int(i));
+    }
+    if (ceilings.empty())
+        return {};
+
+    struct Edge { Vec2d a, b; double z; bool held; };
+    std::vector<Edge>          edges; // the outline of the ceilings
+    const std::vector<Vec3i32> neighbors = its_face_neighbors(its);
+    for (int i : ceilings)
+        for (int k = 0; k < 3; ++k) {
+            const int other = neighbors[i][k];
+            if (other >= 0 && flat[other])
+                continue;
+            const Vec3d a = its.vertices[its.indices[i][k]].cast<double>(), b = its.vertices[its.indices[i][(k + 1) % 3]].cast<double>();
+            bool        held = false; // a wall goes down from here
+            for (int v = 0; other >= 0 && v < 3; ++v)
+                held = held || its.vertices[its.indices[other][v]].z() < std::min(a.z(), b.z()) - 0.05;
+            edges.push_back({ a.head<2>(), b.head<2>(), a.z(), held });
+        }
+
+    std::vector<bool> out(its.indices.size(), false);
+    if (double(ceilings.size()) * double(edges.size()) > 5e7)
+        return out; // too detailed to look at: counts as overhang
+
+    static const std::array<Vec2d, 8> directions = [] {
+        std::array<Vec2d, 8> d;
+        for (size_t i = 0; i < d.size(); ++i)
+            d[i] = Vec2d(std::cos(M_PI * double(i) / 8.), std::sin(M_PI * double(i) / 8.));
+        return d;
+    }();
+    const auto cross2d = [](const Vec2d& p, const Vec2d& q) { return p.x() * q.y() - p.y() * q.x(); };
+    std::vector<const Edge*> near;
+    const auto               is_held = [&](const Vec2d& pt) {
+        for (const Vec2d& dir : directions) {
+            // Nearest outline on either side.
+            double ahead = MAX_BRIDGE_MM, behind = MAX_BRIDGE_MM;
+            bool   held_ahead = false, held_behind = false;
+            for (const Edge* edge : near) {
+                const Edge&  e  = *edge;
+                const double sa = cross2d(dir, e.a - pt), sb = cross2d(dir, e.b - pt);
+                if ((sa > 0.) == (sb > 0.))
+                    continue;
+                const double t = dir.dot(e.a + (e.b - e.a) * (sa / (sa - sb)) - pt);
+                if (t >= 0. && t < ahead) {
+                    ahead      = t;
+                    held_ahead = e.held;
+                } else if (t < 0. && -t < behind) {
+                    behind      = -t;
+                    held_behind = e.held;
+                }
+            }
+            if (held_ahead && held_behind && ahead + behind <= MAX_BRIDGE_MM)
+                return true;
+        }
+        return false;
+    };
+    for (int i : ceilings) {
+        const Vec3d a = its.vertices[its.indices[i][0]].cast<double>(), b = its.vertices[its.indices[i][1]].cast<double>(),
+                    c = its.vertices[its.indices[i][2]].cast<double>();
+        const Vec2d lo = a.cwiseMin(b).cwiseMin(c).head<2>().array() - MAX_BRIDGE_MM, hi = a.cwiseMax(b).cwiseMax(c).head<2>().array() + MAX_BRIDGE_MM;
+        near.clear();
+        for (const Edge& e : edges)
+            if (std::abs(e.z - a.z()) <= 0.05 && std::max(e.a.x(), e.b.x()) >= lo.x() && std::min(e.a.x(), e.b.x()) <= hi.x()
+                && std::max(e.a.y(), e.b.y()) >= lo.y() && std::min(e.a.y(), e.b.y()) <= hi.y())
+                near.push_back(&e);
+        const Vec3d center = (a + b + c) / 3.;
+        out[i] = is_held(center.head<2>());
+        for (const Vec3d& corner : { a, b, c })
+            out[i] = out[i] && is_held(((center + corner) / 2.).head<2>());
+    }
+    return out;
 }
 
 // Vector area of the part of a triangle above the plane z = 0 (length = area, direction = normal).
@@ -125,7 +213,9 @@ ModelAnalysis analyze_instance(const ModelObject& obj, const Transform3d& instan
     for (size_t pi = 0; pi < parts.size(); ++pi) {
         const indexed_triangle_set& its = parts[pi].its;
         const int                   vertex_count = int(its.vertices.size());
-        for (const stl_triangle_vertex_indices& tri : its.indices) {
+        const std::vector<bool>     bridges = bridge_facets(its, bed_z);
+        for (size_t fi = 0; fi < its.indices.size(); ++fi) {
+            const stl_triangle_vertex_indices& tri = its.indices[fi];
             if (tri.minCoeff() < 0 || tri.maxCoeff() >= vertex_count)
                 continue;
             const std::array<Vec3d, 3> v = { its.vertices[tri[0]].cast<double>(), its.vertices[tri[1]].cast<double>(),
@@ -149,6 +239,8 @@ ModelAnalysis analyze_instance(const ModelObject& obj, const Transform3d& instan
                     contact -= area_vec.z();
                 continue;
             }
+            if (!bridges.empty() && bridges[fi])
+                continue;
             const bool needs_support = -nz > cos_threshold + 1e-4;
             const double lean = Geometry::rad2deg(std::asin(std::min(1., -nz)));
             if (!needs_support && lean <= steepest)

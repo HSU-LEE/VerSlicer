@@ -15,6 +15,7 @@
 #include "AssistantContextBuilder.hpp"
 #include "AssistantIntentContext.hpp"
 #include "AssistantMakerWorldActions.hpp"
+#include "AssistantPresetPick.hpp"
 #include "AssistantSettingRegistry.hpp"
 #include "AssistantSystemPrompts.hpp"
 #include "AssistantResponseNormalizer.hpp"
@@ -27,6 +28,7 @@
 #include "AssistantTransformMath.hpp"
 #include "AiLocale.hpp"
 
+#include "../BambuSmartPrint/BambuSmartPrintService.hpp"
 #include "../GUI_App.hpp"
 #include "../I18N.hpp"
 #include "../UiDispatch.hpp"
@@ -805,6 +807,55 @@ AssistantActionResult apply_to_each_model(const nlohmann::json& action, Assistan
     return result;
 }
 
+/** The app's own Mirror command for each model: it turns all parts together and keeps their painting. */
+AssistantActionResult apply_mirror(const nlohmann::json& action)
+{
+    AssistantActionResult result;
+    Plater* plater = wxGetApp().plater();
+    if (!plater) {
+        result.message = "Plater not available";
+        return result;
+    }
+    if (!select_for_action(plater, action, /*plate_if_none*/ true, result.message))
+        return result;
+    const std::string                axis   = boost::algorithm::to_lower_copy(AssistantJson::str(action, "axis", "x"));
+    const std::vector<InstanceState> before = selected_instances(plater);
+    if (before.empty()) {
+        result.message = "Select at least one model on the plate";
+        return result;
+    }
+    for (const InstanceState& s : before)
+        if (plater->model().objects[s.oi]->is_cut()) {
+            result.message = "\"" + plater->model().objects[s.oi]->name + "\" is a piece of a cut model and cannot be mirrored";
+            return result;
+        }
+
+    // One model after the other, or they would trade places. Copies of a model follow the one that is mirrored.
+    Plater::TakeSnapshot snapshot(plater, _u8L("AI Assistant: Mirror"));
+    Selection&           sel  = view3d_canvas_for_object_ops(plater)->get_selection();
+    int                  last = -1;
+    for (const InstanceState& s : before) {
+        if (s.oi == last)
+            continue;
+        last = s.oi;
+        sel.clear();
+        sel.add_instance(static_cast<unsigned int>(s.oi), static_cast<unsigned int>(s.ii), false);
+        plater->mirror(axis == "z" ? Axis::Z : axis == "y" ? Axis::Y : Axis::X);
+    }
+    sel.clear();
+    for (const InstanceState& s : before)
+        sel.add_instance(static_cast<unsigned int>(s.oi), static_cast<unsigned int>(s.ii), false);
+
+    if (!instances_changed(plater, before)) {
+        result.message = "The model did not change";
+        return result;
+    }
+    result.success          = true;
+    result.effective_change = true;
+    result.message          = "Mirrored model on axis " + axis;
+    return result;
+}
+
 AssistantActionResult apply_find_setting(const nlohmann::json& action)
 {
     AssistantActionResult result;
@@ -999,29 +1050,44 @@ AssistantActionResult apply_open_calibration()
 AssistantActionResult apply_select_preset(const nlohmann::json& action)
 {
     AssistantActionResult result;
-    const std::string name = action.value("name", "");
-    if (name.empty()) {
-        result.message = "select_preset: missing name";
+    Plater*               plater = wxGetApp().plater();
+    PresetBundle*         bundle = wxGetApp().preset_bundle;
+    if (!plater || !bundle) {
+        result.message = "Presets not available";
         return result;
     }
-    std::string preset_kind = action.value("preset", "print");
-    Preset::Type type       = Preset::TYPE_PRINT;
-    if (preset_kind == "filament")
-        type = Preset::TYPE_FILAMENT;
-    else if (preset_kind == "printer")
-        type = Preset::TYPE_PRINTER;
-    Tab* tab = wxGetApp().get_tab(type);
-    if (!tab) {
-        result.message = "Preset tab not available";
+    const std::string kind  = AssistantJson::str(action, "preset", "print");
+    const auto        index = AssistantJson::number(action, "filament_index");
+    // Checked before the review already, but an action before this one may have changed the printer.
+    const AssistantPresetPick pick = pick_assistant_preset(*bundle, kind, AssistantJson::str(action, "name"), index);
+    if (pick.name.empty()) {
+        result.message = pick.error;
         return result;
     }
-    if (!tab->select_preset(name)) {
-        result.message = "Preset not found: " + name;
+
+    if (kind == "filament")
+        plater->sidebar().finish_param_edit(); // or the switch would go to the filament open for editing
+    std::string selected;
+    if (kind == "filament" && bundle->filament_presets.size() > 1) {
+        // As the filament list in the sidebar does.
+        const size_t slot = static_cast<size_t>(*index);
+        bundle->set_filament_preset(slot, pick.name);
+        plater->update_project_dirty_from_presets();
+        bundle->export_selections(*wxGetApp().app_config);
+        plater->sidebar().update_presets(Preset::TYPE_FILAMENT);
+        plater->on_config_change(bundle->full_config());
+        selected = bundle->filament_presets[slot];
+    } else {
+        BambuSmartPrintService::select_preset(plater, preset_type_from_string(kind), pick.name);
+        selected = assistant_preset_collection(*bundle, kind).get_edited_preset().name;
+    }
+    if (selected != pick.name) {
+        result.message = "The " + kind + " preset is still \"" + selected + "\"";
         return result;
     }
     result.success          = true;
     result.effective_change = true;
-    result.message          = "Selected " + preset_kind + " preset: " + name;
+    result.message          = "Selected " + kind + " preset: " + pick.name;
     return result;
 }
 
@@ -1034,7 +1100,7 @@ AssistantActionResult apply_save_project(const nlohmann::json& action)
         return result;
     }
     const bool save_as = action.value("save_as", false);
-    if (plater->save_project(save_as) != 0) {
+    if (plater->save_project(save_as) != wxID_YES) {
         result.message = "Save project failed or was cancelled";
         return result;
     }
@@ -1385,7 +1451,7 @@ const std::unordered_map<std::string, ActionHandler>& action_handlers()
         for (const char* t : {"translate", "rotate", "scale"})
             h[t] = [t](const nlohmann::json& a) { return apply_transform(a, t); };
         h["repair_mesh"] = [](const nlohmann::json& a) { return apply_to_each_model(a, AssistantMeshOps::apply_repair_mesh); };
-        h["mirror_mesh"] = [](const nlohmann::json& a) { return apply_to_each_model(a, AssistantMeshOps::apply_mirror_mesh); };
+        h["mirror_mesh"] = apply_mirror;
         for (const char* t : {"open_smart_print", "run_smart_print", "open_setup", "export_gcode",
                               "rollback_apply"})
             h[t] = [](const nlohmann::json& a) { return AssistantUserFlow::apply_flow_action(a, wxGetApp().plater()); };
@@ -1421,7 +1487,7 @@ std::vector<AssistantActionResult> AssistantActionExecutor::execute(const nlohma
     bool needs_batch_snapshot = false;
     for (const auto& action : root["actions"]) {
         const std::string type = action.is_object() ? AssistantJson::str(action, "type") : std::string();
-        if (type == "repair_mesh" || type == "mirror_mesh" || type == "arrange_objects")
+        if (type == "repair_mesh" || type == "arrange_objects")
             needs_batch_snapshot = true;
     }
     if (needs_batch_snapshot) {

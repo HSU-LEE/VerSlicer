@@ -177,4 +177,13 @@ std::optional<bool> AssistantModeJudge::judge(const std::string& user_text, bool
     return want && *want != apply_mode ? want : std::nullopt;
 }
 
+AssistantModeJudge::Turn AssistantModeJudge::turn_for(const std::string& user_text, bool apply_mode)
+{
+    if (apply_mode)
+        return {judge(user_text, true).value_or(true), false};
+    const std::string t = boost::algorithm::to_lower_copy(user_text);
+    const std::string s = spaced(user_text);
+    return {false, commands_change(t, s) || (!asks_question(t, s) && !asks_for_check(t, s) && mentions_change(t, s))};
+}
+
 }} // namespace Slic3r::GUI

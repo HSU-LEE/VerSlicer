@@ -19,6 +19,7 @@
 #include "libslic3r/BambuSmartPrint/SettingsOptimizer.hpp"
 #include "libslic3r/BambuSmartPrint/SmartPrintDataManager.hpp"
 #include "libslic3r/BambuSmartPrint/StabilityAnalyzer.hpp"
+#include "libslic3r/Format/DRC.hpp"
 #include "libslic3r/Geometry.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -110,6 +111,50 @@ static TriangleMesh make_t()
         quad(p0[i], p0[j], p1[j], p1[i]); // rim
     }
     return TriangleMesh(std::move(its));
+}
+
+// A slab 20 mm deep on one or two walls, cast in one piece, with a gap of the given width below it.
+static TriangleMesh make_portal(double gap, bool two_walls)
+{
+    std::vector<Vec2d> outline = { { 0, 0 }, { 5, 0 }, { 5, 20 }, { 5 + gap, 20 } }; // seen from the front, counterclockwise
+    if (two_walls)
+        outline.insert(outline.end(), { { 5 + gap, 0 }, { 10 + gap, 0 }, { 10 + gap, 20 }, { 10 + gap, 25 } });
+    else
+        outline.push_back({ 5 + gap, 25 });
+    outline.insert(outline.end(), { { 5, 25 }, { 0, 25 }, { 0, 20 } });
+    std::vector<std::array<int, 4>> faces; // the front, as quads
+    if (two_walls)
+        faces = { { 0, 1, 2, 10 }, { 4, 5, 6, 3 }, { 10, 2, 8, 9 }, { 2, 3, 7, 8 }, { 3, 6, 7, 7 } };
+    else
+        faces = { { 0, 1, 2, 7 }, { 7, 2, 5, 6 }, { 2, 3, 4, 5 } };
+
+    indexed_triangle_set its;
+    const int            n = int(outline.size());
+    for (double y : { 0., 20. })
+        for (const Vec2d& p : outline)
+            its.vertices.emplace_back(float(p.x()), float(y), float(p.y()));
+    for (const auto& f : faces)
+        for (int k = 1; k < 3; ++k) {
+            if (f[k] == f[k + 1])
+                continue;
+            its.indices.emplace_back(f[0], f[k], f[k + 1]);
+            its.indices.emplace_back(n + f[0], n + f[k + 1], n + f[k]);
+        }
+    for (int i = 0; i < n; ++i) {
+        const int j = (i + 1) % n;
+        its.indices.emplace_back(i, n + i, n + j);
+        its.indices.emplace_back(i, n + j, j);
+    }
+    return TriangleMesh(std::move(its));
+}
+
+// A standing figure with its arms stretched out.
+static void add_figure(Model& model, double arm)
+{
+    ModelObject* o = add_object(model, box(6, 8, 20, -7, -4, 0));
+    for (TriangleMesh part : { box(6, 8, 20, 1, -4, 0), box(16, 10, 22, -8, -5, 20), box(10, 10, 10, -5, -5, 42),
+                               box(arm, 6, 6, 8, -3, 34), box(arm, 6, 6, -8 - arm, -3, 34) })
+        o->add_volume(std::move(part), ModelVolumeType::MODEL_PART, false);
 }
 
 static ModelAnalysis analyze(Model& model, const DynamicPrintConfig& config = {})
@@ -210,6 +255,21 @@ static void test_geometry()
         add_object(cube, make_cube(20, 20, 20))->instances.front()->set_mirror(Vec3d(-1, 1, 1));
         const ModelAnalysis a = analyze(cube);
         expect(a.overhang_face_ratio == 0.0 && std::abs(a.first_layer_contact_ratio - 1) < 1e-6 && a.volume_mm3 > 0, "mirrored cube");
+    }
+    {
+        // A flat ceiling between two walls is a short bridge; one that ends in the air is not.
+        Model m;
+        add_object(m, make_portal(10, true));
+        ModelAnalysis a = analyze(m);
+        expect(a.overhang_face_ratio == 0.0 && a.max_overhang_angle_deg < 1, "short bridge: no overhang");
+        m.objects.front()->instances.front()->set_rotation(Vec3d(0, 0, 0.7));
+        expect(analyze(m).overhang_face_ratio == 0.0, "short bridge, turned on the bed: no overhang");
+        m.objects.front()->instances.front()->set_scaling_factor(Vec3d(4, 1, 1));
+        expect(analyze(m).overhang_face_ratio > 0.1, "a 40 mm bridge counts");
+        Model one;
+        add_object(one, make_portal(10, false));
+        a = analyze(one);
+        expect(a.overhang_face_ratio > 0.05 && std::abs(a.max_overhang_angle_deg - 90) < 1e-3, "held on one side only: overhang");
     }
     {
         // Several objects and copies: distance does not matter, the worst one counts.
@@ -429,8 +489,42 @@ static void test_suggestions()
     const auto cube_result = AutoSettingsEngine::suggest_settings(cube, base);
     expect(cube_result.config_delta.opt_float("outer_wall_speed") == 200 && cube_result.config_delta.opt_serialize("brim_type") == "auto_brim", "cube: speed and brim stay");
 
+    // Supports: not for the Benchy, but for the arms of a figure.
+    Model benchy;
+    expect(load_drc((resources_dir() + "/handy_models/3DBenchy.drc").c_str(), &benchy), "load the Benchy");
+    benchy.objects.front()->add_instance();
+    benchy.objects.front()->ensure_on_bed();
+    expect(!AutoSettingsEngine::suggest_settings(benchy, base).config_delta.opt_bool("enable_support"), "Benchy: no supports");
+    for (double arm : { 15., 25. }) {
+        Model figure;
+        add_figure(figure, arm);
+        expect(AutoSettingsEngine::suggest_settings(figure, base).config_delta.opt_bool("enable_support"),
+               "figure with outstretched arms: supports, " + std::to_string(int(arm)) + " mm");
+    }
+
+    // The bed is raised for the ABS filaments of a project only.
+    Model tall_part;
+    add_object(tall_part, make_cube(60, 60, 90));
+    DynamicPrintConfig mix = base;
+    mix.set_key_value("filament_type", new ConfigOptionStrings({ "ABS", "PLA" }));
+    mix.set_key_value("hot_plate_temp", new ConfigOptionInts({ 90, 55 }));
+    for (bool safe : { true, false }) {
+        SafeModeGuard::set_enabled(safe);
+        expect(AutoSettingsEngine::suggest_settings(tall_part, mix).config_delta.opt_serialize("hot_plate_temp") == "100,55",
+               std::string("ABS next to PLA: only the ABS bed is raised, safe mode ") + (safe ? "on" : "off"));
+    }
+    SafeModeGuard::set_enabled(true);
+
     // What was learned is applied once per lesson, not once per run.
     auto& store = PrinterLearningStore::instance();
+    // The user accepts the suggestions and keeps them in the preset.
+    const auto accept = [&store](DynamicPrintConfig& config, const AutoSettingsResult& result) {
+        std::vector<std::string> keys;
+        for (const SettingChange& c : result.changes)
+            keys.push_back(c.key);
+        store.record_applied_values("p", config, result.config_delta, keys);
+        config = result.config_delta;
+    };
     store.clear_all_data();
     store.record_failure("p", FailureCategory::Adhesion, base, true, "job1");
     DynamicPrintConfig now = base;
@@ -439,12 +533,8 @@ static void test_suggestions()
         const auto r = AutoSettingsEngine::suggest_settings(cube, now, &profile);
         expect(r.config_delta.opt_float("initial_layer_speed") == 45, "one adhesion report: 50 -> 45, run " + std::to_string(run));
         expect(r.config_delta.opt_serialize("hot_plate_temp") == "58", "one adhesion report: bed +3, run " + std::to_string(run));
-        std::map<std::string, std::string> values;
-        for (const SettingChange& c : r.changes)
-            values[c.key] = r.config_delta.opt_serialize(c.key);
-        expect((run == 0) == !values.empty(), "only the first run changes something, run " + std::to_string(run));
-        now = r.config_delta;
-        store.record_applied_values("p", values);
+        expect((run == 0) == !r.changes.empty(), "only the first run changes something, run " + std::to_string(run));
+        accept(now, r);
     }
     store.record_failure("p", FailureCategory::Adhesion, base, true, "job2");
     auto profile = store.get_profile("p");
@@ -479,9 +569,46 @@ static void test_suggestions()
         r = AutoSettingsEngine::suggest_settings(table, now, &profile);
         expect(r.config_delta.opt_float("outer_wall_speed") == 185, "overhang slow-down once, run " + std::to_string(run));
         expect(r.config_delta.opt_bool("enable_support"), "overhang: supports");
-        now = r.config_delta;
-        store.record_applied_values("p", { { "outer_wall_speed", now.opt_serialize("outer_wall_speed") } });
+        accept(now, r);
     }
+
+    // Nor when the user goes back and forth between two filament presets and two process presets.
+    store.clear_all_data();
+    store.record_failure("p", FailureCategory::Adhesion, base, true, "job4");
+    DynamicPrintConfig pla = base, petg = base;
+    pla.set_key_value("fan_max_speed", new ConfigOptionFloats({ 60 }));
+    petg.set_key_value("fan_max_speed", new ConfigOptionFloats({ 80 }));
+    petg.set_key_value("hot_plate_temp", new ConfigOptionInts({ 70 }));
+    petg.set_key_value("outer_wall_speed", new ConfigOptionFloat(120));
+    for (int run = 0; run < 4; ++run)
+        for (DynamicPrintConfig* c : { &pla, &petg }) {
+            profile = store.get_profile("p");
+            accept(*c, AutoSettingsEngine::suggest_settings(table, *c, &profile));
+            const bool        first = c == &pla;
+            const std::string round = std::string(first ? "PLA" : "PETG") + ", round " + std::to_string(run);
+            expect(c->opt_serialize("hot_plate_temp") == (first ? "58" : "73"), "two presets: bed +3 once, " + round);
+            expect(c->opt_float("outer_wall_speed") == (first ? 185 : 105), "two presets: wall slow-down once, " + round);
+            expect(c->opt_serialize("fan_max_speed") == (first ? "75" : "95"), "two presets: fan +15 once, " + round);
+        }
+
+    // Each filament of a project counts on its own.
+    profile = store.get_profile("p");
+    DynamicPrintConfig mixed = base;
+    mixed.set_key_value("fan_max_speed", new ConfigOptionFloats({ 75, 50 }));
+    mixed.set_key_value("hot_plate_temp", new ConfigOptionInts({ 58, 58 }));
+    r = AutoSettingsEngine::suggest_settings(table, mixed, &profile);
+    expect(r.config_delta.opt_serialize("hot_plate_temp") == "58,58", "a second filament with the same preset: nothing is added again");
+    expect(r.config_delta.opt_serialize("fan_max_speed") == "75,65", "only the filament without the extra fan gets it");
+    mixed.set_key_value("hot_plate_temp", new ConfigOptionInts({ 58, 80 }));
+    r = AutoSettingsEngine::suggest_settings(table, mixed, &profile);
+    expect(r.config_delta.opt_serialize("hot_plate_temp") == "58,83", "only the filament without the lesson gets it");
+    // Only the filament that is open for editing is written; the other one still gets its step later.
+    DynamicPrintConfig half = mixed;
+    half.set_key_value("hot_plate_temp", new ConfigOptionInts({ 61, 80 }));
+    store.record_applied_values("p", mixed, half, { "hot_plate_temp" });
+    profile = store.get_profile("p");
+    expect(AutoSettingsEngine::suggest_settings(table, half, &profile).config_delta.opt_serialize("hot_plate_temp") == "61,83",
+           "an entry that was not written is not remembered");
 
     // The support angle is only ever raised: a larger angle means more support.
     SliceAnalysis slice;

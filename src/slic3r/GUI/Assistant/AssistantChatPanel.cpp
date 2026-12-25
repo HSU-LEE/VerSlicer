@@ -1592,8 +1592,9 @@ bool AssistantChatPanel::current_plate_has_model() const
 bool AssistantChatPanel::route_orchestrator_reply(const std::string& user_utf8)
 {
     // Phase 3: while an orchestrator job is awaiting a clarifying answer, route
-    // this turn to it instead of starting a fresh LLM request.
-    if (AIPipeline::print_job_orchestrator_enabled() && m_orchestrator && m_orchestrator->is_active()
+    // this turn to it instead of starting a fresh LLM request. The job changes the
+    // plate, so not with Explain selected.
+    if (m_apply_mode && !m_only_explain_once && AIPipeline::print_job_orchestrator_enabled() && m_orchestrator && m_orchestrator->is_active()
         && m_orchestrator->state() == AIPipeline::PrintJobState::Clarifying) {
         m_orchestrator->on_user_reply(user_utf8);
         return true;
@@ -1651,9 +1652,26 @@ bool AssistantChatPanel::route_model_link(const wxString& user_text)
     m_input_ctrl->Clear();
     append_chat(_L("You"), user_text);
     remember_turn("user", text);
-    m_turn_apply = true;
+    m_turn_apply = m_apply_mode;
+    if (!m_apply_mode) {
+        m_change_request = user_text;
+        offer_change(_L("Explain is selected, so the model was not loaded. Choose Change to load it."));
+        return true;
+    }
     MakerWorldImportFlow::run_import_from_user_text(this, url, /*apply_mode*/ true, makerworld_flow_callbacks());
     return true;
+}
+
+void AssistantChatPanel::offer_change(const wxString& why)
+{
+    const wxString text = std::exchange(m_change_request, wxString());
+    if (text.empty() || !m_history_list)
+        return;
+    append_chat(_L("System"), why.empty() ? _L("Explain is selected, so nothing was changed. Choose Change to have it done.") : why);
+    m_history_list->set_quick_replies({_L("Make this change")}, [this, text](const wxString&) {
+        set_assistant_mode(true);
+        submit_text_and_send(text);
+    });
 }
 
 bool AssistantChatPanel::route_assist_loop(const std::string& user_utf8, bool plate_has_model)
@@ -1837,16 +1855,13 @@ void AssistantChatPanel::on_send(wxCommandEvent&)
         return;
     (void) plate_has_model;
 
-    // The selected mode is the user's default. The request decides for this one
-    // message: a change request is carried out and a pure question is only answered.
-    m_turn_apply = m_apply_mode;
-    if (m_only_explain_once) {
-        m_turn_apply = false;
-    } else if (const auto want_apply = AssistantModeJudge::judge(user_utf8, m_apply_mode)) {
-        m_turn_apply = *want_apply;
-        append_thinking_line(*want_apply ? _L("This asks for a change, so I will make it.")
-                                         : _L("This only needs an answer. Nothing will be changed."));
-    }
+    // With Change selected, a pure question is only answered. With Explain selected
+    // nothing is changed, whatever the request says.
+    const AssistantModeJudge::Turn turn = AssistantModeJudge::turn_for(user_utf8, m_apply_mode);
+    m_turn_apply     = turn.apply && !m_only_explain_once;
+    m_change_request = turn.offer_change && !m_only_explain_once ? user_text : wxString();
+    if (m_apply_mode && !m_turn_apply && !m_only_explain_once)
+        append_thinking_line(_L("This only needs an answer. Nothing will be changed."));
     if (!m_messages.empty())
         m_messages.front() = {"system", AssistantActionExecutor::build_system_prompt(m_turn_apply)};
 
@@ -2080,6 +2095,7 @@ void AssistantChatPanel::on_chat_response_impl(const std::string& assistant_text
                 remember_turn("assistant", assistant_text);
                 append_chat(_L("Assistant"), display);
                 set_status_text(completion_status_for_reply(display, m_turn_apply));
+                offer_change();
                 return;
             }
         } else {
@@ -2180,6 +2196,7 @@ void AssistantChatPanel::on_chat_response_impl(const std::string& assistant_text
     remember_turn("assistant", into_u8(display));
     append_chat(_L("Assistant"), display);
     set_status_text(completion_status_for_reply(display, m_turn_apply));
+    offer_change();
 }
 
 }} // namespace

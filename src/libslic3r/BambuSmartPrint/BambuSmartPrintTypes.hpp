@@ -195,9 +195,9 @@ struct PrintFailureRecord {
     std::string failure_log_bundle_dir; // auto-captured artifacts on failure
 };
 
-// What Smart Print last wrote to a setting, so the next run does not adjust it again.
+// A value Smart Print wrote to a setting, so the next run does not adjust it again.
 struct AppliedSetting {
-    std::string value;       // serialized, as read back from the full config
+    std::string value;       // serialized, one entry of a list
     float       bias{ 0.f }; // the learned adjustment included in it
 };
 
@@ -219,7 +219,7 @@ struct PrinterLearningProfile {
     int64_t last_failure_ms{ 0 };
     int64_t last_success_ms{ 0 };
     int64_t last_bias_decay_ms{ 0 };
-    std::map<std::string, AppliedSetting> applied_settings; // option key -> last applied value
+    std::map<std::string, AppliedSetting> applied_settings; // "option key=value" -> every value written, whatever the preset
 
     // The latest print counted above. A report from the user corrects this print instead of adding one.
     std::string last_job_key;

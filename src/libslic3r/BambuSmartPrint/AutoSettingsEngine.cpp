@@ -45,7 +45,7 @@ static void apply_change(AutoSettingsResult& result, const DynamicPrintConfig& b
     result.changes.push_back(std::move(ch));
 }
 
-// Relative rules start from what the user has. If that is still what Smart Print set last time, the
+// Relative rules start from what the user has. If that is a value Smart Print set before, the
 // rule is already in it; applying it again would make every run slower than the one before.
 static void slow_outer_wall(AutoSettingsResult& result, const DynamicPrintConfig& base, DynamicPrintConfig& delta,
                             const PrinterLearningProfile* learning, double cut, double lowest, const char* reason)
@@ -60,18 +60,20 @@ static void slow_outer_wall(AutoSettingsResult& result, const DynamicPrintConfig
 static void raise_fan(AutoSettingsResult& result, const DynamicPrintConfig& base, DynamicPrintConfig& delta,
                       const PrinterLearningProfile* learning, double by, const char* reason)
 {
-    if (PrinterLearningStore::still_applied(learning, base, "fan_max_speed"))
-        return;
+    const auto per_filament = [&](size_t n) {
+        return PrinterLearningStore::still_applied(learning, base, "fan_max_speed", n) ? 0. : by;
+    };
     DynamicPrintConfig raised;
     raised.apply_only(base, { "fan_max_speed" }, true);
-    if (config_shift(raised, "fan_max_speed", by, 0., 100.)) {
+    if (config_shift(raised, "fan_max_speed", per_filament, 0., 100.)) {
         delta.set_key_value("fan_max_speed", raised.option("fan_max_speed")->clone());
         result.changes.push_back({ "fan_max_speed", base.option("fan_max_speed")->serialize(),
                                    delta.option("fan_max_speed")->serialize(), reason });
     }
 }
 
-// Warm the bed of the plate in use to at least target. 0 (filament does not support the plate) stays.
+// Warm the bed of the plate in use to at least target for the ABS and ASA filaments of the project.
+// 0 (filament does not support the plate) stays.
 static void raise_bed(AutoSettingsResult& result, const DynamicPrintConfig& base, DynamicPrintConfig& delta,
                       int below, int target, const char* reason)
 {
@@ -80,11 +82,14 @@ static void raise_bed(AutoSettingsResult& result, const DynamicPrintConfig& base
         if (!temps)
             continue;
         bool changed = false;
-        for (int& t : temps->values)
-            if (t > 0 && t < below) {
+        for (size_t i = 0; i < temps->values.size(); ++i) {
+            int&              t      = temps->values[i];
+            const std::string family = MaterialAdvisor::detect_filament_family(base, int(i));
+            if (t > 0 && t < below && (family == "ABS" || family == "ASA")) {
                 t       = target;
                 changed = true;
             }
+        }
         if (changed)
             result.changes.push_back({ key, base.option(key)->serialize(), temps->serialize(), reason });
     }

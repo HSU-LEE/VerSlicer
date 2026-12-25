@@ -122,7 +122,7 @@ std::string friendly_tool_line(const std::string& tool, const std::string& msg, 
 {
     if (tool == "repair_mesh" || msg.find("Repaired mesh") != std::string::npos)
         return ai_catalog_text("Repaired the mesh.");
-    if (tool == "mirror_mesh" || msg.find("Mirrored mesh") != std::string::npos)
+    if (tool == "mirror_mesh" || msg.find("Mirrored model") != std::string::npos)
         return ai_catalog_text("Mirrored the model.");
     if (tool == "scale" || msg.find("Scaled") != std::string::npos)
         return ai_catalog_text("Resized the model.");

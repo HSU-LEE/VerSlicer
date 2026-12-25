@@ -6,6 +6,7 @@
 #include "../slic3r/GUI/Assistant/AssistantConfig.hpp"
 #include "../slic3r/GUI/Assistant/AssistantIntentContext.hpp"
 #include "../slic3r/GUI/Assistant/AssistantModelPick.hpp"
+#include "../slic3r/GUI/Assistant/AssistantPresetPick.hpp"
 #include "../slic3r/GUI/Assistant/AssistantPurposeProfiles.hpp"
 #include "../slic3r/GUI/Assistant/AssistantWeakSpots.hpp"
 #include "../slic3r/GUI/Assistant/AssistantLearningSummary.hpp"
@@ -146,6 +147,61 @@ int main()
         for (const char* c : {"출력이 실패했어 왜 그래?", "왜 첫 층 속도가 바뀌었어?", "Make the walls thicker and explain why",
                               "선반 받침대로 쓸 부품이야, 튼튼해야 해"})
             expect_true(!AssistantModeJudge::judge(c, true).has_value(), c);
+
+        // Explain is the user's word that nothing changes: no text overrides it. A change is offered instead.
+        for (const char* c : {"rotate it 45 degrees", "make it stronger", "what happens if I make it 20% bigger?", "infill 30%",
+                              "벽 4개로 해줘", "어떻게 좀 고쳐줘", "Why did my print fail?", "would lower infill be weaker?",
+                              "can lower speed help adhesion?", "Is 215 ok?", "이거 출력 잘될까", "안녕", "What is ironing?"})
+            expect_true(!AssistantModeJudge::turn_for(c, false).apply, c);
+        for (const char* c : {"rotate it 45 degrees", "make it stronger", "infill 30%", "벽 4개로 해줘", "어떻게 좀 고쳐줘"})
+            expect_true(AssistantModeJudge::turn_for(c, false).offer_change, c);
+        for (const char* q : {"What is ironing?", "Why did my print fail?", "이거 출력 잘될까", "안녕"})
+            expect_true(!AssistantModeJudge::turn_for(q, false).offer_change, q);
+        // With Change selected only a pure question is not carried out.
+        expect_true(AssistantModeJudge::turn_for("rotate it 45 degrees", true).apply && AssistantModeJudge::turn_for("안녕", true).apply,
+                    "Change carries requests out");
+        expect_true(!AssistantModeJudge::turn_for("What is ironing?", true).apply, "Change only answers a question");
+    }
+
+    // Saved presets: only a name the user could pick in the app is accepted.
+    {
+        Slic3r::PresetBundle bundle;
+        const auto add = [](Slic3r::PresetCollection& presets, const char* name, bool visible = true, bool compatible = true) {
+            Slic3r::Preset& p = presets.load_preset(std::string(), name, presets.default_preset().config, false);
+            p.is_visible    = visible;
+            p.is_compatible = compatible;
+        };
+        add(bundle.printers, "Bambu Lab P1S 0.4 nozzle");
+        add(bundle.printers, "Bambu Lab X1 Carbon 0.4 nozzle");
+        add(bundle.printers, "Bambu Lab A1 0.4 nozzle", false);
+        add(bundle.filaments, "Generic PLA");
+        add(bundle.filaments, "Generic PETG");
+        add(bundle.filaments, "Generic TPU", true, false);
+        bundle.filaments.find_preset("Generic PETG", false, true)->alias = "PETG Basic";
+        bundle.filament_presets = {"Generic PLA"};
+
+        expect_eq(pick_assistant_preset(bundle, "printer", "Bambu Lab P1S 0.4 nozzle").name, "Bambu Lab P1S 0.4 nozzle", "exact name");
+        const AssistantPresetPick guess = pick_assistant_preset(bundle, "printer", "Bambu Lab P1S");
+        const size_t p1s = guess.error.find("\"Bambu Lab P1S 0.4 nozzle\""), x1c = guess.error.find("\"Bambu Lab X1 Carbon");
+        expect_true(guess.name.empty() && p1s != std::string::npos && x1c != std::string::npos && p1s < x1c,
+                    "guessed printer name: refused, closest first");
+        expect_true(guess.error.find("A1") == std::string::npos, "hidden presets are not named");
+        const AssistantPresetPick hidden = pick_assistant_preset(bundle, "printer", "Bambu Lab A1 0.4 nozzle");
+        expect_true(hidden.name.empty() && hidden.error.find("hidden") != std::string::npos, "hidden preset refused");
+        expect_true(pick_assistant_preset(bundle, "filament", "Generic TPU").name.empty(), "incompatible filament refused");
+        expect_true(pick_assistant_preset(bundle, "filament", "Generic ABS").name.empty(), "unknown filament refused");
+        expect_eq(pick_assistant_preset(bundle, "filament", "petg basic").name, "Generic PETG", "the name shown in the app");
+        expect_true(pick_assistant_preset(bundle, "print", "0.20mm Standard").error.find("no saved print preset") != std::string::npos,
+                    "unknown process refused");
+
+        bundle.filament_presets = {"Generic PLA", "Generic PETG"};
+        const std::string which = pick_assistant_preset(bundle, "filament", "Generic PETG").error;
+        expect_true(which.find("filament_index") != std::string::npos && which.find("1 is \"Generic PETG\"") != std::string::npos,
+                    "several filaments: asks which one");
+        expect_true(pick_assistant_preset(bundle, "filament", "Generic PETG", 2.0).name.empty(), "no third filament");
+        expect_eq(pick_assistant_preset(bundle, "filament", "Generic PETG", 0.0).name, "Generic PETG", "first filament");
+        expect_eq(pick_assistant_preset(bundle, "printer", "Bambu Lab P1S 0.4 nozzle").name, "Bambu Lab P1S 0.4 nozzle",
+                  "a printer needs no filament_index");
     }
 
     // Post-print feedback maps to the failure category it teaches.
@@ -307,6 +363,8 @@ int main()
         expect_true(tall.ok && tall.action["type"] == "scale" && tall.action["object_id"] == 1 && !tall.action.contains("op"),
                     "one-axis scale with a target");
         expect_true(normalize("mirror_mesh", R"({"axis":"y"})").ok && !normalize("mirror_mesh", R"({"axis":"up"})").ok, "enum checked");
+        expect_true(normalize("select_preset", R"({"preset":"filament","name":"Generic PETG","filament_index":1})")
+                            .action["filament_index"] == 1, "select_preset names the filament");
         expect_true(normalize("import_makerworld", R"({"url":"https://makerworld.com/models/1"})").ok
                         && !normalize("import_makerworld", "{}").ok, "model links can be opened");
         std::string reply = normalize("fly", "{}").error;

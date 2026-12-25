@@ -9,6 +9,8 @@
 
 ### Mac app
 - The assistant's modes are now called **Explain** and **Change**. One review dialog shows every setting change before it is made, and you can leave out single changes.
+- **Explain** never changes anything. If a request needs a change, the assistant says so and offers to switch to **Change**.
+- Mirror and repair work on every part of a model and keep its painting.
 - **Undo last AI change** only goes back to changes of this session and says once what happened.
 - Weak spots: steep overhangs are now found on ordinary models. The old limits only caught extreme ones.
 - Smart Print, MakerWorld import, print-by-request and failure diagnosis: many fixes for wrong advice, lost settings and stuck states.

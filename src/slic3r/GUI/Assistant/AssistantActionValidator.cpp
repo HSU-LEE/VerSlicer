@@ -4,6 +4,7 @@
 #include "AssistantConfigApply.hpp"
 #include "AssistantIntentContext.hpp"
 #include "AssistantJsonUtil.hpp"
+#include "AssistantPresetPick.hpp"
 #include "AssistantPurposeProfiles.hpp"
 #include "AssistantSettingRegistry.hpp"
 #include "AssistantSettingCatalogBuilder.hpp"
@@ -260,6 +261,23 @@ bool sanitize_transform(nlohmann::json& action, const std::string& type, Assista
     return false;
 }
 
+bool sanitize_select_preset(nlohmann::json& action, AssistantActionSanitizeResult& out)
+{
+    const std::string name = AssistantJson::str(action, "name");
+    if (name.empty() || !wxGetApp().preset_bundle) {
+        block_action(out, "select_preset: missing name");
+        return false;
+    }
+    const AssistantPresetPick pick = pick_assistant_preset(*wxGetApp().preset_bundle, AssistantJson::str(action, "preset", "print"),
+                                                           name, AssistantJson::number(action, "filament_index"));
+    if (pick.name.empty()) {
+        block_action(out, pick.error);
+        return false;
+    }
+    action["name"] = pick.name;
+    return true;
+}
+
 bool sanitize_menu_item(const nlohmann::json& action, const std::string& user, AssistantActionSanitizeResult& out)
 {
     const std::string menu = AssistantJson::str(action, "menu");
@@ -299,6 +317,8 @@ bool sanitize_one_action(nlohmann::json& action, const std::string& user, Assist
     if (type == "set_config" && !sanitize_set_config(action, out))
         return false;
     if ((type == "translate" || type == "rotate" || type == "scale") && !sanitize_transform(action, type, out))
+        return false;
+    if (type == "select_preset" && !sanitize_select_preset(action, out))
         return false;
     if (type == "mirror_mesh") {
         const std::string axis = AssistantJson::str(action, "axis", "x");

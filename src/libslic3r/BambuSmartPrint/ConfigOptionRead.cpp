@@ -127,26 +127,37 @@ std::string smart_print_lesson_name(const std::string& option_key)
 
 bool config_shift(DynamicPrintConfig& cfg, const std::string& key, double delta, double lo, double hi)
 {
+    return config_shift(cfg, key, [delta](size_t) { return delta; }, lo, hi);
+}
+
+bool config_shift(DynamicPrintConfig& cfg, const std::string& key, const std::function<double(size_t)>& delta, double lo, double hi)
+{
     ConfigOption* opt = cfg.option(key);
-    if (opt == nullptr || delta == 0.)
+    if (opt == nullptr)
         return false;
 
-    bool changed = false;
-    auto shift   = [&](double v, bool whole) {
-        const double n = whole ? std::round(shifted(v, delta, lo, hi)) : round3(shifted(v, delta, lo, hi));
+    bool   changed = false;
+    double by      = 0.; // delta of the entry at hand
+    auto   shift   = [&](double v, bool whole) {
+        const double n = whole ? std::round(shifted(v, by, lo, hi)) : round3(shifted(v, by, lo, hi));
         changed        = changed || std::abs(n - v) > 1e-6;
         return n;
     };
 
     if (auto* f = dynamic_cast<ConfigOptionSingle<double>*>(opt)) { // float and percent
-        if (opt->type() == coFloat || opt->type() == coPercent)
+        by = delta(0);
+        if (by != 0. && (opt->type() == coFloat || opt->type() == coPercent))
             f->value = shift(f->value, false);
     } else if (auto* i = dynamic_cast<ConfigOptionSingle<int>*>(opt)) {
-        if (opt->type() == coInt)
+        by = delta(0);
+        if (by != 0. && opt->type() == coInt)
             i->value = int(shift(i->value, true));
     } else if (auto* fs = dynamic_cast<ConfigOptionVector<double>*>(opt)) { // floats and percents
         const auto* printer = key == "filament_retraction_length" ? cfg.option<ConfigOptionFloats>("retraction_length") : nullptr;
         for (size_t n = 0; n < fs->values.size(); ++n) {
+            by = delta(n);
+            if (by == 0.)
+                continue;
             if (!static_cast<const ConfigOptionVectorBase*>(opt)->is_nil(n))
                 fs->values[n] = shift(fs->values[n], false);
             else if (printer && !printer->values.empty())
@@ -155,9 +166,12 @@ bool config_shift(DynamicPrintConfig& cfg, const std::string& key, double delta,
         }
     } else if (auto* is = dynamic_cast<ConfigOptionVector<int>*>(opt)) {
         const bool plate = is_plate_temperature(key);
-        for (size_t n = 0; n < is->values.size(); ++n)
-            if (opt->type() == coInts && !static_cast<const ConfigOptionVectorBase*>(opt)->is_nil(n) && !(plate && is->values[n] <= 0))
+        for (size_t n = 0; n < is->values.size(); ++n) {
+            by = delta(n);
+            if (by != 0. && opt->type() == coInts && !static_cast<const ConfigOptionVectorBase*>(opt)->is_nil(n)
+                && !(plate && is->values[n] <= 0))
                 is->values[n] = int(shift(is->values[n], true));
+        }
     }
     return changed;
 }

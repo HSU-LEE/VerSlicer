@@ -4,6 +4,7 @@
 #include "AssistantActionExecutor.hpp"
 #include "AssistantExecutionPolicy.hpp"
 #include "AssistantJsonUtil.hpp"
+#include "AssistantPresetPick.hpp"
 #include "AssistantReviewDialog.hpp"
 #include "AssistantSettingDescriptions.hpp"
 #include "AssistantTelemetry.hpp"
@@ -166,8 +167,15 @@ wxString describe_dangerous(const nlohmann::json& action)
         return _L("Save the project.");
     if (type == "select_preset" && bundle) {
         const std::string kind = AssistantJson::str(action, "preset", "print");
-        PresetCollection& presets = kind == "filament" ? bundle->filaments
-                                  : kind == "printer"  ? static_cast<PresetCollection&>(bundle->printers) : bundle->prints;
+        PresetCollection& presets = assistant_preset_collection(*bundle, kind);
+        if (kind == "filament" && bundle->filament_presets.size() > 1) {
+            // Only this filament's choice changes; the preset open for editing stays as it is.
+            const size_t index = static_cast<size_t>(std::max(0.0, AssistantJson::number(action, "filament_index").value_or(0.0)));
+            if (index < bundle->filament_presets.size())
+                return wxString::Format(_L("Switch filament %d from the preset \"%s\" to \"%s\"."), static_cast<int>(index) + 1,
+                                        wxString::FromUTF8(bundle->filament_presets[index]),
+                                        wxString::FromUTF8(AssistantJson::str(action, "name")));
+        }
         wxString line = wxString::Format(_L("Switch from the preset \"%s\" to \"%s\"."),
                                          wxString::FromUTF8(presets.get_edited_preset().name),
                                          wxString::FromUTF8(AssistantJson::str(action, "name")));

@@ -209,7 +209,7 @@ int PrintJobStepExecutors::attempt_repair(const nlohmann::json& mesh_health)
             const ModelObject* obj = obj_idx < plater->model().objects.size() ? plater->model().objects[obj_idx] : nullptr;
             if (!obj || volume_index < 0 || size_t(volume_index) >= obj->volumes.size()
                 || obj->volumes[volume_index]->is_any_painted())
-                continue; // a repair renumbers the triangles, and painted colors or supports would move
+                continue; // painting is only carried over roughly, and nobody asked for this repair
             nlohmann::json action = {
                 {"object_id", static_cast<int>(obj_idx)},
                 {"volume_index", volume_index},

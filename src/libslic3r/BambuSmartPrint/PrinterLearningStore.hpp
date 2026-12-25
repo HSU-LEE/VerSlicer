@@ -41,19 +41,22 @@ public:
     /** Learn from this category again after "not helpful" turned it off. */
     void resume_category(const std::string& printer_id, FailureCategory category);
     void record_applied_suggestion(const std::string& printer_id);
-    /** Remember what was written, per option key, so it is not adjusted twice. */
-    void record_applied_values(const std::string& printer_id, const std::map<std::string, std::string>& values);
+    /** Remember what was written to these options, so it is not adjusted twice. was and now are the
+     *  full config before and after; list entries (one per filament) that did not change are left out. */
+    void record_applied_values(const std::string& printer_id, const DynamicPrintConfig& was, const DynamicPrintConfig& now,
+                               const std::vector<std::string>& keys);
     void record_applied_suggestion(const std::string& printer_id, const std::vector<std::string>& setting_keys);
 
     bool approve_pending_learning(const std::string& printer_id, const std::string& item_id);
     bool dismiss_pending_learning(const std::string& printer_id, const std::string& item_id);
 
     /** Apply what was learned on top of config. base is the config the user has now: a setting that
-     *  still holds the value Smart Print wrote last time only gets what was learned since then. */
+     *  still holds a value Smart Print wrote only gets what was learned since then. */
     static void apply_profile(const PrinterLearningProfile& profile, const DynamicPrintConfig& base,
                               DynamicPrintConfig& config, std::vector<SettingChange>* changes = nullptr);
-    /** Does this setting still hold the value Smart Print wrote last time? */
-    static bool still_applied(const PrinterLearningProfile* profile, const DynamicPrintConfig& base, const std::string& key);
+    /** Set when this setting (or this entry of a list) holds a value Smart Print wrote, for this preset or another. */
+    static const AppliedSetting* still_applied(const PrinterLearningProfile* profile, const DynamicPrintConfig& base,
+                                               const std::string& key, size_t entry = 0);
     void apply_learning_to_config(const std::string& printer_id, DynamicPrintConfig& config) const;
     /** Add the printers of a learning.json that are not known here; existing ones are kept. */
     bool merge_file(const std::string& path);

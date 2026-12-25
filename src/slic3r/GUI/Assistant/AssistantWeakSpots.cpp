@@ -39,7 +39,7 @@ nlohmann::json AssistantWeakSpots::describe(const BambuSmartPrint::ModelAnalysis
         out.push_back(spot("too_big", "high", "The model is larger than the build plate and cannot print as it is.",
                            "Scale it down to fit (about " + std::to_string(static_cast<int>(std::lround(a.bed_scale_factor * 100.0))) + "% of its size).",
                            {{"tool", "transform"}, {"args", {{"op", "scale"}, {"factor", a.bed_scale_factor}}}}));
-    // Same limits as PrintReadinessEngine: a sphere is about 0.07, a sound model such as the Benchy just under 0.05.
+    // Same limits as PrintReadinessEngine: a sphere is about 0.07, a sound model such as the Benchy 0.02.
     if (overhang > 0.05)
         out.push_back(spot("steep_overhangs", overhang > 0.15 ? "high" : "medium",
                            "About " + std::to_string(pct) + "% of the surface hangs in the air (shown red on the model); "

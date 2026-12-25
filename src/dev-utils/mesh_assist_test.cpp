@@ -1,6 +1,10 @@
 #include "libslic3r/MeshAssist/MeshAssistEngine.hpp"
+#include "libslic3r/Model.hpp"
 #include "libslic3r/TriangleMesh.hpp"
+#include "libslic3r/TriangleSelector.hpp"
+#include "slic3r/GUI/Assistant/AssistantMeshRepair.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -40,6 +44,61 @@ static bool has_vertex(const TriangleMesh& mesh, float x, float y, float z)
         if ((v - stl_vertex(x, y, z)).norm() < 0.01f)
             return true;
     return false;
+}
+
+// A sphere with some triangles twice, so that a repair renumbers the ones behind them.
+static TriangleMesh make_sphere_with_duplicates()
+{
+    indexed_triangle_set its = make_sphere(20, 0.2).its;
+    const auto           at  = its.indices.begin();
+    const std::vector<stl_triangle_vertex_indices> twice(at, at + 40);
+    its.indices.insert(at, twice.begin(), twice.end());
+    return TriangleMesh(std::move(its));
+}
+
+static double area(const indexed_triangle_set& its)
+{
+    double sum = 0.;
+    for (const auto& t : its.indices)
+        sum += 0.5 * (its.vertices[t[1]] - its.vertices[t[0]]).cross(its.vertices[t[2]] - its.vertices[t[0]]).norm();
+    return sum;
+}
+
+static void test_repair_model()
+{
+    using namespace Slic3r::GUI;
+    Model        model;
+    ModelObject* object = model.add_object();
+    object->add_instance();
+    object->add_volume(make_cube(10, 10, 10), ModelVolumeType::MODEL_PART, false);
+    object->add_volume(make_sphere_with_duplicates(), ModelVolumeType::MODEL_PART, false);
+    object->add_volume(make_sphere_with_duplicates(), ModelVolumeType::PARAMETER_MODIFIER, false);
+    const size_t modifier_facets = object->volumes[2]->mesh().its.indices.size();
+
+    // Paint the top cap of the second part.
+    ModelVolume& part = *object->volumes[1];
+    {
+        TriangleSelector selector(part.mesh());
+        const auto&      its = part.mesh().its;
+        for (size_t i = 0; i < its.indices.size(); ++i)
+            if (std::min({its.vertices[its.indices[i][0]].z(), its.vertices[its.indices[i][1]].z(), its.vertices[its.indices[i][2]].z()}) > 11.f)
+                selector.set_facet(int(i), EnforcerBlockerType::ENFORCER);
+        part.supported_facets.set(selector);
+    }
+    const double painted = area(part.supported_facets.get_facets(part, EnforcerBlockerType::ENFORCER));
+    expect_true(painted > 100. && needs_repair(analyze(part.mesh())), "a painted part that is broken");
+
+    const AssistantRepairReport report = repair_model_parts(*object);
+    expect_true(report.broken == 1 && report.repaired == 1, "the broken second part is repaired, the good one is left alone");
+    expect_true(!needs_repair(analyze(part.mesh())), "nothing is left to repair");
+    expect_true(object->volumes[2]->mesh().its.indices.size() == modifier_facets, "a modifier is not touched");
+    const indexed_triangle_set after = part.supported_facets.get_facets(part, EnforcerBlockerType::ENFORCER);
+    float                      low   = 1000.f;
+    for (const auto& tri : after.indices)
+        for (int k = 0; k < 3; ++k)
+            low = std::min(low, after.vertices[tri[k]].z());
+    expect_true(std::abs(area(after) - painted) < 0.1 * painted && low > 9.f, "the painting stays where it was");
+    expect_true(repair_model_parts(*object).broken == 0, "a second repair finds nothing");
 }
 
 int main()
@@ -106,6 +165,8 @@ int main()
         }
         expect_true(analyze(TriangleMesh(std::move(ridge)), walls).thin_wall_min_mm == 0.0, "a sharp edge is not a thin wall");
     }
+
+    test_repair_model();
 
     std::string err;
     TriangleMesh broken = make_cube(5, 5, 5);

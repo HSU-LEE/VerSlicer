@@ -3,6 +3,7 @@
 
 #include "libslic3r/PrintConfig.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,8 @@ std::string smart_print_lesson_name(const std::string& option_key);
 // Unset ("nil") elements and plate temperatures of 0 (plate not supported) are left alone.
 // Returns true when something changed.
 bool config_shift(DynamicPrintConfig& cfg, const std::string& key, double delta, double lo, double hi);
+// The same with a delta for each entry of a list; an entry with delta 0 is left alone.
+bool config_shift(DynamicPrintConfig& cfg, const std::string& key, const std::function<double(size_t)>& delta, double lo, double hi);
 
 // Writes an option taken from a full config (all filaments of the project joined) into the preset of
 // one filament. filament_idx is its 0-based position in the project. True when the preset changed.
