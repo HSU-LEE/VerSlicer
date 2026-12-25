@@ -18,7 +18,7 @@
 - Voice input follows the order of the languages in macOS.
 - The VFA calibration test is back in the menu.
 - 749 lost translations recovered.
-- RH3D and Wanhao printer profiles can slice again.
+- Printer profiles that could not slice or heated wrongly are fixed: re3D Gigabot 4 and Terabot 4 (no heating at all), Raise3D Pro3 (30 °C too cold), Prusa MK4S and CORE One L, Anker, Artillery Hornet and Lulzbot (temperature of the first filament for every job), Anycubic Kobra X, Kobra Max, Kobra Plus and Vyper, Dremel, Elegoo Centauri Carbon 2, FLSun QQ-S Pro, Folgertech, RH3D and Wanhao.
 - Binary STL files with round sizes and empty normals are no longer refused as damaged.
 - Slicing no longer crashes with a smooth timelapse when only one of several filaments is used (printers other than Bambu Lab).
 - A project with more filaments than its printer has nozzles keeps all of them. Before, printers without a filament changer lost every filament after the first.
