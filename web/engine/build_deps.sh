@@ -103,6 +103,8 @@ build_headers() { # header-only libraries
   cp -R "$SRC/eigen/Eigen" "$SRC/eigen/unsupported" "$PREFIX/include/eigen3/"
 }
 build_boost() {
+  # CMake 4.5 rejects this line: see deps/Boost/0002-cmake-source-group.patch.
+  sed -i.orig 's#^source_group(TREE "\(.*\)/include/boost/locale" PREFIX#source_group(TREE "\1/include/boost" PREFIX#' "$SRC/boost/libs/locale/CMakeLists.txt"
   # Boost.Context is assembly for real CPUs. Only coroutines need it, and the engine has none: headers only.
   cat > "$SRC/boost/libs/context/CMakeLists.txt" <<'CMAKE'
 add_library(boost_context INTERFACE)
