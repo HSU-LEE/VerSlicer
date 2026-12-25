@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   macos-dmg:
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
-          key: deps-macos-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
 
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'

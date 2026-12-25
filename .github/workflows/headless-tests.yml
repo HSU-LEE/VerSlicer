@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   dev-utils:
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
-          key: deps-macos-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
 
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -37,8 +37,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/ccache
-          key: ccache-macos-arm64-${{ github.sha }}
-          restore-keys: ccache-macos-arm64-
+          key: ccache-macos15-arm64-${{ github.sha }}
+          restore-keys: ccache-macos15-arm64-
 
       - name: Configure
         run: ./build_dev_macos.sh -C -a arm64
@@ -49,7 +49,7 @@ jobs:
   # Compiles the whole macOS app: the tests above do not build the GUI.
   app:
     needs: dev-utils # saves the dependency cache this job reads
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
-          key: deps-macos-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
 
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -73,8 +73,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ccache
-          key: ccache-app-macos-arm64-${{ github.sha }}
-          restore-keys: ccache-app-macos-arm64-
+          key: ccache-app-macos15-arm64-${{ github.sha }}
+          restore-keys: ccache-app-macos15-arm64-
 
       - name: Build the app
         env:
@@ -87,7 +87,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/Library/Caches/ccache
-          key: ccache-app-macos-arm64-${{ github.sha }}
+          key: ccache-app-macos15-arm64-${{ github.sha }}
 
       - name: Start the app and slice a model from the command line
         timeout-minutes: 10
