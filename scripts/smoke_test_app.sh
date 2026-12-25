@@ -55,10 +55,20 @@ for kind, preset in full.items():
 PY
 
 echo "== slice $(basename "${MODEL}")"
-"${BIN}" --datadir "${WORK}/data" --slice 1 --arrange 1 \
-    --load-settings "${WORK}/machine.json;${WORK}/process.json" \
-    --load-filaments "${WORK}/filament.json" \
-    --outputdir "${WORK}/out" "${MODEL}"
+SLICE=(--datadir "${WORK}/data" --slice 1 --arrange 1
+    --load-settings "${WORK}/machine.json;${WORK}/process.json"
+    --load-filaments "${WORK}/filament.json"
+    --outputdir "${WORK}/out")
+STATUS=0
+"${BIN}" "${SLICE[@]}" "${MODEL}" || STATUS=$?
+if [ "${STATUS}" -ne 0 ]; then
+    echo "error: slicing ended with ${STATUS}; once more with its log and a debugger" >&2
+    "${BIN}" --debug 3 "${SLICE[@]}" "${MODEL}" 2>&1 | tail -20 >&2 || true
+    if command -v lldb >/dev/null; then
+        lldb --batch -o run -k "bt 25" -k quit -- "${BIN}" "${SLICE[@]}" "${MODEL}" 2>&1 | tail -40 >&2 || true
+    fi
+    exit 1
+fi
 
 GCODE="${WORK}/out/plate_1.gcode"
 [ -s "${GCODE}" ] || { echo "error: no G-code written" >&2; ls -la "${WORK}/out" >&2; exit 1; }

@@ -52,7 +52,10 @@ jobs:
         run: ./build_dev_macos.sh -C -a arm64
 
       - name: Build and run headless tests
-        run: ./scripts/run_orca_tools_test.sh
+        run: |
+          ccache -z
+          ./scripts/run_orca_tools_test.sh
+          ccache -s -v
 
       # Also after a failure, so that the next run only rebuilds what changed.
       - name: Save ccache
@@ -95,7 +98,10 @@ jobs:
       - name: Build the app
         env:
           CCACHE_MAXSIZE: 2G
-        run: ./build_release_macos.sh -s -x -a arm64
+        run: |
+          ccache -z
+          ./build_release_macos.sh -s -x -a arm64
+          ccache -s -v
 
       # Also after a compile error, so that the next run only rebuilds what changed.
       - name: Save ccache
