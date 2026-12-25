@@ -453,6 +453,16 @@ const tests = {
     let first = true;
     await slow.route('**/printers.json*', (r) => { if (first) { first = false; return r.abort(); } return r.continue(); });
     await slow.goto(site);
+    await slow.locator('[data-retry]').waitFor();
+    for (const width of [360, 720, 721, 900, 1100, 1101, 1280, 1440]) {
+      await slow.setViewportSize({ width, height: 720 });
+      const free = await slow.evaluate(() => {
+        const box = (e) => e.getBoundingClientRect(), b = document.querySelector('[data-retry]'), n = box(document.querySelector('#note')), r = box(b), v = box(document.querySelector('.view-tools'));
+        const apart = !v.width || n.right <= v.left || n.left >= v.right || n.bottom <= v.top || n.top >= v.bottom;
+        return apart && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+      });
+      assert.ok(free, `"Try again" is covered at ${width} px`);
+    }
     await slow.locator('[data-retry]').click();
     await slow.waitForFunction(() => window.verslicer.state.engineReady, undefined, { timeout: 60_000 });
     await context.close();

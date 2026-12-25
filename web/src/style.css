@@ -365,7 +365,9 @@ input[type=color] { width: 44px; height: 34px; padding: 2px; border: 1px solid v
 .stage.is-over::after { content: ""; position: absolute; inset: 10px; border: 3px dashed var(--tape); border-radius: var(--r-panel); pointer-events: none; }
 .stage-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
 .stage-note > strong, .stage-note > span { flex-basis: 100%; }
-.stage-note.is-low { bottom: var(--s4); }
+.stage-note { z-index: 3; } /* its button must stay on top of the view tools */
+.stage-note.is-low { bottom: var(--s4); max-width: calc(100% - 400px); }
+@media (max-width: 1100px) { .stage-note.is-low { bottom: 84px; max-width: calc(100% - 32px); } }
 .drop { top: 50%; }
 .alert.is-soft { border-left-color: var(--edge); background: var(--sheet-2); font: var(--t-small); padding: var(--s2) var(--s3); }
 .job-foot .btn:not(.btn-go) { width: 100%; margin-bottom: var(--s2); }
