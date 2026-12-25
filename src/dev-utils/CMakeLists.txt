@@ -149,6 +149,8 @@ if (ORCA_TOOLS)
         ../slic3r/GUI/Assistant/AssistantRequestRouter.cpp
         ../slic3r/GUI/Assistant/AssistantSettingSearch.cpp
         ../slic3r/GUI/Assistant/AssistantSettingCatalogBuilder.cpp
+        ../slic3r/GUI/Assistant/AssistantSettingRegistry.cpp
+        ../slic3r/GUI/Assistant/AssistantConfig.cpp
     )
     target_include_directories(bambu_wiki_search_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/..
