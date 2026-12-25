@@ -28,9 +28,11 @@ jobs:
         with:
           path: deps/build/arm64/OrcaSlicer_dep
           key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+          # The same dependencies, saved by an earlier run of this pull request under a wrong name.
+          restore-keys: deps-macos15-arm64-922f23fdc135f56e99168fa8d35646172bc0f317e2d8164f83b95b5564f4a695
 
       - name: Build dependencies
-        if: steps.deps-cache.outputs.cache-hit != 'true'
+        if: steps.deps-cache.outputs.cache-matched-key == ''
         run: ./build_release_macos.sh -d -x -a arm64
       # At once: a failure further down must not cost another hour.
       - name: Save dependencies
@@ -38,10 +40,11 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
-          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+          # Not hashFiles again: the build adds files to deps/, which changes the hash.
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ccache
           key: ccache-macos15-arm64-${{ github.sha }}
@@ -52,6 +55,14 @@ jobs:
 
       - name: Build and run headless tests
         run: ./scripts/run_orca_tools_test.sh
+
+      # Also after a failure, so that the next run only rebuilds what changed.
+      - name: Save ccache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-macos15-arm64-${{ github.sha }}
 
   # Compiles the whole macOS app: the tests above do not build the GUI.
   app:
