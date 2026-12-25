@@ -28,11 +28,9 @@ jobs:
         with:
           path: deps/build/arm64/OrcaSlicer_dep
           key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
-          # The same dependencies, saved by an earlier run of this pull request under a wrong name.
-          restore-keys: deps-macos15-arm64-922f23fdc135f56e99168fa8d35646172bc0f317e2d8164f83b95b5564f4a695
 
       - name: Build dependencies
-        if: steps.deps-cache.outputs.cache-matched-key == ''
+        if: steps.deps-cache.outputs.cache-hit != 'true'
         run: ./build_release_macos.sh -d -x -a arm64
       # At once: a failure further down must not cost another hour.
       - name: Save dependencies
