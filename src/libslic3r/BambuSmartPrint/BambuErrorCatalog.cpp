@@ -1,4 +1,5 @@
 #include "BambuErrorCatalog.hpp"
+#include "BambuSmartPrintJson.hpp"
 #include "BambuSmartPrintPaths.hpp"
 
 #include "libslic3r/I18N.hpp"
@@ -7,42 +8,15 @@
 
 #include <boost/filesystem.hpp>
 #include <boost/nowide/fstream.hpp>
+#include <cstdio>
+#include <map>
 #include <unordered_map>
-#include <mutex>
-#include <tuple>
 
 namespace Slic3r {
 namespace BambuSmartPrint {
 
 using json = nlohmann::json;
 namespace fs = boost::filesystem;
-
-static FailureCategory category_from_string(const std::string& s)
-{
-    if (s == "adhesion") return FailureCategory::Adhesion;
-    if (s == "filament") return FailureCategory::Filament;
-    if (s == "temperature") return FailureCategory::Temperature;
-    if (s == "mechanical") return FailureCategory::Mechanical;
-    if (s == "gcode") return FailureCategory::Gcode;
-    if (s == "network") return FailureCategory::Network;
-    if (s == "user_cancelled") return FailureCategory::UserCancelled;
-    return FailureCategory::Unknown;
-}
-
-static FailureCategory category_from_hms(const std::string& code, const std::unordered_map<std::string, FailureCategory>& prefixes)
-{
-    for (const auto& kv : prefixes) {
-        if (code.find(kv.first) != std::string::npos)
-            return kv.second;
-    }
-    if (code.find("0300") != std::string::npos || code.find("0500") != std::string::npos)
-        return FailureCategory::Filament;
-    if (code.find("0700") != std::string::npos || code.find("0800") != std::string::npos)
-        return FailureCategory::Temperature;
-    if (code.find("1200") != std::string::npos)
-        return FailureCategory::Adhesion;
-    return FailureCategory::Unknown;
-}
 
 static void apply_category_fixes_impl(FailureDiagnosis& d)
 {
@@ -55,7 +29,7 @@ static void apply_category_fixes_impl(FailureDiagnosis& d)
         d.recommended_fixes.push_back({ "initial_layer_speed", "", "30", "Slower first layer" });
         break;
     case FailureCategory::Filament:
-        d.likely_causes.push_back("AMS mapping mismatch or empty spool");
+        d.likely_causes.push_back("Too little retraction or damp filament");
         d.recommended_fixes.push_back({ "retraction_length", "", "+0.5", "Slightly increase retraction" });
         break;
     case FailureCategory::Temperature:
@@ -70,7 +44,12 @@ static void apply_category_fixes_impl(FailureDiagnosis& d)
     case FailureCategory::Network:
         d.likely_causes.push_back("LAN or cloud connection interrupted");
         d.description = d.description.empty() ? "Network-related print interruption." : d.description;
-        d.recommended_fixes.push_back({ "initial_layer_speed", "", "30", "Use conservative speed after reconnect" });
+        break;
+    case FailureCategory::FilamentFeed:
+        d.likely_causes.push_back("Empty or tangled spool, or a blocked filament path");
+        break;
+    case FailureCategory::Hardware:
+        d.likely_causes.push_back("A part of the printer needs attention; print settings do not cause this");
         break;
     case FailureCategory::UserCancelled:
         d.likely_causes.push_back("Print stopped by user");
@@ -98,8 +77,21 @@ struct McErrorEntry {
 
 struct CatalogData {
     std::unordered_map<int, McErrorEntry> mc_errors;
-    std::unordered_map<std::string, FailureCategory> hms_prefixes;
+    std::map<std::string, FailureCategory> hms_prefixes;
 };
+
+// Codes start with the module that reports them, so only the beginning counts; the longest match wins.
+static FailureCategory category_from_prefix(const std::string& code, const CatalogData& data)
+{
+    FailureCategory best     = FailureCategory::Unknown;
+    size_t          best_len = 0;
+    for (const auto& kv : data.hms_prefixes)
+        if (kv.first.size() > best_len && code.compare(0, kv.first.size(), kv.first) == 0) {
+            best     = kv.second;
+            best_len = kv.first.size();
+        }
+    return best;
+}
 
 static void merge_catalog_json(CatalogData& data, const fs::path& p)
 {
@@ -111,10 +103,10 @@ static void merge_catalog_json(CatalogData& data, const fs::path& p)
         ifs >> root;
         if (root.contains("mc_errors")) {
             for (auto it = root["mc_errors"].begin(); it != root["mc_errors"].end(); ++it) {
-                const int code = std::stoi(it.key());
+                const int code = int(std::stoul(it.key(), nullptr, 0)); // decimal or 0x...
                 const json& v = it.value();
                 McErrorEntry e;
-                e.category = category_from_string(v.value("category", "unknown"));
+                e.category = failure_category_from_key(v.value("category", "unknown"));
                 e.title = v.value("title", "");
                 e.description = v.value("description", "");
                 e.title_ko = v.value("title_ko", "");
@@ -126,7 +118,7 @@ static void merge_catalog_json(CatalogData& data, const fs::path& p)
         }
         if (root.contains("hms_prefixes")) {
             for (auto it = root["hms_prefixes"].begin(); it != root["hms_prefixes"].end(); ++it)
-                data.hms_prefixes[it.key()] = category_from_string(it.value().get<std::string>());
+                data.hms_prefixes[it.key()] = failure_category_from_key(it.value().get<std::string>());
         }
     } catch (...) {}
 }
@@ -169,118 +161,92 @@ static void fill_default_action_line(FailureDiagnosis& d)
         return;
     switch (d.category) {
     case FailureCategory::Adhesion:
-        d.action_line = _u8L("Check bed temp and brim, then Reprint");
+        d.action_line = _u8L("Check the bed temperature and brim, then print again");
         break;
     case FailureCategory::Filament:
-        d.action_line = _u8L("Check AMS slot and filament, then Reprint");
+    case FailureCategory::FilamentFeed:
+        d.action_line = _u8L("Check the filament and its path, then print again");
         break;
     case FailureCategory::Temperature:
-        d.action_line = _u8L("Verify nozzle and bed temps, then Reprint");
+        d.action_line = _u8L("Check the nozzle and bed temperatures, then print again");
         break;
-  case FailureCategory::Network:
-        d.action_line = _u8L("Restore network connection, then Reprint");
+    case FailureCategory::Network:
+        d.action_line = _u8L("Restore the network connection, then print again");
         break;
     default:
-        d.action_line = _u8L("Apply fixes, then Reprint");
+        d.action_line = _u8L("Check the printer screen, then print again");
         break;
     }
 }
 
+static CatalogData load_catalog()
+{
+    CatalogData data;
+    merge_catalog_json(data, fs::path(resources_dir()) / "bambu_smart_print" / "error_catalog.json");
+    merge_catalog_json(data, fs::path(user_error_catalog_path()));
+    return data;
+}
+
 static CatalogData& catalog_data()
 {
-    static CatalogData data;
-    static std::once_flag once;
-    std::call_once(once, []() {
-        data.mc_errors[50348044] = { FailureCategory::Filament, "Filament runout",
-            "The printer detected that filament ran out during printing.",
-            "", "",
-            "Reload AMS slot and Reprint", "" };
-        data.mc_errors[50364417] = { FailureCategory::Adhesion, "First layer issue",
-            "The first layer may have failed to adhere to the build plate.",
-            "", "",
-            "Clean plate, add brim, Reprint", "" };
-        data.mc_errors[50364418] = { FailureCategory::Adhesion, "Print detached",
-            "The print may have detached from the build plate during printing.",
-            "", "",
-            "Check adhesion settings, Reprint", "" };
-        data.mc_errors[50331648] = { FailureCategory::Gcode, "G-code error",
-            "The printer reported an error while executing G-code.",
-            "", "",
-            "Re-slice and Reprint", "" };
-        data.mc_errors[50397184] = { FailureCategory::Mechanical, "Motion error",
-            "A motion or homing related error occurred.",
-            "", "",
-            "Check mechanics, Reprint", "" };
-        data.mc_errors[50348032] = { FailureCategory::Filament, "Filament entangled",
-            "Filament may be tangled on the spool or in the AMS path.",
-            "", "",
-            "Clear AMS path, Reprint", "" };
-        data.mc_errors[50348033] = { FailureCategory::Filament, "Filament stuck",
-            "Filament failed to feed — check path and extruder gear.",
-            "", "",
-            "Check feed path, Reprint", "" };
-        data.mc_errors[50348049] = { FailureCategory::Filament, "Filament grinding",
-            "Extruder may be grinding filament — check tension and temperature.",
-            "", "",
-            "Adjust tension/temp, Reprint", "" };
-        data.mc_errors[50348050] = { FailureCategory::Temperature, "Nozzle temperature fault",
-            "Nozzle heating failed or dropped out of range during the print.",
-            "", "",
-            "Check hotend, Reprint", "" };
-        data.mc_errors[50348051] = { FailureCategory::Temperature, "Bed temperature fault",
-            "Heatbed heating failed or dropped out of range during the print.",
-            "", "",
-            "Check heatbed, Reprint", "" };
-        data.mc_errors[50348052] = { FailureCategory::Mechanical, "Toolhead collision",
-            "The toolhead may have collided with the part or build plate.",
-            "", "",
-            "Remove obstruction, Reprint", "" };
-        data.mc_errors[50348053] = { FailureCategory::UserCancelled, "Print cancelled",
-            "The print job was stopped before completion.",
-            "", "",
-            "", "" };
-        data.mc_errors[50348054] = { FailureCategory::Network, "Cloud / LAN link lost",
-            "Connection to the printer or cloud was interrupted during the job.",
-            "", "",
-            "Restore connection, Reprint", "" };
-
-        merge_catalog_json(data, fs::path(resources_dir()) / "bambu_smart_print" / "error_catalog.json");
-        merge_catalog_json(data, fs::path(user_error_catalog_path()));
-    });
+    static CatalogData data = load_catalog();
     return data;
 }
 
 void BambuErrorCatalog::reload_user_catalog()
 {
-    merge_catalog_json(catalog_data(), fs::path(user_error_catalog_path()));
+    catalog_data() = load_catalog();
+}
+
+bool BambuErrorCatalog::is_cancel_code(int print_error)
+{
+    // "The task was canceled." / "Printing was cancelled." The printer ends such jobs as FAILED.
+    return print_error == 0x0300400C || print_error == 0x0500400E;
+}
+
+// The way the printer shows it: 0300-400C
+static std::string display_code(int code)
+{
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%04X-%04X", (unsigned(code) >> 16) & 0xFFFF, unsigned(code) & 0xFFFF);
+    return buf;
 }
 
 FailureDiagnosis BambuErrorCatalog::diagnose(int mc_print_error_code, int print_error, const std::vector<std::string>& hms_codes)
 {
-    CatalogData& cat = catalog_data();
+    const CatalogData& cat = catalog_data();
     FailureDiagnosis d;
     d.confidence = 0.55f;
 
-    auto it = cat.mc_errors.find(mc_print_error_code);
+    auto it = cat.mc_errors.find(print_error);
+    if (it == cat.mc_errors.end())
+        it = cat.mc_errors.find(mc_print_error_code);
     if (it != cat.mc_errors.end()) {
         d.category = it->second.category;
         localize_diagnosis(d, it->second);
         d.confidence = 0.85f;
-    } else if (print_error != 0) {
-        d.category    = FailureCategory::Gcode;
-        d.title       = "Print error";
-        d.description = "The printer reported print_error=" + std::to_string(print_error);
-        d.confidence  = 0.65f;
+    } else if (is_cancel_code(print_error)) {
+        d.category   = FailureCategory::UserCancelled;
+        d.title      = "Print cancelled";
+        d.confidence = 0.85f;
+    } else if (const int code = print_error != 0 ? print_error : mc_print_error_code; code != 0) {
+        char hex[16];
+        std::snprintf(hex, sizeof(hex), "%08X", unsigned(code));
+        d.category    = category_from_prefix(hex, cat);
+        d.title       = "Print error " + display_code(code);
+        d.description = "The printer stopped with error code " + display_code(code) + ".";
     }
 
     for (const std::string& hms : hms_codes) {
-        FailureCategory hc = category_from_hms(hms, cat.hms_prefixes);
+        FailureCategory hc = category_from_prefix(hms, cat);
         if (hc != FailureCategory::Unknown && d.category == FailureCategory::Unknown)
             d.category = hc;
         d.likely_causes.push_back("HMS: " + hms);
     }
 
     apply_category_fixes_impl(d);
+    if (d.title.empty())
+        d.title = "Print failed";
     fill_default_action_line(d);
     return d;
 }

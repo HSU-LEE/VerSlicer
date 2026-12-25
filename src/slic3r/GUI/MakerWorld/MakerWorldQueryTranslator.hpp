@@ -14,7 +14,8 @@ bool search_text_contains_cjk(const std::string& text);
  */
 std::string translate_search_query_to_english(const std::string& query);
 
-void invalidate_search_translation_cache();
+/** The translation if it is already known; never sends a request (safe on the UI thread). */
+std::string cached_search_translation(const std::string& query);
 
 }} // namespace
 

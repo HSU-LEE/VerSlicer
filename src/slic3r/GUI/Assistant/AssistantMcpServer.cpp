@@ -124,23 +124,42 @@ nlohmann::json rpc_error(const nlohmann::json& id, int code, const std::string& 
     return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
 }
 
+nlohmann::json tool_text(const std::string& text, bool is_error)
+{
+    return {{"content", nlohmann::json::array({{{"type", "text"}, {"text", text}}})}, {"isError", is_error}};
+}
+
 nlohmann::json call_on_ui(const std::string& name, const nlohmann::json& arguments)
 {
     auto done = std::make_shared<std::promise<nlohmann::json>>();
     std::future<nlohmann::json> fut = done->get_future();
     if (!ui_dispatch_open())
         return rpc_error(nullptr, -32000, "Application is closing");
-    post_to_ui([name, arguments, done]() {
+    // Whoever claims the call first decides: the UI thread runs it, or the timeout
+    // drops it, so that an action reported as not run is never run later.
+    auto claimed = std::make_shared<std::atomic<bool>>(false);
+    post_to_ui([name, arguments, done, claimed]() {
+        if (claimed->exchange(true))
+            return;
         if (wxGetApp().is_closing()) {
             done->set_value(rpc_error(nullptr, -32000, "Application is closing"));
             return;
         }
-        done->set_value(AssistantToolGateway::call(name, arguments));
+        nlohmann::json result;
+        try {
+            result = AssistantToolGateway::call(name, arguments);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "MCP tool " << name << " threw: " << e.what();
+            result = tool_text("The arguments of " + name + " could not be used: " + e.what(), true);
+        }
+        done->set_value(std::move(result));
     });
-    if (fut.wait_for(std::chrono::seconds(60)) != std::future_status::ready)
-        return {{"content", nlohmann::json::array({{{"type", "text"}, {"text", "Timed out waiting for the slicer"}}})},
-                {"isError", true}};
-    return fut.get();
+    if (fut.wait_for(std::chrono::seconds(60)) == std::future_status::ready)
+        return fut.get();
+    if (!claimed->exchange(true))
+        return tool_text("VerSlicer is busy, so this action was not run. Try again later.", true);
+    return tool_text("VerSlicer is still working on this action or waiting for the user to answer a dialog. "
+                     "It has not finished yet. Do not send it again; check with get_state.", false);
 }
 
 nlohmann::json handle_rpc(const nlohmann::json& msg)
@@ -240,7 +259,8 @@ void handle_client(int fd)
         const std::string resp = http_response(202, "", "application/json");
         ::send(fd, resp.data(), resp.size(), 0);
     } else {
-        const std::string dumped = reply.dump();
+        // The reply can quote bytes of a request that is not valid UTF-8.
+        const std::string dumped = reply.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         const std::string resp = http_response(200, dumped, "application/json");
         ::send(fd, resp.data(), resp.size(), 0);
     }

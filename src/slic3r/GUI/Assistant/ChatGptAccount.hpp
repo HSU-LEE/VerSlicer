@@ -39,9 +39,11 @@ public:
     static bool        plan_known_unsupported();
     static void        sign_out();
 
-    /** Blocking. Call off the UI thread. Empty string on success. */
-    static std::string sign_in();
+    /** Blocking. Call off the UI thread. Empty string on success. Setting `cancel`
+     *  ends the wait for the browser. */
+    static std::string sign_in(const std::shared_ptr<std::atomic<bool>>& cancel = nullptr);
 
+    /** Blocking. Call off the UI thread. Like every request here it needs the user's consent. */
     static std::vector<std::string> list_models(std::string* error);
 
     static ChatGptCompletion complete(const std::string& model, const std::vector<ChatGptTurn>& messages,

@@ -8,6 +8,7 @@
 #include "../I18N.hpp"
 #include "../MainFrame.hpp"
 #include "../NotificationManager.hpp"
+#include "../PartPlate.hpp"
 #include "../Plater.hpp"
 #include "../Assistant/AssistantSettingDescriptions.hpp"
 
@@ -123,6 +124,7 @@ PlateContext PrintPlannerGui::build_plate_context(Plater* plater)
     ctx.has_model       = !plater->model().objects.empty();
     ctx.change_count    = ctx.auto_result.changes.size();
     ctx.filament_name   = ctx.mesh.suggested_material;
+    ctx.plate_index     = plater->get_partplate_list().get_curr_plate_index();
     ctx.printer_id      = "local";
     if (wxGetApp().getDeviceManager()) {
         if (MachineObject* sel = wxGetApp().getDeviceManager()->get_selected_machine())
@@ -133,12 +135,8 @@ PlateContext PrintPlannerGui::build_plate_context(Plater* plater)
 
 ApplyPolicy PrintPlannerGui::default_apply_policy()
 {
-    const auto mode = BambuSmartPrintService::auto_load_mode();
-    if (mode == BambuSmartPrintService::AutoLoadMode::FullDialog)
-        return ApplyPolicy::ReviewDialog;
-    if (BambuSmartPrintService::safe_mode_enabled())
-        return ApplyPolicy::SilentSafe;
-    return ApplyPolicy::Notify;
+    return BambuSmartPrintService::auto_load_mode() == BambuSmartPrintService::AutoLoadMode::FullDialog
+        ? ApplyPolicy::ReviewDialog : ApplyPolicy::Notify;
 }
 
 PrintPlan PrintPlannerGui::plan_for_user_text(Plater* plater, const std::string& user_text)
@@ -210,11 +208,6 @@ void PrintPlannerGui::dispatch_model_loaded(Plater* plater)
                     return false;
                 });
         }
-    }
-
-    if (plan.apply_policy == ApplyPolicy::SilentSafe && plan.has_actions()) {
-        BambuSmartPrintService::instance().apply_config_to_plater(
-            plater, plan.base_config, plan.proposed_config, false, false);
     }
 
     post_to_ui([]() { BambuSmartPrintService::instance().refresh_all_panels(); });

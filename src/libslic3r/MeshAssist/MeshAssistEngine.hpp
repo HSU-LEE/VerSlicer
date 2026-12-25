@@ -53,7 +53,7 @@ struct MeshHealthReport {
     bool        manifold{ false };
     int         open_edges{ 0 };
     int         degenerate_facets{ 0 };
-    int         disconnected_facets{ 0 };
+    int         disconnected_facets{ 0 }; // loose pieces of a mesh that is not closed
     double      volume_mm3{ 0.0 };
     Vec3d       size_mm{ Vec3d::Zero() };
     std::string summary;
@@ -75,8 +75,7 @@ inline bool needs_repair(const MeshHealthReport& r)
         return false;
     if (r.needs_repair_flag)
         return true;
-    return !r.manifold || r.open_edges > 0 || r.degenerate_facets > 0
-        || r.disconnected_facets > 0 || r.self_intersects;
+    return !r.manifold || r.open_edges > 0 || r.degenerate_facets > 0 || r.self_intersects;
 }
 
 /** Basic analysis with default parameters (back-compat entry point). */

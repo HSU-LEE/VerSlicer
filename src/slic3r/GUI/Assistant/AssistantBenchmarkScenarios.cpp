@@ -1,7 +1,10 @@
 #include "AssistantBenchmarkScenarios.hpp"
 
 #include "AssistantSettingCatalogBuilder.hpp"
+#include "AssistantSettingRegistry.hpp"
 #include "AssistantSettingSearch.hpp"
+
+#include <nlohmann/json.hpp>
 
 namespace Slic3r { namespace GUI {
 
@@ -56,7 +59,10 @@ const std::vector<AssistantBenchmarkScenario>& assistant_benchmark_scenarios()
              return !hits.empty();
          }},
         {"explicit_infill", "infill 20%", [](const std::string& u) {
-             return u.find('%') != std::string::npos || u.find("infill") != std::string::npos;
+             nlohmann::json value = "20%"; // found, allowed, and kept as asked
+             return search_hits_key(u, "sparse_infill_density")
+                 && AssistantSettingRegistry::is_allowed_key("sparse_infill_density", "print")
+                 && !AssistantSettingRegistry::clamp_json_value("sparse_infill_density", value) && value == "20%";
          }},
         {"support_off_en", "disable support", [](const std::string& u) { return search_hits_key(u, "support"); }},
         {"strength_walls", "make it sturdier", [](const std::string&) {
@@ -106,7 +112,11 @@ const std::vector<AssistantBenchmarkScenario>& assistant_benchmark_scenarios()
              return catalog_has_key_substr("wall") || catalog_has_key_substr("infill");
          }},
         {"disable_brim_en", "no brim please", [](const std::string& u) { return search_hits_key(u, "brim"); }},
-        {"explicit_density", "15% infill", [](const std::string& u) { return u.find('%') != std::string::npos; }},
+        {"explicit_density", "150% infill", [](const std::string& u) {
+             nlohmann::json value = "150%";
+             return search_hits_key(u, "infill")
+                 && AssistantSettingRegistry::clamp_json_value("sparse_infill_density", value) && value == "100%";
+         }},
     };
     return scenarios;
 }

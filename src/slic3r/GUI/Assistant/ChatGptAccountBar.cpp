@@ -9,6 +9,8 @@
 #include "../Widgets/Button.hpp"
 #include "../Widgets/Label.hpp"
 
+#include <boost/log/trivial.hpp>
+
 #include <wx/msgdlg.h>
 #include <wx/utils.h>
 #include <wx/sizer.h>
@@ -50,12 +52,14 @@ ChatGptAccountBar::~ChatGptAccountBar()
 {
     // A sign-in thread may still be waiting on the browser; it must not touch us.
     m_alive->store(false);
+    if (m_cancel_sign_in)
+        m_cancel_sign_in->store(true);
 }
 
 void ChatGptAccountBar::set_busy(bool busy)
 {
     m_busy = busy;
-    m_button->Enable(!busy && !m_signing_in);
+    m_button->Enable(!busy || m_signing_in);
 }
 
 void ChatGptAccountBar::refresh()
@@ -91,7 +95,12 @@ void ChatGptAccountBar::refresh()
 
 void ChatGptAccountBar::toggle()
 {
-    if (m_busy || m_signing_in)
+    if (m_signing_in) {
+        m_cancel_sign_in->store(true);
+        m_button->Enable(false); // until the waiting thread has noticed
+        return;
+    }
+    if (m_busy)
         return;
     if (!ChatGptAccount::linked()) {
         start_sign_in();
@@ -112,28 +121,38 @@ void ChatGptAccountBar::start_sign_in()
     if (!ensure_ai_privacy_consent(m_parent))
         return;
     m_signing_in = true;
-    m_button->SetLabel(_L("Waiting for the browser…"));
-    m_button->Enable(false);
+    m_button->SetLabel(_L("Cancel sign-in"));
+    m_button->SetToolTip(_L("Waiting for the browser…"));
     if (m_cb.notify)
         m_cb.notify(_L("The browser will open. Sign in to ChatGPT and allow VerSlicer. Come back here when it finishes."));
-    const auto alive = m_alive;
-    std::thread([this, alive]() {
-        const std::string error = ChatGptAccount::sign_in();
-        post_to_ui([this, alive, error]() {
+    const auto alive  = m_alive;
+    const auto cancel = std::make_shared<std::atomic<bool>>(false);
+    m_cancel_sign_in  = cancel;
+    std::thread([this, alive, cancel]() {
+        std::string error;
+        try {
+            error = ChatGptAccount::sign_in(cancel);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "ChatGPT sign-in threw: " << e.what();
+            error = "Could not start ChatGPT sign-in.";
+        }
+        post_to_ui([this, alive, cancel, error]() {
             if (!alive->load() || wxGetApp().is_closing())
                 return;
-            finish_sign_in(error);
+            finish_sign_in(error, cancel->load());
         });
     }).detach();
 }
 
-void ChatGptAccountBar::finish_sign_in(const std::string& error)
+void ChatGptAccountBar::finish_sign_in(const std::string& error, bool cancelled)
 {
     m_signing_in = false;
     m_button->Enable(!m_busy);
     refresh();
     if (!error.empty()) {
-        if (m_cb.notify)
+        if (m_cb.notify && cancelled)
+            m_cb.notify(_L("Sign-in cancelled. Press Connect ChatGPT to try again."));
+        else if (m_cb.notify)
             m_cb.notify(m_cb.format_error ? m_cb.format_error(error) : wxString::FromUTF8(error));
         return;
     }

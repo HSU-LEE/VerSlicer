@@ -63,6 +63,11 @@ public:
         m_initialized = true; 
     }
     void start_download(const std::string& full_url);
+    // VerSlicer: the URL schemes registered in Info.plist
+    static bool is_verslicer_open(const std::string& url)
+    {
+        return url.rfind("verslicer://open", 0) == 0 || url.rfind("versliceropen://", 0) == 0;
+    }
     // cancel = false -> just pause
     bool user_action_callback(DownloaderUserAction action, int id);
 private:

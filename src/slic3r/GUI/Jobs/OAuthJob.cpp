@@ -70,7 +70,8 @@ void OAuthJob::process(Ctl& ctl)
             OAuthResult r;
             // Request the access token from the authorization server.
             auto http = Http::post(_data.params.token_url);
-            http.timeout_connect(5)
+            http.tls_verify(true)
+                .timeout_connect(5)
                 .timeout_max(5)
                 .form_add("client_id", _data.params.client_id)
                 .form_add("redirect_uri", _data.params.callback_url)

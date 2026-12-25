@@ -1,0 +1,25 @@
+{
+  "name": "verslicer-web",
+  "private": true,
+  "version": "3.2.2",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "data": "node scripts/build-data.mjs",
+    "dev": "vite",
+    "build": "vite build && node scripts/finish.mjs",
+    "preview": "vite preview",
+    "test": "node --test \"test/unit/*.test.mjs\"",
+    "test:engine": "node test/engine.mjs && node test/towers.mjs && node test/regressions.mjs",
+    "test:vendors": "node test/vendors.mjs",
+    "e2e": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "occt-import-js": "0.0.23",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.6"
+  }
+}

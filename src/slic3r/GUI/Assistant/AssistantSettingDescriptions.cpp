@@ -4,6 +4,8 @@
 #include "AssistantSettingRegistry.hpp"
 #include "../I18N.hpp"
 
+#include "libslic3r/PrintConfig.hpp"
+
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
@@ -187,6 +189,12 @@ std::string AssistantSettingDescriptions::setting_label(const std::string& key, 
 {
     if (const AssistantSettingSpec* sp = AssistantSettingRegistry::find_spec(key))
         return ai_catalog_text(sp->desc_en);
+    // The name the settings tab shows, not the internal key.
+    if (const ConfigOptionDef* def = print_config_def.get(key)) {
+        const std::string& label = def->full_label.empty() ? def->label : def->full_label;
+        if (!label.empty())
+            return ai_catalog_text(label.c_str());
+    }
     return key;
 }
 
@@ -196,6 +204,14 @@ std::string AssistantSettingDescriptions::format_value(const std::string& key, c
         return is_truthy(raw) ? (ai_catalog_text("On")) : (ai_catalog_text("Off"));
     if (key == "brim_type")
         return format_brim_type(raw, korean);
+
+    if (const ConfigOptionDef* def = print_config_def.get(key)) {
+        if (def->type == coBool)
+            return is_truthy(raw) ? ai_catalog_text("On") : ai_catalog_text("Off");
+        for (size_t i = 0; i < def->enum_values.size() && i < def->enum_labels.size(); ++i)
+            if (def->enum_values[i] == raw)
+                return ai_catalog_text(def->enum_labels[i].c_str());
+    }
 
     const std::string unit = unit_suffix(key);
     if (!unit.empty() && !raw.empty() && raw.find(unit) == std::string::npos) {

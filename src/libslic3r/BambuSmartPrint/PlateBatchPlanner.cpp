@@ -22,11 +22,8 @@ PlateWorkflowResult PlateBatchPlanner::evaluate_plate(const PlateWorkflowInput& 
 
     out.mesh = MeshGeometryAnalyzer::analyze_objects(input.objects, input.base_config);
     out.filament_name = MaterialAdvisor::detect_filament_family(input.base_config);
-    DynamicPrintConfig cfg = input.base_config;
-    PrinterLearningStore::instance().apply_learning_to_config(input.printer_id, cfg);
-
     out.auto_result = AutoSettingsEngine::suggest_settings_for_objects(
-        input.objects, cfg, &learning, input.slice, input.plate_index);
+        input.objects, input.base_config, &learning, input.slice, input.plate_index);
     out.proposed    = out.auto_result.config_delta;
     out.prediction  = SuccessPredictor::predict(
         input.printer_id, out.mesh, out.proposed, learning, input.slice);
@@ -99,14 +96,7 @@ PlateBatchSummary PlateBatchPlanner::analyze_all_plates(
             highest_score = entry.readiness_score;
             summary.highest_readiness_plate = i;
         }
-        if (entry.priority_score >= 0.f) {
-            const float best_pri = (summary.best_plate_index >= 0 && summary.best_plate_index < int(summary.plates.size()))
-                ? summary.plates[size_t(summary.best_plate_index)].priority_score : -1.f;
-            if (summary.best_plate_index < 0 || entry.priority_score > best_pri) {
-                best_changes = result.change_count;
-                summary.best_plate_index = i;
-            }
-        } else if (result.change_count >= best_changes) {
+        if (result.change_count > best_changes) {
             best_changes = result.change_count;
             summary.best_plate_index = i;
         }

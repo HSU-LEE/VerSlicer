@@ -9,7 +9,8 @@ namespace Slic3r { namespace GUI {
  *  user has agreed (now or earlier). Bumping kAiPrivacyConsentVersion asks again. */
 bool ensure_ai_privacy_consent(wxWindow* parent);
 
-/** Thread-safe: has the user agreed? Any ChatGPT request checks this first. */
+/** Thread-safe: has the user agreed? Every request to OpenAI checks this first,
+ *  including the model list and the renewal of the sign-in. */
 bool ai_privacy_consent_given();
 
 /** Main thread, at startup: load the stored answer into the thread-safe cache. */

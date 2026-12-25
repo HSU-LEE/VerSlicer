@@ -176,6 +176,8 @@ const std::string BBL_CREATION_DATE_TAG             = "CreationDate";
 const std::string BBL_APPLICATION_TAG               = "Application";
 // Verslicer version tag
 const std::string ORCASLICER_TAG                    = "Verslicer";
+// Version tag of OrcaSlicer itself (2.4+). Read only.
+const std::string UPSTREAM_ORCASLICER_TAG           = "OrcaSlicer";
 const std::string BBL_MAKERLAB_TAG                  = "MakerLab";
 const std::string BBL_MAKERLAB_VERSION_TAG          = "MakerLabVersion";
 
@@ -1083,6 +1085,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         boost::optional<Semver> m_bambuslicer_generator_version;
         // Semantic version from the Verslicer metadata tag (if present).
         boost::optional<Semver> m_orca_slicer_version;
+        // VerSlicer: version from the "OrcaSlicer" tag, used only when our own tag is absent.
+        boost::optional<Semver> m_upstream_orca_version;
         unsigned int m_fdm_supports_painting_version = 0;
         unsigned int m_seam_painting_version         = 0;
         unsigned int m_mm_painting_version           = 0;
@@ -1423,6 +1427,14 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         // Otherwise fall back to the version parsed from the Application tag.
         if (m_orca_slicer_version) {
             file_version = *m_orca_slicer_version;
+            if (is_orca_3mf)
+                *is_orca_3mf = true;
+        } else if (m_upstream_orca_version) {
+            // OrcaSlicer numbers its versions independently. Never report one as newer than
+            // VerSlicer, or its project would ask the user to upgrade VerSlicer.
+            file_version = *m_upstream_orca_version;
+            if (const boost::optional<Semver> ours = Semver::parse(SoftFever_VERSION); ours && file_version > *ours)
+                file_version = *ours;
             if (is_orca_3mf)
                 *is_orca_3mf = true;
         } else {
@@ -3951,12 +3963,21 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             }
             else if (boost::starts_with(m_curr_characters, "Verslicer-")) {
                 m_is_bbl_3mf = true;
+                m_bambuslicer_generator_version = Semver::parse(m_curr_characters.substr(10));
+            }
+            else if (boost::starts_with(m_curr_characters, "OrcaSlicer-")) {
+                m_is_bbl_3mf = true;
                 m_bambuslicer_generator_version = Semver::parse(m_curr_characters.substr(11));
             }
         } else if (m_curr_metadata_name == ORCASLICER_TAG) {
             // Verslicer version tag (written from Verslicer 2.3.2 onwards)
             m_orca_slicer_version = Semver::parse(m_curr_characters);
             if (m_orca_slicer_version) {
+                m_is_bbl_3mf = true;
+            }
+        } else if (m_curr_metadata_name == UPSTREAM_ORCASLICER_TAG) {
+            m_upstream_orca_version = Semver::parse(m_curr_characters);
+            if (m_upstream_orca_version) {
                 m_is_bbl_3mf = true;
             }
         //TODO: currently use version 0, no need to load&&save this string
@@ -6813,6 +6834,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 // update metadat_items
                 if (model.model_info && model.model_info.get()) {
                     metadata_item_map = model.model_info.get()->metadata_items;
+                    // Version tags of the file the project was loaded from; ours is written below.
+                    metadata_item_map.erase(ORCASLICER_TAG);
+                    metadata_item_map.erase(UPSTREAM_ORCASLICER_TAG);
                 }
 
                 metadata_item_map[BBL_MODEL_NAME_TAG]           = xml_escape(name);

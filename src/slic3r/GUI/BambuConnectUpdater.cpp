@@ -107,7 +107,7 @@ bool is_running()
 std::optional<Release> fetch_latest(std::string* error)
 {
     std::string body;
-    if (run("/usr/bin/curl -sfL --max-time 30 " + shell_quote(std::string(kFeedBase) + kFeedFile), &body) != 0) {
+    if (run("/usr/bin/curl -sfL --proto '=https' --max-time 30 " + shell_quote(std::string(kFeedBase) + kFeedFile), &body) != 0) {
         *error = "Could not reach Bambu Lab's update server.";
         return std::nullopt;
     }
@@ -117,20 +117,46 @@ std::optional<Release> fetch_latest(std::string* error)
     return rel;
 }
 
+/** Where the old app waits while the new one is put in place: beside it, so that both
+ *  moves stay on one volume and it never lies in a folder that gets cleaned up. */
+fs::path backup_path(const fs::path& target)
+{
+    return target.parent_path() / ".Bambu Connect.previous.app";
+}
+
+/** Can this user replace the app at `target`? Both the folder and an app that is
+ *  already there (another administrator may own it) have to be writable. */
+bool can_install_to(const fs::path& target)
+{
+    boost::system::error_code ec;
+    return ::access(target.parent_path().c_str(), W_OK) == 0 && (!fs::exists(target, ec) || ::access(target.c_str(), W_OK) == 0);
+}
+
 /** Download, verify and install `rel`. Worker thread. Returns empty on success. */
 std::string install_release(const Release& rel)
 {
     if (is_running())
         return "Bambu Connect is open; it will be updated next time.";
+    fs::path target = installed_path();
+    if (target.empty())
+        target = install_target();
+    // Before the download, which is about 120 MB.
+    if (!can_install_to(target))
+        return "This macOS account may not change " + target.string() + ". Ask an administrator to update Bambu Connect.";
+
     const fs::path work = fs::path(data_dir()) / "bambu_connect_update";
     boost::system::error_code ec;
     fs::remove_all(work, ec);
     fs::create_directories(work, ec);
+    ScopeGuard work_guard([&work]() {
+        boost::system::error_code ignore;
+        fs::remove_all(work, ignore);
+    });
     const fs::path zip     = work / "bambu-connect.zip";
     const fs::path staging = work / "staging";
     std::string    out;
 
-    if (run("/usr/bin/curl -sfL --max-time 1800 -o " + shell_quote(zip.string()) + " " + shell_quote(rel.zip_url), &out) != 0)
+    if (run("/usr/bin/curl -sfL --proto '=https' --max-time 1800 -o " + shell_quote(zip.string()) + " " + shell_quote(rel.zip_url), &out) != 0)
         return "Download failed.";
 
     std::string digest;
@@ -157,15 +183,13 @@ std::string install_release(const Release& rel)
     if (run("/usr/sbin/spctl -a -t exec " + shell_quote(fresh.string()), &out) != 0)
         return "macOS did not accept Bambu Connect (not notarized).";
 
-    fs::path target = installed_path();
-    if (target.empty())
-        target = install_target();
     if (is_running())
         return "Bambu Connect is open; it will be updated next time.";
 
-    const fs::path backup = work / "previous.app";
+    const fs::path backup  = backup_path(target);
     const bool     had_old = fs::exists(target, ec);
     if (had_old) {
+        fs::remove_all(backup, ec); // left by an update that was interrupted
         fs::rename(target, backup, ec);
         if (ec)
             return "Could not replace the installed Bambu Connect.";
@@ -175,6 +199,7 @@ std::string install_release(const Release& rel)
         // Different volume: copy instead.
         ec.clear();
         if (run("/usr/bin/ditto " + shell_quote(fresh.string()) + " " + shell_quote(target.string()), &out) != 0) {
+            fs::remove_all(target, ec); // a half copied app would block the old one
             if (had_old)
                 fs::rename(backup, target, ec);
             return "Could not install Bambu Connect.";
@@ -184,7 +209,7 @@ std::string install_release(const Release& rel)
     // "Print with Bambu Connect" works without opening the app first.
     run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f " +
         shell_quote(target.string()));
-    fs::remove_all(work, ec);
+    fs::remove_all(backup, ec);
     BOOST_LOG_TRIVIAL(info) << "Bambu Connect " << rel.version << " installed at " << target.string();
     return {};
 }
@@ -204,6 +229,16 @@ std::string update_if_newer(std::string* version_out)
     return install_release(*rel);
 }
 
+// LSMinimumSystemVersion of the current Bambu Connect.
+constexpr int kMinMacOs = 12;
+
+bool macos_supported()
+{
+    int major = 0;
+    wxGetOsVersion(&major);
+    return major == 0 || major >= kMinMacOs;
+}
+
 } // namespace
 
 std::optional<Release> parse_feed(const std::string& yaml, const std::string& base_url)
@@ -219,7 +254,7 @@ std::optional<Release> parse_feed(const std::string& yaml, const std::string& ba
             pending_url = boost::trim_copy(t.substr(6));
         else if (boost::starts_with(t, "sha512:") && !pending_url.empty()) {
             if (rel.zip_url.empty() && boost::ends_with(pending_url, "-darwin-arm64.zip")) {
-                rel.zip_url = boost::starts_with(pending_url, "http") ? pending_url : base_url + pending_url;
+                rel.zip_url = boost::starts_with(pending_url, "https://") ? pending_url : base_url + pending_url;
                 rel.sha512  = boost::trim_copy(t.substr(7));
             }
             pending_url.clear();
@@ -299,7 +334,7 @@ void check_for_updates_async()
 {
     AppConfig* cfg = wxGetApp().app_config;
     // Stealth Mode promises no traffic to Bambu Lab's servers.
-    if (!cfg || cfg->get_stealth_mode() || !auto_update_enabled() || !installed() || g_busy.exchange(true))
+    if (!cfg || cfg->get_stealth_mode() || !auto_update_enabled() || !installed() || !macos_supported() || g_busy.exchange(true))
         return;
     const long long now  = static_cast<long long>(std::time(nullptr));
     long long       last = 0;
@@ -364,6 +399,16 @@ void install_async(wxWindow* parent, std::function<void(bool ok)> done)
 
 void offer_install(wxWindow* parent, std::function<void(bool ok)> done)
 {
+    if (!macos_supported()) {
+        show_info(parent,
+                  _L("Bambu Connect needs macOS 12 or later, so it cannot run on this Mac.\n\n"
+                     "Update macOS, or turn on LAN Only mode and Developer Mode on the printer and add it here in LAN mode "
+                     "to print directly from VerSlicer."),
+                  _L("Bambu Connect"));
+        if (done)
+            done(false);
+        return;
+    }
     wxMessageDialog dlg(parent,
                         _L("Bambu Lab printers with the latest firmware only accept print jobs from other slicers through "
                            "Bambu Connect, Bambu Lab's free helper app. Developer Mode is not needed.\n\n"

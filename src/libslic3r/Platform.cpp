@@ -55,6 +55,9 @@ void detect_platform()
             }
         }
     }
+#elif defined(__EMSCRIPTEN__) // web build
+    s_platform        = Platform::Linux;
+    s_platform_flavor = PlatformFlavor::GenericLinux;
 #elif defined(__linux__)
     BOOST_LOG_TRIVIAL(info) << "Platform: Linux";
 	s_platform 		  = Platform::Linux;

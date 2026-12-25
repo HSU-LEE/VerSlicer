@@ -23,6 +23,8 @@ public:
     const std::vector<std::string>& load_error_messages() const { return m_load_errors; }
 
     void clear_all_data();
+    /** Add the records of another history.json that are not here yet. Throws when it cannot be read. */
+    bool merge_file(const std::string& path);
     std::string storage_path() const;
 
     void append(const PrintFailureRecord& record);
@@ -55,6 +57,9 @@ public:
 
 private:
     FailureDatabase() = default;
+    void clear_records();
+    void read_file(const std::string& path);
+    std::vector<SuccessRecord> successes_locked(size_t limit) const;
     mutable std::mutex m_mutex;
     std::vector<PrintFailureRecord> m_records;
     std::vector<std::string>        m_success_printer_ids;

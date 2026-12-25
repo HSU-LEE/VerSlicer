@@ -1,6 +1,8 @@
 #ifndef slic3r_BambuSmartPrintPanel_hpp_
 #define slic3r_BambuSmartPrintPanel_hpp_
 
+#include "libslic3r/BambuSmartPrint/BambuSmartPrintTypes.hpp"
+
 #include <wx/panel.h>
 
 class wxStaticText;
@@ -27,6 +29,7 @@ public:
 
 private:
     void refresh_action_state();
+    void refresh_learning_items(const std::string& printer_id, const BambuSmartPrint::PrinterLearningProfile& profile);
     void refresh_scope_notice();
     void refresh_network_status();
     void refresh_tip();
@@ -72,6 +75,8 @@ private:
     Button*       m_open_details_btn{ nullptr };
     Button*       m_export_btn{ nullptr };
     wxStaticText* m_printer_learning{ nullptr };
+    wxPanel*      m_learning_body{ nullptr };
+    wxBoxSizer*   m_learning_items{ nullptr }; // lessons waiting for approval, paused lessons
     Button*       m_history_btn{ nullptr };
     Button*       m_privacy_btn{ nullptr };
 };

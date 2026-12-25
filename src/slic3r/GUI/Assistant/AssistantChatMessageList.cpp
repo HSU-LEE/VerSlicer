@@ -1,6 +1,7 @@
 #include "AssistantChatMessageList.hpp"
 
 #include "../BambuSmartPrint/BambuSmartPrintUi.hpp"
+#include "../Widgets/Button.hpp"
 #include "../Widgets/Label.hpp"
 #include "../Widgets/StaticBox.hpp"
 
@@ -81,6 +82,11 @@ AssistantChatMessageList::AssistantChatMessageList(wxWindow* parent)
     // than the viewport.
     outer->Add(0, 0, 1);
     outer->Add(m_sizer, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(kListPadDp));
+    m_quick_panel = new wxPanel(this, wxID_ANY);
+    m_quick_panel->SetBackgroundColour(SlicePilotUi::Theme::background());
+    m_quick_panel->SetSizer(new wxBoxSizer(wxVERTICAL));
+    m_quick_panel->Hide();
+    outer->Add(m_quick_panel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(kListPadDp));
     outer->AddSpacer(FromDIP(kListPadDp));
     SetSizer(outer);
     // HandleOnSize would replace the virtual size with max(client, sizer min)
@@ -352,8 +358,48 @@ void AssistantChatMessageList::drop_oldest_if_needed()
     }
 }
 
+void AssistantChatMessageList::set_quick_replies(const std::vector<wxString>& labels, std::function<void(const wxString&)> on_click)
+{
+    clear_quick_replies();
+    if (labels.empty())
+        return;
+    for (const wxString& label : labels) {
+        auto* btn = new Button(m_quick_panel, label);
+        SlicePilotUi::style_secondary_button(btn);
+        btn->SetStyle(ButtonStyle::Regular, ButtonType::Compact);
+        btn->SetFont(Label::Body_13);
+        btn->SetPaddingSize(wxSize(FromDIP(10), FromDIP(4)));
+        wxClientDC dc(btn);
+        dc.SetFont(btn->GetFont());
+        btn->SetMinSize(wxSize(dc.GetTextExtent(label).GetWidth() + FromDIP(24), FromDIP(28)));
+        btn->Bind(wxEVT_BUTTON, [this, label, on_click](wxCommandEvent&) {
+            // The handler may add messages, which removes this very button.
+            CallAfter([this, label, on_click]() {
+                clear_quick_replies();
+                if (on_click)
+                    on_click(label);
+            });
+        });
+        m_quick_panel->GetSizer()->Add(btn, 0, wxALIGN_LEFT | wxLEFT | wxBOTTOM, FromDIP(6));
+    }
+    m_quick_panel->Show();
+    m_quick_panel->Layout();
+    layout_transcript(true);
+}
+
+void AssistantChatMessageList::clear_quick_replies()
+{
+    if (!m_quick_panel || !m_quick_panel->IsShown())
+        return;
+    m_quick_panel->GetSizer()->Clear(/*delete_windows*/ true);
+    m_quick_panel->Hide();
+    layout_transcript(false);
+}
+
 int AssistantChatMessageList::append_message(ChatMessageRole role, const wxString& text, ChatMessageKind kind)
 {
+    if (role != ChatMessageRole::System)
+        clear_quick_replies();
     Row row = make_row(role, kind, text, /*pending=*/false);
 
     int gap_dp = 10;
@@ -434,6 +480,7 @@ void AssistantChatMessageList::clear_thinking_rows()
 
 void AssistantChatMessageList::clear()
 {
+    clear_quick_replies();
     clear_pending();
     for (Row& row : m_rows)
         destroy_row(row);

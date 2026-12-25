@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace Slic3r {
 namespace BambuSmartPrint {
@@ -30,9 +31,68 @@ static void apply_change(AutoSettingsResult& result, const DynamicPrintConfig& b
     ch.reason = reason;
     if (const ConfigOption* opt = base.option(key))
         ch.old_value = opt->serialize();
-    ch.new_value = value;
-    delta.set_deserialize_strict(key, value);
+    ConfigOption* opt = delta.option(key);
+    if (auto* vec = dynamic_cast<ConfigOptionVectorBase*>(opt); vec && vec->size() > 1) {
+        // One value per filament: change all of them, keep the list as long as it was.
+        const std::unique_ptr<ConfigOption> one(opt->clone());
+        if (!one->deserialize(value))
+            return;
+        for (size_t i = 0; i < vec->size(); ++i)
+            vec->set_at(one.get(), i, 0);
+    } else
+        delta.set_deserialize_strict(key, value);
+    ch.new_value = opt->serialize();
     result.changes.push_back(std::move(ch));
+}
+
+// Relative rules start from what the user has. If that is a value Smart Print set before, the
+// rule is already in it; applying it again would make every run slower than the one before.
+static void slow_outer_wall(AutoSettingsResult& result, const DynamicPrintConfig& base, DynamicPrintConfig& delta,
+                            const PrinterLearningProfile* learning, double cut, double lowest, const char* reason)
+{
+    if (!base.has("outer_wall_speed") || PrinterLearningStore::still_applied(learning, base, "outer_wall_speed"))
+        return;
+    const double target = std::max(lowest, double(config_get_float(base, "outer_wall_speed")) - cut);
+    if (target < config_get_float(delta, "outer_wall_speed") - 0.5)
+        apply_change(result, base, delta, "outer_wall_speed", std::to_string(int(std::lround(target))), reason);
+}
+
+static void raise_fan(AutoSettingsResult& result, const DynamicPrintConfig& base, DynamicPrintConfig& delta,
+                      const PrinterLearningProfile* learning, double by, const char* reason)
+{
+    const auto per_filament = [&](size_t n) {
+        return PrinterLearningStore::still_applied(learning, base, "fan_max_speed", n) ? 0. : by;
+    };
+    DynamicPrintConfig raised;
+    raised.apply_only(base, { "fan_max_speed" }, true);
+    if (config_shift(raised, "fan_max_speed", per_filament, 0., 100.)) {
+        delta.set_key_value("fan_max_speed", raised.option("fan_max_speed")->clone());
+        result.changes.push_back({ "fan_max_speed", base.option("fan_max_speed")->serialize(),
+                                   delta.option("fan_max_speed")->serialize(), reason });
+    }
+}
+
+// Warm the bed of the plate in use to at least target for the ABS and ASA filaments of the project.
+// 0 (filament does not support the plate) stays.
+static void raise_bed(AutoSettingsResult& result, const DynamicPrintConfig& base, DynamicPrintConfig& delta,
+                      int below, int target, const char* reason)
+{
+    for (const std::string& key : smart_print_option_keys(delta, "bed_temperature")) {
+        auto* temps = delta.option<ConfigOptionInts>(key);
+        if (!temps)
+            continue;
+        bool changed = false;
+        for (size_t i = 0; i < temps->values.size(); ++i) {
+            int&              t      = temps->values[i];
+            const std::string family = MaterialAdvisor::detect_filament_family(base, int(i));
+            if (t > 0 && t < below && (family == "ABS" || family == "ASA")) {
+                t       = target;
+                changed = true;
+            }
+        }
+        if (changed)
+            result.changes.push_back({ key, base.option(key)->serialize(), temps->serialize(), reason });
+    }
 }
 
 static void strip_raft(DynamicPrintConfig& delta, AutoSettingsResult& result,
@@ -104,13 +164,6 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
     const double overhang = std::max(analysis.overhang_face_ratio, analysis.overhang_ratio);
     const std::string active_filament = MaterialAdvisor::detect_filament_family(base_config);
 
-    if (overhang > rules.overhang_moderate && delta.has("support_threshold_angle")) {
-        const int cur = config_get_int(delta, "support_threshold_angle", 50);
-        if (cur > 52)
-            apply_change(result, base_config, delta, "support_threshold_angle", "50",
-                         "Bambu-aligned overhang detection threshold");
-    }
-
     if (active_filament == "TPU" || analysis.suggested_material == "TPU") {
         if (delta.has("outer_wall_speed")) {
             float speed = config_get_float(base_config, "outer_wall_speed");
@@ -127,15 +180,13 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
     }
 
     if (active_filament == "ASA" || analysis.suggested_material == "ABS") {
-        if (delta.has("bed_temperature")) {
-            float bed = config_get_float(base_config, "bed_temperature");
-            if (bed < 95.f && analysis.height_mm > 80.0)
-                apply_change(result, base_config, delta, "bed_temperature", "100",
-                             "ABS/ASA — higher bed for tall prints");
-        }
+        if (analysis.height_mm > 80.0)
+            raise_bed(result, base_config, delta, 95, 100, "ABS/ASA — higher bed for tall prints");
     }
 
-    if (analysis.needs_brim) {
+    const bool brim_off     = delta.has("brim_type") && delta.opt_serialize("brim_type") == "no_brim";
+    const bool shaky        = analysis.tall_narrow || analysis.aspect_ratio > 3.5 || analysis.first_layer_contact_ratio < 0.38;
+    if (analysis.needs_brim && (brim_off || shaky)) { // a large but steady part is left to the automatic brim
         apply_change(result, base_config, delta, "brim_type", "outer_only", "Model geometry benefits from brim");
         if (!delta.has("brim_width") || config_get_float(delta, "brim_width") < 3.0f)
             apply_change(result, base_config, delta, "brim_width", "5", "Wider brim for adhesion");
@@ -145,7 +196,7 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
         enable_tree_support(result, base_config, delta, "Tall narrow model — stability supports");
     else if (overhang > rules.overhang_steep)
         enable_tree_support(result, base_config, delta, "Steep overhang faces — tree supports");
-    else if (overhang > 0.10 && analysis.first_layer_contact_ratio < 0.35)
+    else if (overhang > rules.overhang_moderate && analysis.first_layer_contact_ratio < 0.35)
         enable_tree_support(result, base_config, delta, "Low bed contact with overhangs");
 
     if (slice && slice->valid) {
@@ -158,44 +209,20 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
                          "Slice islands — tree support");
 
         if (slice->overhang_area_ratio > rules.slice_overhang_steep && delta.has("support_threshold_angle")) {
-            const int cur = config_get_int(delta, "support_threshold_angle", 50);
-            if (cur > 48)
-                apply_change(result, base_config, delta, "support_threshold_angle", "45",
-                             "Steep unsupported slice area — lower support angle");
+            // Slopes flatter than the threshold get support, so a larger angle means more support.
+            const int cur = config_get_int(delta, "support_threshold_angle", 0); // 0 = automatic
+            if (cur > 0 && cur < 40)
+                apply_change(result, base_config, delta, "support_threshold_angle", "40",
+                             "Unsupported area in the slice — support steeper slopes too");
         }
 
-        if (slice->bridge_length_max_mm > rules.slice_bridge_slow_mm && delta.has("outer_wall_speed")) {
-            float speed = config_get_float(base_config, "outer_wall_speed");
-            const float cut = slice->bridge_length_max_mm > rules.slice_bridge_high_mm ? 15.f : 10.f;
-            speed = std::max(20.f, speed - cut);
-            apply_change(result, base_config, delta, "outer_wall_speed", std::to_string(int(speed)),
-                         "Long bridges in slice — slower outer walls");
-        }
+        if (slice->bridge_length_max_mm > rules.slice_bridge_slow_mm)
+            slow_outer_wall(result, base_config, delta, learning,
+                            slice->bridge_length_max_mm > rules.slice_bridge_high_mm ? 15. : 10., 20.,
+                            "Long bridges in slice — slower outer walls");
 
-        if (slice->overhang_area_ratio > rules.slice_overhang_moderate && delta.has("fan_max_speed")) {
-            float fan = config_get_float(base_config, "fan_max_speed");
-            fan = std::min(100.f, fan + 10.f);
-            apply_change(result, base_config, delta, "fan_max_speed", std::to_string(int(fan)),
-                         "Slice overhangs — increase cooling");
-        }
-    }
-
-    if (learning && learning->failures_by_category.count("adhesion")
-        && learning->failures_by_category.at("adhesion") >= 2
-        && analysis.first_layer_contact_ratio < rules.first_layer_brim + 0.05) {
-        apply_change(result, base_config, delta, "brim_type", "outer_only",
-                     "Learning: adhesion history — prefer brim");
-    }
-
-    if (analysis.height_mm > rules.tall_height_mm) {
-        apply_change(result, base_config, delta, "slow_down_layers", "4", "Slow down on first layers for tall prints");
-    }
-
-    if (analysis.first_layer_contact_ratio > 0.0
-        && analysis.first_layer_contact_ratio < rules.first_layer_contact_low
-        && delta.has("elefant_foot_compensation")) {
-        apply_change(result, base_config, delta, "elefant_foot_compensation", "0.15",
-                     "Low bed contact — compensate elephant foot");
+        if (slice->overhang_area_ratio > rules.slice_overhang_moderate && delta.has("fan_max_speed"))
+            raise_fan(result, base_config, delta, learning, 10., "Slice overhangs — increase cooling");
     }
 
     if (analysis.needs_brim && analysis.first_layer_contact_ratio < rules.first_layer_brim) {
@@ -206,24 +233,16 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
                          "Wider brim for first-layer adhesion");
     }
 
-    if (overhang > rules.overhang_fan && delta.has("fan_max_speed")) {
-        float fan = config_get_float(base_config, "fan_max_speed");
-        fan = std::min(100.f, fan + 15.f);
-        apply_change(result, base_config, delta, "fan_max_speed", std::to_string(int(fan)),
-                     "Steep overhangs — increase part cooling");
-    }
+    if (overhang > rules.overhang_fan && delta.has("fan_max_speed"))
+        raise_fan(result, base_config, delta, learning, 15., "Steep overhangs — increase part cooling");
 
-    if (overhang > rules.overhang_high && delta.has("outer_wall_speed")) {
-        float speed = config_get_float(base_config, "outer_wall_speed");
-        speed = std::max(25.f, speed - 15.f);
-        apply_change(result, base_config, delta, "outer_wall_speed", std::to_string(int(speed)),
-                     "High overhang load — slower outer walls");
-    }
+    if (overhang > rules.overhang_high)
+        slow_outer_wall(result, base_config, delta, learning, 15., 25., "High overhang load — slower outer walls");
 
-    if (analysis.is_small_part && delta.has("initial_layer_height")) {
-        float lh = config_get_float(base_config, "initial_layer_height");
+    if (analysis.is_small_part && delta.has("initial_layer_print_height")) {
+        float lh = config_get_float(base_config, "initial_layer_print_height");
         if (lh > 0.22f)
-            apply_change(result, base_config, delta, "initial_layer_height", "0.2",
+            apply_change(result, base_config, delta, "initial_layer_print_height", "0.2",
                          "Small part — finer first layer for detail");
     }
 
@@ -232,18 +251,15 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
                      "Complex geometry — detect thin walls");
     }
 
-    if (analysis.max_xy_mm > rules.large_flat_xy_mm && analysis.height_mm < 25.0 && delta.has("ironing_type")) {
+    if (analysis.large_flat_top && analysis.max_xy_mm > rules.large_flat_xy_mm && analysis.height_mm < 25.0 && delta.has("ironing_type")) {
         apply_change(result, base_config, delta, "ironing_type", "top",
                      "Large flat top surface — enable top ironing");
     }
 
-    if (analysis.suggested_material == "ABS" && delta.has("bed_temperature")) {
-        float bed = config_get_float(base_config, "bed_temperature");
-        if (bed < 90.f)
-            apply_change(result, base_config, delta, "bed_temperature", "100",
-                         "Large / tall ABS-friendly geometry — higher bed temp");
+    if (active_filament == "ABS") {
+        raise_bed(result, base_config, delta, 90, 100, "ABS — higher bed temperature");
     } else if (analysis.suggested_material == "PETG" && delta.has("outer_wall_speed")) {
-        float speed = config_get_float(base_config, "outer_wall_speed");
+        float speed = config_get_float(delta, "outer_wall_speed");
         if (speed > 120.f)
             apply_change(result, base_config, delta, "outer_wall_speed", "100",
                          "PETG recommended — moderate outer wall speed");
@@ -264,7 +280,7 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
                          "Tall ABS/ASA — heated chamber reduces warping");
     }
 
-    if (analysis.volume_mm3 > rules.large_volume_mm3 && delta.has("sparse_infill_density")) {
+    if (analysis.max_part_volume_mm3 > rules.large_volume_mm3 && delta.has("sparse_infill_density")) {
         float infill = config_get_float(base_config, "sparse_infill_density");
         if (infill > 25.f)
             apply_change(result, base_config, delta, "sparse_infill_density", "15",
@@ -276,33 +292,16 @@ AutoSettingsResult AutoSettingsEngine::suggest_settings_for_objects(const std::v
                          "Small part — slightly higher infill for strength");
     }
 
-    if (learning) {
-        auto apply_learned_float = [&](const char* key, const char* reason, float lo, float hi) {
-            auto it = learning->setting_adjustments.find(key);
-            if (it == learning->setting_adjustments.end() || !delta.has(key))
-                return;
-            float v = config_get_float(base_config, key) + it->second;
-            v = std::max(lo, std::min(hi, v));
-            apply_change(result, base_config, delta, key, std::to_string(int(v)), reason);
-        };
-        apply_learned_float("initial_layer_speed", "Learned: slower first layer after adhesion issues", 15.f, 200.f);
-        apply_learned_float("bed_temperature", "Learned: bed temperature bias from history", 0.f, 120.f);
-        apply_learned_float("outer_wall_speed", "Learned: outer wall speed bias", 20.f, 300.f);
-        apply_learned_float("retraction_length", "Learned: retraction bias after filament issues", 0.f, 10.f);
-        apply_learned_float("fan_min_speed", "Learned: minimum fan bias", 0.f, 100.f);
-        if (learning->setting_adjustments.count("brim_width") && delta.has("brim_width")) {
-            float w = std::max(config_get_float(base_config, "brim_width"),
-                               learning->setting_adjustments.at("brim_width"));
-            apply_change(result, base_config, delta, "brim_width", std::to_string(int(w)),
-                         "Learned: wider brim from adhesion history");
-        }
-    }
+    // What this printer taught, once, on top of everything else (the only place that applies it).
+    if (learning)
+        PrinterLearningStore::apply_profile(*learning, base_config, delta, &result.changes);
 
     strip_raft(delta, result, base_config);
     result.config_delta = std::move(delta);
+    result = apply_safe_mode_to_suggestions(base_config, std::move(result));
     result.summary = "SlicePilot tuned for Bambu Lab (" + analysis.suggested_material + "): "
-                     + std::to_string(result.changes.size()) + " adjustments — tree supports, no raft.";
-    return apply_safe_mode_to_suggestions(base_config, std::move(result));
+                     + std::to_string(result.changes.size()) + " adjustments — tree supports, no raft." + result.summary;
+    return result;
 }
 
 std::string AutoSettingsEngine::suggested_orientation_hint(const ModelAnalysis& analysis)
@@ -311,7 +310,7 @@ std::string AutoSettingsEngine::suggested_orientation_hint(const ModelAnalysis& 
         return analysis.suggested_orientation_hint;
     if (analysis.tall_narrow)
         return "lay_flat_for_stability";
-    if (analysis.overhang_face_ratio > 0.25)
+    if (analysis.overhang_face_ratio > auto_settings_thresholds().overhang_high)
         return "rotate_to_minimize_overhang";
     return {};
 }
@@ -319,47 +318,48 @@ std::string AutoSettingsEngine::suggested_orientation_hint(const ModelAnalysis& 
 AutoSettingsResult AutoSettingsEngine::apply_safe_mode_to_suggestions(const DynamicPrintConfig& base_config,
                                                                       AutoSettingsResult result)
 {
-    if (!SafeModeGuard::is_enabled() || result.changes.empty())
-        return result;
-
-    const SafeModeResult safe = SafeModeGuard::apply(base_config, result.config_delta);
-    result.config_delta   = safe.config;
-    result.blocked_changes = safe.blocked_changes;
-
-    std::vector<SettingChange> kept;
-    const std::vector<SettingChange> diff = ConfigSnapshot::diff(base_config, result.config_delta);
-    for (const SettingChange& ch : result.changes) {
-        bool still_present = false;
-        for (const SettingChange& d : diff) {
-            if (d.key == ch.key) {
-                still_present = true;
-                break;
-            }
-        }
-        if (still_present)
-            kept.push_back(ch);
+    if (SafeModeGuard::is_enabled() && !result.changes.empty()) {
+        SafeModeResult safe    = SafeModeGuard::apply(base_config, result.config_delta);
+        result.config_delta    = std::move(safe.config);
+        result.blocked_changes = std::move(safe.blocked_changes);
+        if (safe.had_blocks && !result.blocked_changes.empty())
+            result.summary += " (" + std::to_string(result.blocked_changes.size()) + " blocked by safe mode)";
     }
-    result.changes = std::move(kept);
-    if (safe.had_blocks && !result.blocked_changes.empty())
-        result.summary += " (" + std::to_string(result.blocked_changes.size()) + " blocked by safe mode)";
+
+    // List exactly what differs from the current settings: one line per setting with all its reasons.
+    std::vector<SettingChange>       listed;
+    const std::vector<SettingChange> diff = ConfigSnapshot::diff(base_config, result.config_delta);
+    auto add = [&](const std::string& key) {
+        const auto d = std::find_if(diff.begin(), diff.end(), [&key](const SettingChange& c) { return c.key == key; });
+        if (d == diff.end() || std::any_of(listed.begin(), listed.end(), [&key](const SettingChange& c) { return c.key == key; }))
+            return;
+        SettingChange line = *d;
+        for (const SettingChange& ch : result.changes)
+            if (ch.key == key && !ch.reason.empty() && line.reason.find(ch.reason) == std::string::npos)
+                line.reason += (line.reason.empty() ? "" : "; ") + ch.reason;
+        listed.push_back(std::move(line));
+    };
+    for (const SettingChange& ch : result.changes)
+        add(ch.key);
+    for (const SettingChange& d : diff)
+        add(d.key);
+    result.changes = std::move(listed);
     return result;
 }
 
 std::string AutoSettingsEngine::suggest_filament_preset_name(const PresetBundle& bundle, const ModelAnalysis& analysis)
 {
-    const std::string needle = analysis.suggested_material;
-    std::string best;
-    for (const Preset& p : bundle.filaments) {
-        if (!p.is_visible) continue;
-        const std::string& n = p.name;
-        if (n.find(needle) != std::string::npos) {
-            best = p.name;
-            break;
-        }
-    }
-    if (best.empty() && bundle.filaments.get_selected_idx() < bundle.filaments.size())
-        best = bundle.filaments.get_selected_preset().name;
-    return best;
+    // Only what the printer really has loaded is a reason to change the filament; the shape of a model is not.
+    if (analysis.loaded_material.empty())
+        return {};
+    const DynamicPrintConfig& current = bundle.filaments.get_edited_preset().config;
+    if (MaterialAdvisor::detect_filament_family(current) == analysis.loaded_material)
+        return {};
+    for (const Preset& p : bundle.filaments)
+        if (p.is_visible && p.is_compatible && !p.is_default
+            && MaterialAdvisor::detect_filament_family(p.config) == analysis.loaded_material)
+            return p.name;
+    return {};
 }
 
 } // namespace BambuSmartPrint

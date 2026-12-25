@@ -22,8 +22,8 @@ public:
 
     void prefetch(const ModelSearchContext& ctx) const override;
 
-    ModelImportPayload resolve_import(const ModelCandidate& candidate) const override;
-    ModelImportPayload resolve_import_from_url(const std::string& url) const override;
+    ModelImportPayload resolve_import(const ModelCandidate& candidate, const ModelSearchContext& ctx) const override;
+    ModelImportPayload resolve_import_from_url(const std::string& url, const ModelSearchContext& ctx) const override;
 
     std::string search_page_url(const ModelSearchQuery& query) const override;
     bool        is_provider_url(const std::string& url) const override;

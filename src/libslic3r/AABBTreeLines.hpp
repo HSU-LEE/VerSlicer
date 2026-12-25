@@ -32,7 +32,7 @@ namespace AABBTreeLines {
             {
                 Vec<LineType::Dim, typename LineType::Scalar> nearest_point;
                 const LineType& line = lines[primitive_index];
-                squared_distance = line_alg::distance_to_squared(line, origin.template cast<typename LineType::Scalar>(), &nearest_point);
+                squared_distance = line_alg::distance_to_squared(line, Vec<LineType::Dim, typename LineType::Scalar>(origin.template cast<typename LineType::Scalar>()), &nearest_point);
                 return nearest_point.template cast<ScalarType>();
             }
         };

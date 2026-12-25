@@ -6,6 +6,7 @@
 #include "../GLCanvas3D.hpp"
 #include "../Selection.hpp"
 #include "AssistantActionExecutor.hpp"
+#include "AssistantMeshRepair.hpp"
 
 #include "libslic3r/MeshAssist/MeshAssistEngine.hpp"
 #include "libslic3r/Model.hpp"
@@ -16,11 +17,6 @@ namespace Slic3r { namespace GUI {
 
 namespace {
 
-struct VolumeTarget {
-    int obj_idx{ -1 };
-    int vol_idx{ 0 };
-};
-
 static GLCanvas3D* canvas_for_ops(Plater* plater)
 {
     if (!plater)
@@ -28,55 +24,30 @@ static GLCanvas3D* canvas_for_ops(Plater* plater)
     return plater->get_view3D_canvas3D();
 }
 
-static bool resolve_volume_target(Plater* plater, const nlohmann::json& action, VolumeTarget& out)
+static ModelObject* target_object(Plater* plater, const nlohmann::json& action, int& obj_idx)
 {
-    if (!plater)
-        return false;
     GLCanvas3D* canvas = canvas_for_ops(plater);
     if (!canvas)
-        return false;
+        return nullptr;
 
     Selection& sel = canvas->get_selection();
     if (action.contains("object_id") && action["object_id"].is_number_integer()) {
-        out.obj_idx = action["object_id"].get<int>();
+        obj_idx = action["object_id"].get<int>();
     } else if (action.contains("object_index") && action["object_index"].is_number_integer()) {
-        out.obj_idx = action["object_index"].get<int>();
+        obj_idx = action["object_index"].get<int>();
     } else if (!sel.is_empty()) {
-        out.obj_idx = sel.get_object_idx();
-    } else if (!plater->model().objects.empty()) {
-        out.obj_idx = 0;
+        obj_idx = sel.get_object_idx();
+    } else {
+        obj_idx = 0;
     }
-
-    if (out.obj_idx < 0 || static_cast<size_t>(out.obj_idx) >= plater->model().objects.size())
-        return false;
-
-    if (action.contains("volume_index") && action["volume_index"].is_number_integer())
-        out.vol_idx = action["volume_index"].get<int>();
-    else
-        out.vol_idx = 0;
-
-    ModelObject* obj = plater->model().objects[out.obj_idx];
-    if (!obj || out.vol_idx < 0 || static_cast<size_t>(out.vol_idx) >= obj->volumes.size())
-        return false;
-    return true;
+    const ModelObjectPtrs& objects = plater->model().objects;
+    return obj_idx >= 0 && static_cast<size_t>(obj_idx) < objects.size() ? objects[obj_idx] : nullptr;
 }
 
-static AssistantActionResult commit_mesh_change(Plater* plater, int obj_idx, ModelVolume* vol, const std::string& msg)
+static AssistantActionResult commit_mesh_change(Plater* plater, int obj_idx, const std::string& msg)
 {
     AssistantActionResult result;
-    if (!plater || !vol) {
-        result.message = "Plater not available";
-        return result;
-    }
     ModelObject* obj = plater->model().objects[obj_idx];
-    if (!obj) {
-        result.message = "Object not found";
-        return result;
-    }
-
-    vol->calculate_convex_hull();
-    vol->invalidate_convex_hull_2d();
-    vol->set_new_unique_id();
     obj->invalidate_bounding_box();
     obj->ensure_on_bed();
 
@@ -91,14 +62,6 @@ static AssistantActionResult commit_mesh_change(Plater* plater, int obj_idx, Mod
     result.effective_change = true;
     result.message          = msg;
     return result;
-}
-
-static bool write_mesh_to_volume(ModelVolume* vol, TriangleMesh mesh)
-{
-    if (mesh.empty())
-        return false;
-    vol->set_mesh(std::move(mesh));
-    return true;
 }
 
 bool health_entry_needs_repair(const nlohmann::json& entry)
@@ -183,69 +146,41 @@ nlohmann::json AssistantMeshOps::mesh_health_for_plate(Plater* plater)
 
 AssistantActionResult AssistantMeshOps::apply_repair_mesh(const nlohmann::json& action)
 {
-    Plater* plater = wxGetApp().plater();
-    VolumeTarget target;
-    if (!resolve_volume_target(plater, action, target)) {
-        AssistantActionResult r;
-        r.message = "Load a model on the plate or select one, then try again.";
-        return r;
+    AssistantActionResult result;
+    Plater*               plater  = wxGetApp().plater();
+    int                   obj_idx = -1;
+    ModelObject*          obj     = target_object(plater, action, obj_idx);
+    if (!obj) {
+        result.message = "Load a model on the plate or select one, then try again.";
+        return result;
     }
 
-    ModelObject* obj = plater->model().objects[target.obj_idx];
-    ModelVolume* vol = obj->volumes[target.vol_idx];
-
-    const MeshAssist::MeshHealthReport before = MeshAssist::analyze(vol->mesh());
-    TriangleMesh                      mesh    = vol->mesh();
-    std::string                       err;
-    if (!MeshAssist::repair(mesh, &err)) {
-        AssistantActionResult r;
-        r.message = err.empty() ? "Mesh repair failed" : err;
-        return r;
-    }
-    if (!write_mesh_to_volume(vol, std::move(mesh))) {
-        AssistantActionResult r;
-        r.message = "Repair produced an empty mesh";
-        return r;
+    if (action.contains("volume_index") && action["volume_index"].is_number_integer()) {
+        const int vol_idx = action["volume_index"].get<int>();
+        if (vol_idx < 0 || static_cast<size_t>(vol_idx) >= obj->volumes.size()) {
+            result.message = "The model has no such part";
+            return result;
+        }
+        if (!repair_model_part(*obj->volumes[vol_idx], result.message))
+            return result;
+        return commit_mesh_change(plater, obj_idx, "Repaired mesh");
     }
 
-    const MeshAssist::MeshHealthReport after = MeshAssist::analyze(vol->mesh());
-    return commit_mesh_change(
-        plater, target.obj_idx, vol,
-        (boost::format("Repaired mesh (%1% → %2% open edges)") % before.open_edges % after.open_edges).str());
-}
-
-AssistantActionResult AssistantMeshOps::apply_mirror_mesh(const nlohmann::json& action)
-{
-    Plater* plater = wxGetApp().plater();
-    VolumeTarget target;
-    if (!resolve_volume_target(plater, action, target)) {
-        AssistantActionResult r;
-        r.message = "Load a model on the plate or select one, then try again.";
-        return r;
+    const AssistantRepairReport report = repair_model_parts(*obj);
+    if (report.broken == 0) {
+        result.success = true;
+        result.message = "No part of \"" + obj->name + "\" needs a repair";
+        return result;
     }
-
-    std::string axis = action.value("axis", "x");
-    MeshAssist::MirrorAxis ma = MeshAssist::MirrorAxis::X;
-    if (axis == "y" || axis == "Y")
-        ma = MeshAssist::MirrorAxis::Y;
-    else if (axis == "z" || axis == "Z")
-        ma = MeshAssist::MirrorAxis::Z;
-
-    ModelObject* obj = plater->model().objects[target.obj_idx];
-    ModelVolume* vol = obj->volumes[target.vol_idx];
-    TriangleMesh mesh = vol->mesh();
-    if (!MeshAssist::mirror(mesh, ma)) {
-        AssistantActionResult r;
-        r.message = "Mirror failed";
-        return r;
+    if (report.repaired == 0) {
+        result.message = report.error;
+        return result;
     }
-    if (!write_mesh_to_volume(vol, std::move(mesh))) {
-        AssistantActionResult r;
-        r.message = "Mirror produced an empty mesh";
-        return r;
-    }
-
-    return commit_mesh_change(plater, target.obj_idx, vol, "Mirrored mesh on axis " + axis);
+    std::string msg = (boost::format("Repaired mesh of %1% of %2% broken part(s) (%3% → %4% open edges)")
+                       % report.repaired % report.broken % report.open_edges_before % report.open_edges_after).str();
+    if (report.repaired < report.broken)
+        msg += ". Not repaired: " + report.error;
+    return commit_mesh_change(plater, obj_idx, msg);
 }
 
 }} // namespace

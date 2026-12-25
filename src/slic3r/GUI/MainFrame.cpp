@@ -714,7 +714,10 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
             m_print_enable = get_enable_print_status();
             m_print_btn->Enable(m_print_enable);
             if (m_print_enable) {
-                if (wxGetApp().preset_bundle->use_bbl_network())
+                // VerSlicer: same choice as the print button and Smart Print.
+                if (BambuConnect::preferred())
+                    CallAfter([this]() { BambuConnect::send_current_plate(m_plater); });
+                else if (wxGetApp().preset_bundle->use_bbl_network())
                     wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_PRINT_PLATE));
                 else
                     wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SEND_GCODE));
@@ -2715,8 +2718,11 @@ wxTextCtrl* focused_text_ctrl()
     for (wxWindow* window = wxWindow::FindFocus(); window; window = window->GetParent()) {
         if (auto* text = dynamic_cast<wxTextCtrl*>(window))
             return text;
-        if (auto* input = dynamic_cast<::TextInput*>(window))
-            return input->GetTextCtrl();
+        if (auto* input = dynamic_cast<::TextInput*>(window)) {
+            // A read-only ComboBox takes the focus itself and hides its text control.
+            wxTextCtrl* text = input->GetTextCtrl();
+            return text && text->IsShown() ? text : nullptr;
+        }
     }
     return nullptr;
 }
@@ -2739,13 +2745,14 @@ void cut_text_selection(wxTextCtrl* text)
     long from = 0, to = 0;
     text->GetSelection(&from, &to);
     copy_text_selection(text);
-    if (from != to)
+    // wx changes read-only controls too when asked by code.
+    if (from != to && text->IsEditable())
         text->Remove(from, to);
 }
 
 void paste_text(wxTextCtrl* text)
 {
-    if (!text || !wxTheClipboard->Open())
+    if (!text || !text->IsEditable() || !wxTheClipboard->Open())
         return;
     wxTextDataObject data;
     if (wxTheClipboard->GetData(data))
@@ -3464,15 +3471,19 @@ void MainFrame::init_menubar_as_editor()
         [this]() {return m_plater->is_view3D_shown();; }, this);
     m_topbar->GetCalibMenu()->AppendSubMenu(input_shaping_menu, _L("Input Shaping"));
 
-    // VFA — settings dialog disabled (interrupts normal slicing / AI assistant workflow).
+    // VFA
     append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("VFA"), _L("VFA"),
-        [](wxCommandEvent&) { },
+        [this](wxCommandEvent&) {
+            if (!m_vfa_test_dlg)
+                m_vfa_test_dlg = new VFA_Test_Dlg((wxWindow*)this, wxID_ANY, m_plater);
+            m_vfa_test_dlg->ShowModal();
+        },
         "", nullptr,
         [this]() {return m_plater->is_view3D_shown();; }, this);
 
     // help
     append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Calibration Guide"), _L("Calibration Guide"), [this](wxCommandEvent &)
-                     { wxLaunchDefaultBrowser("https:///wiki/calibration_guide", wxBROWSER_NEW_WINDOW); }, "", nullptr, [this]()
+                     { wxLaunchDefaultBrowser("https://www.orcaslicer.com/wiki/calibration_guide", wxBROWSER_NEW_WINDOW); }, "", nullptr, [this]()
                      {return m_plater->is_view3D_shown();; }, this);
 
 #else
@@ -3574,14 +3585,18 @@ void MainFrame::init_menubar_as_editor()
         [this]() {return m_plater->is_view3D_shown();; }, this);
     calib_menu->AppendSubMenu(input_shaping_menu, _L("Input Shaping"));
 
-    // VFA — settings dialog disabled (interrupts normal slicing / AI assistant workflow).
+    // VFA
     append_menu_item(calib_menu, wxID_ANY, _L("VFA"), _L("VFA"),
-        [](wxCommandEvent&) { },
+        [this](wxCommandEvent&) {
+            if (!m_vfa_test_dlg)
+                m_vfa_test_dlg = new VFA_Test_Dlg((wxWindow*)this, wxID_ANY, m_plater);
+            m_vfa_test_dlg->ShowModal();
+        },
         "", nullptr,
         [this]() {return m_plater->is_view3D_shown();; }, this);
     // help
     append_menu_item(calib_menu, wxID_ANY, _L("Calibration Guide"), _L("Calibration Guide"),
-        [this](wxCommandEvent&) { wxLaunchDefaultBrowser("https:///wiki/calibration_guide", wxBROWSER_NEW_WINDOW); }, "", nullptr,
+        [this](wxCommandEvent&) { wxLaunchDefaultBrowser("https://www.orcaslicer.com/wiki/calibration_guide", wxBROWSER_NEW_WINDOW); }, "", nullptr,
         [this]() {return m_plater->is_view3D_shown();; }, this);
 
     m_menubar->Append(calib_menu,wxString::Format("&%s", _L("Calibration")));
@@ -3621,10 +3636,8 @@ void MainFrame::init_menubar_as_editor()
     append_menu_item(smart_print_menu, wxID_ANY, _L("Undo last AI change"),
         _L("Put back the settings from before the assistant's last change"),
         [](wxCommandEvent&) {
-            const auto r = AssistantUserFlow::apply_flow_action({{"type", "rollback_apply"}}, wxGetApp().plater());
-            wxMessageBox(r.success ? _L("The settings from before the last AI change are back.")
-                                   : _L("There is no AI change to undo."),
-                         _L("Undo last AI change"), wxOK | wxICON_INFORMATION, wxGetApp().plater());
+            // Tells the user itself what came of it.
+            AssistantUserFlow::apply_flow_action({{"type", "rollback_apply"}}, wxGetApp().plater());
         },
         "", nullptr, []() { return true; }, this);
     append_menu_item(smart_print_menu, wxID_ANY, _L("What VerSlicer learned…"),

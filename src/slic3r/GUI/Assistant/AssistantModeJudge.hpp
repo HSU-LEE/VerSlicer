@@ -6,15 +6,23 @@
 
 namespace Slic3r { namespace GUI {
 
-/** Picks Question or Apply mode from what the user wrote, so the mode the
- *  user left selected does not block the obvious intent: "벽 4개로 해줘" in
- *  Question mode switches to Apply; "리트랙션이 뭐야?" in Apply mode switches
- *  to Question. Checks that need tools ("잘 뽑힐까?") stay in Apply. */
+/** Reads from what the user wrote whether it needs Question or Apply mode.
+ *  "리트랙션이 뭐야?" is only answered, also when Change is selected. Checks that
+ *  need tools ("잘 뽑힐까?") stay in Apply. */
 class AssistantModeJudge
 {
 public:
-    /** The mode to switch to (true = Apply), or nullopt to keep the current one. */
+    /** The mode the text needs (true = Apply), or nullopt when apply_mode suits it. */
     static std::optional<bool> judge(const std::string& user_text, bool apply_mode);
+
+    struct Turn
+    {
+        bool apply{false};        // carry out changes for this message
+        bool offer_change{false}; // it asks for a change, but Explain is selected
+    };
+    /** How to handle one message. Explain is a promise that nothing changes, so the
+     *  text can only turn Change into Explain, never the other way round. */
+    static Turn turn_for(const std::string& user_text, bool apply_mode);
 };
 
 }} // namespace Slic3r::GUI

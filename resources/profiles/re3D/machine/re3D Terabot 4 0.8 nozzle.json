@@ -5,6 +5,7 @@
 	"from": "system",
 	"instantiation": "true",
 	"inherits": "fgf_re3D_common",
+	"machine_start_gcode": "M140 S[bed_temperature_initial_layer_single]\nM104 T{initial_tool} S{nozzle_temperature_initial_layer[initial_tool]}\nM220 S100\nM221 S100\nG28\nG92 E0\nG1 Z0.3 F200\nM190 S[bed_temperature_initial_layer_single]\nM109 T{initial_tool} S{nozzle_temperature_initial_layer[initial_tool]}\n",
 	"printer_model": "re3D Terabot 4",
 	"nozzle_diameter": [
 		"0.8",

@@ -34,8 +34,6 @@ static AutoSettingsThresholds& thresholds_mut()
                     t.overhang_high = root["overhang_high"].get<double>();
                 if (root.contains("overhang_fan"))
                     t.overhang_fan = root["overhang_fan"].get<double>();
-                if (root.contains("first_layer_contact_low"))
-                    t.first_layer_contact_low = root["first_layer_contact_low"].get<double>();
                 if (root.contains("first_layer_brim"))
                     t.first_layer_brim = root["first_layer_brim"].get<double>();
                 if (root.contains("tall_height_mm"))

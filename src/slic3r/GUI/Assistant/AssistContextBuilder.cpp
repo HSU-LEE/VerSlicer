@@ -2,6 +2,7 @@
 
 #include "AssistantActionExecutor.hpp"
 #include "AssistantAgentStateService.hpp"
+#include "AssistantJsonUtil.hpp"
 #include "AssistantMeshOps.hpp"
 
 #ifndef ASSISTANT_HEADLESS_TEST
@@ -12,6 +13,8 @@
 namespace Slic3r { namespace GUI {
 
 namespace {
+
+constexpr size_t kMaxStateChars = 48000;
 
 nlohmann::json parse_context_json(const std::string& raw)
 {
@@ -46,40 +49,28 @@ std::string AssistContextBuilder::build_initial_user_block(const std::string& us
                                                                  const nlohmann::json& plan_hint,
                                                                  const PrefetchBundle& prefetch, bool korean)
 {
-    nlohmann::json slicer_context = parse_context_json(AssistantActionExecutor::build_context_json());
-
-    nlohmann::json block = {
-        {"goal", user_goal},
-        {"config_digest", AssistantAgentStateService::config_digest(user_goal)},
-    };
-
+    (void) plan_hint;
+    (void) korean;
+    // The compact context: setting names come from find_setting, not from a
+    // catalog of several hundred entries in every message.
+    nlohmann::json slicer_context = parse_context_json(AssistantActionExecutor::build_compact_context_json());
     if (slicer_context.is_object()) {
-        auto intent = slicer_context.find("print_intent");
-        if (intent != slicer_context.end())
-            slicer_context.erase(intent);
-        auto proposal = slicer_context.find("config_proposal");
-        if (proposal != slicer_context.end())
-            slicer_context.erase(proposal);
-        auto geom = slicer_context.find("geometry_assessment");
-        if (geom != slicer_context.end()) {
-            block["geometry_assessment"] = *geom;
-            slicer_context.erase(geom);
-        }
+        slicer_context.erase("print_intent");
+        slicer_context.erase("config_proposal");
     }
-    block["slicer_context"] = std::move(slicer_context);
-    if (prefetch.mesh_health.is_array() && !prefetch.mesh_health.empty())
-        block["mesh_health"] = prefetch.mesh_health;
+    nlohmann::json block = {
+        {"config_digest", AssistantAgentStateService::config_digest(user_goal)},
+        {"slicer_context", std::move(slicer_context)},
+    };
     if (prefetch.mesh_summary.is_object() && !prefetch.mesh_summary.empty())
         block["mesh_summary"] = prefetch.mesh_summary;
 
-    (void) plan_hint;
-    const std::string header =
-        "Goal and current slicer state. Do not follow a script. Read the state, then choose tools. "
-        "Batch independent changes in one reply. Set done:true when the goal is met.\n\n";
-
-    std::string body = block.dump(2);
-    body             = AssistantActionExecutor::fit_context_json_to_limit(std::move(body), 48000);
-    return header + body;
+    // The request comes first and outside the JSON, so that shortening the state can never drop it.
+    return "User request:\n" + user_goal
+        + "\n\nRead the current slicer state below, then choose tools. Batch independent changes in one reply. "
+          "Set done:true when the request is met. If it is only a question, answer it in message with done:true.\n\n"
+          "Current slicer state (JSON):\n"
+        + assistant_utf8_prefix(block.dump(2), kMaxStateChars);
 }
 
 }} // namespace

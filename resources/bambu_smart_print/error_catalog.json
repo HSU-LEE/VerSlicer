@@ -1,71 +1,79 @@
-﻿{
-    "mc_errors":  {
-                      "50348044":  {
-                                       "category":  "filament",
-                                       "title":  "Filament runout",
-                                       "description":  "The printer detected that filament ran out during printing.",
-                                       "title_ko":  "필라멘트 소진",
-                                       "action":  "Reload AMS slot and Reprint",
-                                       "action_ko":  "AMS 슬롯을 확인하고 Reprint"
-                                   },
-                      "50364417":  {
-                                       "category":  "adhesion",
-                                       "title":  "First layer issue",
-                                       "description":  "The first layer may have failed to adhere to the build plate.",
-                                       "title_ko":  "첫 층 부착 문제",
-                                       "action":  "Clean plate, add brim, Reprint",
-                                       "action_ko":  "베드 청소·브림 추가 후 Reprint"
-                                   },
-                      "50364418":  {
-                                       "category":  "adhesion",
-                                       "title":  "Print detached",
-                                       "description":  "The print may have detached from the build plate during printing.",
-                                       "title_ko":  "출력물 분리",
-                                       "action":  "Check adhesion, Reprint",
-                                       "action_ko":  "부착 설정 확인 후 Reprint"
-                                   },
-                      "50331648":  {
-                                       "category":  "gcode",
-                                       "title":  "G-code error",
-                                       "description":  "The printer reported an error while executing G-code."
-                                   },
-                      "50397184":  {
-                                       "category":  "mechanical",
-                                       "title":  "Motion error",
-                                       "description":  "A motion or homing related error occurred."
-                                   },
-                      "50348032":  {
-                                       "category":  "filament",
-                                       "title":  "Filament entangled",
-                                       "description":  "Filament may be tangled on the spool or in the AMS path.",
-                                       "title_ko":  "필라멘트 엉킴",
-                                       "action":  "Clear AMS path, Reprint",
-                                       "action_ko":  "AMS 경로 정리 후 Reprint"
-                                   },
-                      "50348049":  {
-                                       "category":  "filament",
-                                       "title":  "Filament grinding",
-                                       "description":  "Extruder may be grinding filament — check tension and temperature.",
-                                       "title_ko":  "필라멘트 갈림",
-                                       "action":  "Adjust tension/temp, Reprint",
-                                       "action_ko":  "장력·온도 조정 후 Reprint"
-                                   },
-                      "50348050":  {
-                                       "category":  "temperature",
-                                       "title":  "Nozzle temperature fault",
-                                       "description":  "Nozzle heating failed or dropped out of range."
-                                   },
-                      "50348051":  {
-                                       "category":  "temperature",
-                                       "title":  "Bed temperature fault",
-                                       "description":  "Heatbed heating failed or dropped out of range."
-                                   }
-                  },
-    "hms_prefixes":  {
-                         "0300":  "filament",
-                         "0500":  "filament",
-                         "0700":  "temperature",
-                         "0800":  "temperature",
-                         "1200":  "adhesion"
-                     }
+{
+  "_comment": "Keys are print_error codes as listed in resources/hms (0x + 8 hex digits). Decimal keys work too.",
+  "mc_errors": {
+    "0x0300400C": {"category": "user_cancelled", "title": "Print cancelled", "description": "The print was cancelled on the printer or in an app.", "title_ko": "출력 취소됨", "description_ko": "프린터나 앱에서 출력을 취소했습니다."},
+    "0x0500400E": {"category": "user_cancelled", "title": "Print cancelled", "description": "The print was cancelled on the printer or in an app.", "title_ko": "출력 취소됨", "description_ko": "프린터나 앱에서 출력을 취소했습니다."},
+    "0x03004000": {"category": "hardware", "title": "Z axis homing failed", "description": "The printer could not find the zero position of the Z axis, so the task was stopped.", "title_ko": "Z축 원점 복귀 실패", "description_ko": "Z축 원점을 찾지 못해 작업이 중지되었습니다.", "action": "Check that nothing blocks the bed or the toolhead, home the printer, then print again", "action_ko": "베드나 툴헤드를 막는 것이 없는지 확인하고 원점 복귀 후 다시 출력하세요"},
+    "0x03004009": {"category": "hardware", "title": "XY homing failed", "description": "The printer could not find the zero position of the X and Y axes.", "title_ko": "XY축 원점 복귀 실패", "description_ko": "X, Y축 원점을 찾지 못했습니다.", "action": "Check that nothing blocks the bed or the toolhead, home the printer, then print again", "action_ko": "베드나 툴헤드를 막는 것이 없는지 확인하고 원점 복귀 후 다시 출력하세요"},
+    "0x03004014": {"category": "hardware", "title": "Z axis homing failed", "description": "Homing the Z axis failed because the temperature control was abnormal.", "title_ko": "Z축 원점 복귀 실패", "description_ko": "온도 제어 이상으로 Z축 원점 복귀에 실패했습니다.", "action": "Check that nothing blocks the bed or the toolhead, home the printer, then print again", "action_ko": "베드나 툴헤드를 막는 것이 없는지 확인하고 원점 복귀 후 다시 출력하세요"},
+    "0x03004002": {"category": "hardware", "title": "Auto bed leveling failed", "description": "The printer could not measure the bed.", "title_ko": "자동 베드 레벨링 실패", "description_ko": "베드를 측정하지 못했습니다.", "action": "Clean the nozzle and the build plate, then print again", "action_ko": "노즐과 빌드 플레이트를 청소한 뒤 다시 출력하세요"},
+    "0x03004001": {"category": "hardware", "title": "Nozzle did not cool down in time", "description": "The printer waited too long for the nozzle to cool before homing.", "title_ko": "노즐 냉각 시간 초과", "description_ko": "원점 복귀 전 노즐이 식기를 기다리다 시간이 초과되었습니다.", "action": "Check the hotend cooling fan, then print again", "action_ko": "핫엔드 냉각 팬을 확인한 뒤 다시 출력하세요"},
+    "0x03004005": {"category": "hardware", "title": "Hotend fan problem", "description": "The speed of the hotend cooling fan is abnormal.", "title_ko": "핫엔드 팬 이상", "description_ko": "핫엔드 냉각 팬 속도가 비정상입니다.", "action": "Check the hotend cooling fan and its cable", "action_ko": "핫엔드 냉각 팬과 케이블을 확인하세요"},
+    "0x03008010": {"category": "hardware", "title": "Hotend fan problem", "description": "The speed of the hotend cooling fan is abnormal.", "title_ko": "핫엔드 팬 이상", "description_ko": "핫엔드 냉각 팬 속도가 비정상입니다.", "action": "Check the hotend cooling fan and its cable", "action_ko": "핫엔드 냉각 팬과 케이블을 확인하세요"},
+    "0x0300400A": {"category": "hardware", "title": "Self-test failed", "description": "The printer's motor or resonance check failed.", "title_ko": "자가 진단 실패", "description_ko": "모터 또는 공진 점검에 실패했습니다.", "action": "Run a self-test on the printer, then print again", "action_ko": "프린터에서 자가 진단을 실행한 뒤 다시 출력하세요"},
+    "0x0300400E": {"category": "hardware", "title": "Self-test failed", "description": "The printer's motor or resonance check failed.", "title_ko": "자가 진단 실패", "description_ko": "모터 또는 공진 점검에 실패했습니다.", "action": "Run a self-test on the printer, then print again", "action_ko": "프린터에서 자가 진단을 실행한 뒤 다시 출력하세요"},
+    "0x03004010": {"category": "hardware", "title": "Calibration failed", "description": "A calibration or nozzle cleaning step before the print failed.", "title_ko": "보정 실패", "description_ko": "출력 전 보정 또는 노즐 청소 단계에 실패했습니다.", "action": "Clean the nozzle, run calibration again, then print", "action_ko": "노즐을 청소하고 보정을 다시 실행한 뒤 출력하세요"},
+    "0x03004011": {"category": "hardware", "title": "Calibration failed", "description": "A calibration or nozzle cleaning step before the print failed.", "title_ko": "보정 실패", "description_ko": "출력 전 보정 또는 노즐 청소 단계에 실패했습니다.", "action": "Clean the nozzle, run calibration again, then print", "action_ko": "노즐을 청소하고 보정을 다시 실행한 뒤 출력하세요"},
+    "0x03004015": {"category": "hardware", "title": "Calibration failed", "description": "A calibration or nozzle cleaning step before the print failed.", "title_ko": "보정 실패", "description_ko": "출력 전 보정 또는 노즐 청소 단계에 실패했습니다.", "action": "Clean the nozzle, run calibration again, then print", "action_ko": "노즐을 청소하고 보정을 다시 실행한 뒤 출력하세요"},
+    "0x03004016": {"category": "hardware", "title": "Calibration failed", "description": "A calibration or nozzle cleaning step before the print failed.", "title_ko": "보정 실패", "description_ko": "출력 전 보정 또는 노즐 청소 단계에 실패했습니다.", "action": "Clean the nozzle, run calibration again, then print", "action_ko": "노즐을 청소하고 보정을 다시 실행한 뒤 출력하세요"},
+    "0x03004066": {"category": "hardware", "title": "Calibration failed", "description": "A calibration or nozzle cleaning step before the print failed.", "title_ko": "보정 실패", "description_ko": "출력 전 보정 또는 노즐 청소 단계에 실패했습니다.", "action": "Clean the nozzle, run calibration again, then print", "action_ko": "노즐을 청소하고 보정을 다시 실행한 뒤 출력하세요"},
+    "0x0300400D": {"category": "hardware", "title": "Power was lost", "description": "The printer lost power during the print.", "title_ko": "정전으로 중단됨", "description_ko": "출력 중 프린터 전원이 끊겼습니다.", "action": "Check that the print still sticks to the plate before you resume", "action_ko": "이어서 출력하기 전에 출력물이 플레이트에 붙어 있는지 확인하세요"},
+    "0x03008007": {"category": "hardware", "title": "Power was lost", "description": "The printer lost power during the print.", "title_ko": "정전으로 중단됨", "description_ko": "출력 중 프린터 전원이 끊겼습니다.", "action": "Check that the print still sticks to the plate before you resume", "action_ko": "이어서 출력하기 전에 출력물이 플레이트에 붙어 있는지 확인하세요"},
+    "0x03008008": {"category": "hardware", "title": "Nozzle temperature problem", "description": "The nozzle did not reach or keep its temperature.", "title_ko": "노즐 온도 이상", "description_ko": "노즐이 온도에 도달하지 못했거나 유지하지 못했습니다.", "action": "Check the hotend heater and its cable", "action_ko": "핫엔드 히터와 케이블을 확인하세요"},
+    "0x03008009": {"category": "hardware", "title": "Bed temperature problem", "description": "The heatbed did not reach or keep its temperature.", "title_ko": "베드 온도 이상", "description_ko": "베드가 온도에 도달하지 못했거나 유지하지 못했습니다.", "action": "Check the heatbed and its cable", "action_ko": "히트베드와 케이블을 확인하세요"},
+    "0x03008005": {"category": "hardware", "title": "Toolhead cover came off", "description": "The front cover of the toolhead fell off.", "title_ko": "툴헤드 커버 분리됨", "description_ko": "툴헤드 앞 커버가 떨어졌습니다.", "action": "Put the cover back on, then print again", "action_ko": "커버를 다시 끼운 뒤 출력하세요"},
+    "0x03008019": {"category": "hardware", "title": "No build plate", "description": "The printer did not find a build plate.", "title_ko": "빌드 플레이트 없음", "description_ko": "빌드 플레이트가 감지되지 않았습니다.", "action": "Place the build plate, then print again", "action_ko": "빌드 플레이트를 올린 뒤 다시 출력하세요"},
+    "0x05008061": {"category": "hardware", "title": "No build plate", "description": "The printer did not find a build plate.", "title_ko": "빌드 플레이트 없음", "description_ko": "빌드 플레이트가 감지되지 않았습니다.", "action": "Place the build plate, then print again", "action_ko": "빌드 플레이트를 올린 뒤 다시 출력하세요"},
+    "0x0300800C": {"category": "mechanical", "title": "Skipped steps", "description": "The printer detected skipped steps. The layers may be shifted.", "title_ko": "스텝 손실", "description_ko": "스텝 손실이 감지되었습니다. 레이어가 밀렸을 수 있습니다.", "action": "Check the belts and that nothing blocks the toolhead, then print again", "action_ko": "벨트와 툴헤드 주변 장애물을 확인한 뒤 다시 출력하세요"},
+    "0x03008003": {"category": "adhesion", "title": "Spaghetti detected", "description": "The camera saw loose filament. The part usually came off the plate or had no support.", "title_ko": "스파게티 감지", "description_ko": "카메라가 엉킨 필라멘트를 감지했습니다. 보통 출력물이 떨어졌거나 서포트가 없을 때 생깁니다.", "action": "Clean the plate, add a brim or supports, then print again", "action_ko": "플레이트를 청소하고 브림이나 서포트를 추가한 뒤 다시 출력하세요"},
+    "0x0C008042": {"category": "adhesion", "title": "Spaghetti detected", "description": "The camera saw loose filament. The part usually came off the plate or had no support.", "title_ko": "스파게티 감지", "description_ko": "카메라가 엉킨 필라멘트를 감지했습니다. 보통 출력물이 떨어졌거나 서포트가 없을 때 생깁니다.", "action": "Clean the plate, add a brim or supports, then print again", "action_ko": "플레이트를 청소하고 브림이나 서포트를 추가한 뒤 다시 출력하세요"},
+    "0x0C00C004": {"category": "adhesion", "title": "Spaghetti detected", "description": "The camera saw loose filament. The part usually came off the plate or had no support.", "title_ko": "스파게티 감지", "description_ko": "카메라가 엉킨 필라멘트를 감지했습니다. 보통 출력물이 떨어졌거나 서포트가 없을 때 생깁니다.", "action": "Clean the plate, add a brim or supports, then print again", "action_ko": "플레이트를 청소하고 브림이나 서포트를 추가한 뒤 다시 출력하세요"},
+    "0x03008001": {"category": "unknown", "title": "Paused by the print file", "description": "The sliced file contains a pause command.", "title_ko": "파일의 일시정지 명령", "description_ko": "슬라이스된 파일에 일시정지 명령이 있습니다.", "action": "Resume the print on the printer", "action_ko": "프린터에서 출력을 이어서 진행하세요"},
+    "0x05004002": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x05004003": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x0500400A": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x05004014": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x05004037": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x05004038": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x0500403C": {"category": "gcode", "title": "Print file not accepted", "description": "The printer could not use this print file.", "title_ko": "출력 파일 사용 불가", "description_ko": "프린터가 이 출력 파일을 사용할 수 없습니다.", "action": "Check that the printer and nozzle match the preset, slice again, then send it again", "action_ko": "프린터와 노즐이 프리셋과 맞는지 확인하고 다시 슬라이스해 보내세요"},
+    "0x0300800E": {"category": "gcode", "title": "Print file is gone", "description": "The print file is no longer available. The storage may have been removed.", "title_ko": "출력 파일 없음", "description_ko": "출력 파일을 찾을 수 없습니다. 저장 장치가 제거되었을 수 있습니다.", "action": "Check the SD card or USB drive, then send the print again", "action_ko": "SD 카드나 USB를 확인한 뒤 다시 보내세요"},
+    "0x05008013": {"category": "gcode", "title": "Print file is gone", "description": "The print file is no longer available. The storage may have been removed.", "title_ko": "출력 파일 없음", "description_ko": "출력 파일을 찾을 수 없습니다. 저장 장치가 제거되었을 수 있습니다.", "action": "Check the SD card or USB drive, then send the print again", "action_ko": "SD 카드나 USB를 확인한 뒤 다시 보내세요"},
+    "0x05004001": {"category": "network", "title": "Download failed", "description": "The printer could not download the print job.", "title_ko": "다운로드 실패", "description_ko": "프린터가 출력 작업을 내려받지 못했습니다.", "action": "Check the printer's network connection, then send the print again", "action_ko": "프린터 네트워크 연결을 확인한 뒤 다시 보내세요"},
+    "0x0500400B": {"category": "network", "title": "Download failed", "description": "The printer could not download the print job.", "title_ko": "다운로드 실패", "description_ko": "프린터가 출력 작업을 내려받지 못했습니다.", "action": "Check the printer's network connection, then send the print again", "action_ko": "프린터 네트워크 연결을 확인한 뒤 다시 보내세요"},
+    "0x0500403F": {"category": "network", "title": "Download failed", "description": "The printer could not download the print job.", "title_ko": "다운로드 실패", "description_ko": "프린터가 출력 작업을 내려받지 못했습니다.", "action": "Check the printer's network connection, then send the print again", "action_ko": "프린터 네트워크 연결을 확인한 뒤 다시 보내세요"},
+    "0x03004006": {"category": "filament_feed", "title": "Nozzle clogged", "description": "The nozzle or the extruder is clogged.", "title_ko": "노즐 막힘", "description_ko": "노즐 또는 익스트루더가 막혔습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x03008016": {"category": "filament_feed", "title": "Nozzle clogged", "description": "The nozzle or the extruder is clogged.", "title_ko": "노즐 막힘", "description_ko": "노즐 또는 익스트루더가 막혔습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x0300801C": {"category": "filament_feed", "title": "Nozzle clogged", "description": "The nozzle or the extruder is clogged.", "title_ko": "노즐 막힘", "description_ko": "노즐 또는 익스트루더가 막혔습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x0300800D": {"category": "filament_feed", "title": "Extrusion problem", "description": "The filament is not coming out normally.", "title_ko": "압출 이상", "description_ko": "필라멘트가 정상적으로 나오지 않습니다.", "action": "Check the filament path and the nozzle, then print again", "action_ko": "필라멘트 경로와 노즐을 확인한 뒤 다시 출력하세요"},
+    "0x0300801A": {"category": "filament_feed", "title": "Extrusion problem", "description": "The filament is not coming out normally.", "title_ko": "압출 이상", "description_ko": "필라멘트가 정상적으로 나오지 않습니다.", "action": "Check the filament path and the nozzle, then print again", "action_ko": "필라멘트 경로와 노즐을 확인한 뒤 다시 출력하세요"},
+    "0x0300801E": {"category": "filament_feed", "title": "Extrusion problem", "description": "The filament is not coming out normally.", "title_ko": "압출 이상", "description_ko": "필라멘트가 정상적으로 나오지 않습니다.", "action": "Check the filament path and the nozzle, then print again", "action_ko": "필라멘트 경로와 노즐을 확인한 뒤 다시 출력하세요"},
+    "0x0C008040": {"category": "filament_feed", "title": "Extrusion problem", "description": "The filament is not coming out normally.", "title_ko": "압출 이상", "description_ko": "필라멘트가 정상적으로 나오지 않습니다.", "action": "Check the filament path and the nozzle, then print again", "action_ko": "필라멘트 경로와 노즐을 확인한 뒤 다시 출력하세요"},
+    "0x0300800A": {"category": "filament_feed", "title": "Filament stuck to the nozzle", "description": "Filament piled up on or around the nozzle.", "title_ko": "노즐에 필라멘트 뭉침", "description_ko": "노즐 주변에 필라멘트가 뭉쳤습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x03008014": {"category": "filament_feed", "title": "Filament stuck to the nozzle", "description": "Filament piled up on or around the nozzle.", "title_ko": "노즐에 필라멘트 뭉침", "description_ko": "노즐 주변에 필라멘트가 뭉쳤습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x0C00803F": {"category": "filament_feed", "title": "Filament stuck to the nozzle", "description": "Filament piled up on or around the nozzle.", "title_ko": "노즐에 필라멘트 뭉침", "description_ko": "노즐 주변에 필라멘트가 뭉쳤습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x0C008043": {"category": "filament_feed", "title": "Filament stuck to the nozzle", "description": "Filament piled up on or around the nozzle.", "title_ko": "노즐에 필라멘트 뭉침", "description_ko": "노즐 주변에 필라멘트가 뭉쳤습니다.", "action": "Clean or replace the nozzle, then print again", "action_ko": "노즐을 청소하거나 교체한 뒤 다시 출력하세요"},
+    "0x03004008": {"category": "filament_feed", "title": "Filament change failed", "description": "The AMS could not change the filament.", "title_ko": "필라멘트 교체 실패", "description_ko": "AMS가 필라멘트를 교체하지 못했습니다.", "action": "Check the AMS slot and the filament path, then print again", "action_ko": "AMS 슬롯과 필라멘트 경로를 확인한 뒤 다시 출력하세요"},
+    "0x03004013": {"category": "filament_feed", "title": "AMS is drying", "description": "A print cannot start while the AMS is drying filament.", "title_ko": "AMS 건조 중", "description_ko": "AMS가 필라멘트를 건조하는 동안에는 출력을 시작할 수 없습니다.", "action": "Wait until drying ends or stop it, then print again", "action_ko": "건조가 끝나길 기다리거나 중지한 뒤 다시 출력하세요"},
+    "0x07008011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07018011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07028011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07038011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07048011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07058011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07068011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07078011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07FE8011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x07FF8011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18008011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18018011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18028011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18038011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18048011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18058011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18068011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18078011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18FE8011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"},
+    "0x18FF8011": {"category": "filament_feed", "title": "Filament ran out", "description": "The spool in use is empty.", "title_ko": "필라멘트 소진", "description_ko": "사용 중인 스풀의 필라멘트가 다 떨어졌습니다.", "action": "Load a new spool, then resume or print again", "action_ko": "새 스풀을 넣고 이어서 출력하거나 다시 출력하세요"}
+  },
+  "hms_prefixes": {"07": "filament_feed", "12": "filament_feed", "18": "filament_feed", "0300": "hardware"}
 }

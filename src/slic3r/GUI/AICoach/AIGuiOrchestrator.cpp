@@ -6,7 +6,6 @@
 
 #include "../Assistant/AssistantActionPipeline.hpp"
 #include "../Assistant/AssistantAgentEventBus.hpp"
-#include "../Assistant/AssistantModelLoadAdvisor.hpp"
 #include "../AIPipeline/PrintJobOrchestrator.hpp"
 
 #include "../I18N.hpp"
@@ -22,18 +21,6 @@
 #include <wx/app.h>
 
 namespace Slic3r { namespace GUI {
-
-namespace {
-
-bool assistant_assist_active()
-{
-    if (!wxGetApp().app_config)
-        return false;
-    const std::string mode = wxGetApp().app_config->get("ollama", "assistant_mode");
-    return mode == "assist" || mode == "apply";
-}
-
-} // namespace
 
 AIGuiOrchestrator& AIGuiOrchestrator::instance()
 {
@@ -95,8 +82,7 @@ bool AIGuiOrchestrator::should_enqueue_beginner_tour() const
 
 void AIGuiOrchestrator::on_model_loaded(Plater* plater)
 {
-    if (plater && assistant_assist_active())
-        AssistantModelLoadAdvisor::schedule_after_model_load(plater);
+    // Loading a model sends nothing to OpenAI: the assistant only works when asked.
     PrintPlannerGui::dispatch_model_loaded(plater);
 }
 

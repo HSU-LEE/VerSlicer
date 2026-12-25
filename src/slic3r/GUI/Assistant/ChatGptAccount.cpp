@@ -4,6 +4,7 @@
 #include "../I18N.hpp"
 #include "AiPrivacyConsent.hpp"
 #include "AssistantToolGateway.hpp"
+#include "ChatGptAccountCore.hpp"
 
 #include "libslic3r/Utils.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
@@ -46,7 +47,13 @@
 
 namespace Slic3r { namespace GUI {
 
+using namespace ChatGptAccountCore;
+
 namespace {
+
+constexpr const char* kNoConsent = "AI privacy notice not accepted yet.";
+constexpr const char* kNotLinked = "Connect a ChatGPT account first.";
+constexpr const char* kExpired   = "ChatGPT sign-in has expired. Connect again.";
 
 constexpr const char* kAuthAuthorize = "https://auth.openai.com/api/accounts/authorize";
 constexpr const char* kAuthToken     = "https://auth.openai.com/api/accounts/oauth/token";
@@ -59,7 +66,16 @@ constexpr const char* kAgentName     = "VerSlicer";
 constexpr const char* kScope =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 
+/** Guards the saved session. Held only to copy or store fields, never during a
+ *  request: the UI thread takes it in linked() and email(). */
 std::mutex& session_mutex()
+{
+    static std::mutex m;
+    return m;
+}
+
+/** One token renewal at a time. Always taken before session_mutex. */
+std::mutex& refresh_mutex()
 {
     static std::mutex m;
     return m;
@@ -82,7 +98,8 @@ std::string account_path()
     return (boost::filesystem::path(data_dir()) / "chatgpt_account.json").string();
 }
 
-std::string host_id_path()
+// Older versions kept one install id here for ever; it now lives in the session.
+std::string legacy_host_id_path()
 {
     return (boost::filesystem::path(data_dir()) / "chatgpt_host_id").string();
 }
@@ -284,18 +301,6 @@ std::string read_file(const std::string& path)
     return ss.str();
 }
 
-std::string host_id()
-{
-    std::string existing = read_file(host_id_path());
-    boost::trim(existing);
-    if (existing.rfind("urn:uuid:", 0) == 0)
-        return existing;
-    const std::string created = uuid_urn();
-    if (created.empty() || !write_private_file(host_id_path(), created + "\n"))
-        return {};
-    return created;
-}
-
 void load_session_locked()
 {
     Session& s = account_session();
@@ -323,7 +328,33 @@ void load_session_locked()
 
 bool save_session_locked()
 {
-    return write_private_file(account_path(), account_session().doc.dump(2));
+    return write_private_file(account_path(),
+                              account_session().doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace));
+}
+
+/** Forget the sign-in, including the id OpenAI knew this Mac by. */
+void clear_session_locked()
+{
+    account_session().loaded = true;
+    account_session().doc    = nlohmann::json::object();
+    legacy_keychain_delete();
+    boost::system::error_code ec;
+    boost::filesystem::remove(account_path(), ec);
+    boost::filesystem::remove(legacy_host_id_path(), ec);
+}
+
+/** The id that OpenAI's sign-in needs for this Mac. It belongs to one ChatGPT
+ *  connection: signing out deletes it, and the next connection gets a new one. */
+std::string host_id()
+{
+    {
+        std::lock_guard<std::mutex> lock(session_mutex());
+        load_session_locked();
+        const std::string saved = account_session().doc.value("ext_agent_host_id", "");
+        if (!saved.empty())
+            return saved;
+    }
+    return uuid_urn();
 }
 
 struct HttpResult
@@ -333,32 +364,54 @@ struct HttpResult
     unsigned    status{0};
 };
 
+/** Receives the response body in pieces while it arrives. */
+using DataFn = std::function<void(const char* data, size_t size)>;
+
 HttpResult http_request(const std::string& method, const std::string& url, const std::string& body,
                         const std::vector<std::pair<std::string, std::string>>& headers, long timeout_sec,
-                        const std::shared_ptr<std::atomic<bool>>& cancel,
-                        const std::function<void(Http*)>& bind_http)
+                        const std::shared_ptr<std::atomic<bool>>& cancel = nullptr,
+                        const std::function<void(Http*)>& bind_http = nullptr,
+                        const DataFn& on_data = nullptr)
 {
     HttpResult out;
+    // Every request to OpenAI goes through here: none may leave before the user agreed.
+    if (!ai_privacy_consent_given()) {
+        out.error = kNoConsent;
+        return out;
+    }
+    size_t     passed_on = 0;
+    const auto pass_on   = [&](const std::string& received) {
+        if (on_data && received.size() > passed_on) {
+            on_data(received.data() + passed_on, received.size() - passed_on);
+            passed_on = received.size();
+        }
+    };
     Http http = method == "GET" ? Http::get(url) : Http::post(url);
     if (bind_http)
         bind_http(&http);
-    http.timeout_connect(20).timeout_max(timeout_sec).size_limit(16 * 1024 * 1024);
+    http.tls_verify(true).timeout_connect(20).timeout_max(timeout_sec).size_limit(16 * 1024 * 1024);
     for (const auto& header : headers)
         http.header(header.first, header.second);
     if (method != "GET")
         http.set_post_body(body);
-    if (cancel) {
-        http.on_progress([&](Http::Progress, bool& stop) {
-            if (cancel->load())
+    if (cancel || on_data) {
+        http.on_progress([&](Http::Progress progress, bool& stop) {
+            if (cancel && cancel->load())
                 stop = true;
+            else
+                pass_on(progress.buffer);
         });
     }
     http.on_error([&](std::string response, std::string error, unsigned status) {
             out.body   = std::move(response);
-            out.error  = std::move(error);
+            out.error  = Http::is_tls_error(error)
+                ? _u8L("The secure connection to OpenAI could not be verified, so nothing was sent. Check the date and time on this Mac. "
+                       "On a company or school network that inspects traffic, use another network.")
+                : std::move(error);
             out.status = status;
         })
         .on_complete([&](std::string response, unsigned status) {
+            pass_on(response);
             out.body   = std::move(response);
             out.status = status;
         })
@@ -368,29 +421,57 @@ HttpResult http_request(const std::string& method, const std::string& url, const
     return out;
 }
 
-std::string json_error_message(const std::string& body)
+/** What went wrong with a request that did not end in 2xx; empty when it did. */
+std::string failure_text(const HttpResult& response)
 {
-    try {
-        const nlohmann::json j = nlohmann::json::parse(body);
-        if (j.contains("error")) {
-            if (j["error"].is_string())
-                return j["error"].get<std::string>();
-            if (j["error"].is_object()) {
-                if (j["error"].contains("message") && j["error"]["message"].is_string())
-                    return j["error"]["message"].get<std::string>();
-                if (j["error"].contains("code") && j["error"]["code"].is_string())
-                    return j["error"]["code"].get<std::string>();
-            }
-        }
-    } catch (...) {
-    }
-    return {};
+    if (response.status >= 200 && response.status < 300)
+        return {};
+    if (response.status != 0)
+        return http_error(response.status, response.body);
+    return response.error.empty() ? "Could not connect to ChatGPT." : response.error;
 }
 
-std::string& jwks_cache()
+/** OpenAI's signing keys, kept until an ID token names a key that is not among them. */
+struct JwksCache
 {
-    static std::string raw;
-    return raw;
+    std::mutex  mutex;
+    std::string raw;
+};
+
+JwksCache& jwks_cache()
+{
+    static JwksCache c;
+    return c;
+}
+
+/** Download the signing keys. Returns an empty string when that fails. */
+std::string download_signing_keys()
+{
+    const HttpResult discovered = http_request("GET", kOidcDiscovery, {}, {}, 20);
+    std::string      jwks_uri   = "https://auth.openai.com/.well-known/jwks.json";
+    try {
+        const nlohmann::json meta = nlohmann::json::parse(discovered.body);
+        if (meta.contains("jwks_uri") && meta["jwks_uri"].is_string()
+            && meta["jwks_uri"].get<std::string>().rfind("https://", 0) == 0)
+            jwks_uri = meta["jwks_uri"].get<std::string>();
+    } catch (...) {
+    }
+    const HttpResult keys = http_request("GET", jwks_uri, {}, {}, 20);
+    return failure_text(keys).empty() ? keys.body : std::string();
+}
+
+/** Look `kid` up in the cached keys, fetching them (again) when it is not there. */
+KeyLookup signing_key(const std::string& kid, std::string& n_b64, std::string& e_b64)
+{
+    std::lock_guard<std::mutex> lock(jwks_cache().mutex);
+    std::string&                cached = jwks_cache().raw;
+    if (!cached.empty() && find_signing_key(cached, kid, n_b64, e_b64) == KeyLookup::Found)
+        return KeyLookup::Found;
+    const std::string fresh  = download_signing_keys();
+    const KeyLookup   result = find_signing_key(fresh, kid, n_b64, e_b64);
+    if (result != KeyLookup::Unreadable)
+        cached = fresh; // never keep a captive portal's page or a failed download
+    return result;
 }
 
 bool verify_rs256(const std::string& signing_input, const std::string& signature, const std::string& n_b64,
@@ -448,8 +529,23 @@ bool audience_matches(const nlohmann::json& payload, const std::string& client_i
     return false;
 }
 
+/** The payload of an ID token, unchecked; an empty object when it cannot be read. */
+nlohmann::json id_token_payload(const std::string& id_token)
+{
+    const auto first  = id_token.find('.');
+    const auto second = first == std::string::npos ? std::string::npos : id_token.find('.', first + 1);
+    if (second == std::string::npos)
+        return nlohmann::json::object();
+    nlohmann::json payload = nlohmann::json::parse(base64url_decode(id_token.substr(first + 1, second - first - 1)), nullptr, false);
+    return payload.is_object() ? payload : nlohmann::json::object();
+}
+
+/** With `keys_optional`, a failed download of OpenAI's keys does not reject the token:
+ *  it came straight from the token endpoint over a verified connection, which OpenID
+ *  Connect accepts in place of the signature. */
 std::string validate_id_token(const std::string& id_token, const std::string& client_id, const std::string& nonce,
-                              std::string* email_out, std::string* subject_out, std::string* plan_out = nullptr)
+                              bool keys_optional, std::string* email_out, std::string* subject_out,
+                              std::string* plan_out = nullptr)
 {
     const auto first = id_token.find('.');
     const auto second = first == std::string::npos ? std::string::npos : id_token.find('.', first + 1);
@@ -471,37 +567,16 @@ std::string validate_id_token(const std::string& id_token, const std::string& cl
     if (kid.empty() || signature.empty())
         return "ChatGPT ID token is missing a signing key.";
 
-    if (jwks_cache().empty()) {
-        const HttpResult discovered = http_request("GET", kOidcDiscovery, {}, {}, 20, nullptr, nullptr);
-        std::string      jwks_uri   = "https://auth.openai.com/.well-known/jwks.json";
-        try {
-            const nlohmann::json meta = nlohmann::json::parse(discovered.body);
-            if (meta.contains("jwks_uri") && meta["jwks_uri"].is_string())
-                jwks_uri = meta["jwks_uri"].get<std::string>();
-        } catch (...) {
-        }
-        const HttpResult keys = http_request("GET", jwks_uri, {}, {}, 20, nullptr, nullptr);
-        if (keys.status < 200 || keys.status >= 300 || keys.body.empty())
-            return "Could not download OpenAI signing keys.";
-        jwks_cache() = keys.body;
-    }
-
     std::string n_b64;
     std::string e_b64;
-    try {
-        const nlohmann::json jwks = nlohmann::json::parse(jwks_cache());
-        for (const auto& key : jwks.value("keys", nlohmann::json::array())) {
-            if (key.value("kid", "") == kid && key.value("kty", "") == "RSA") {
-                n_b64 = key.value("n", "");
-                e_b64 = key.value("e", "");
-                break;
-            }
-        }
-    } catch (...) {
-        return "OpenAI signing keys could not be read.";
-    }
-    if (n_b64.empty() || !verify_rs256(signing_input, signature, n_b64, e_b64))
+    const KeyLookup key = signing_key(kid, n_b64, e_b64);
+    if (key == KeyLookup::Unreadable) {
+        if (!keys_optional)
+            return "Could not download OpenAI signing keys.";
+        BOOST_LOG_TRIVIAL(warning) << "ChatGPT: signing keys unavailable, relying on the verified connection";
+    } else if (key == KeyLookup::Missing || !verify_rs256(signing_input, signature, n_b64, e_b64)) {
         return "ChatGPT ID token signature is invalid.";
+    }
     if (payload.value("iss", "") != kIssuer)
         return "ChatGPT ID token issuer is invalid.";
     if (!audience_matches(payload, client_id))
@@ -605,10 +680,12 @@ void send_callback_page(int client, bool ok, bool denied)
     ::close(client);
 }
 
-/** Wait up to 3 minutes for GET /auth/callback. Browsers also open empty
+constexpr const char* kSignInCancelled = "ChatGPT sign-in was cancelled.";
+
+/** Wait up to 3 minutes for GET /auth/callback, or until `cancel` is set. Browsers also open empty
  *  speculative connections and ask for /favicon.ico; those are answered and
  *  skipped instead of being taken for the callback. */
-CallbackResult wait_for_callback(int listen_fd)
+CallbackResult wait_for_callback(int listen_fd, const std::shared_ptr<std::atomic<bool>>& cancel)
 {
     CallbackResult out;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
@@ -618,10 +695,14 @@ CallbackResult wait_for_callback(int listen_fd)
             out.error = "ChatGPT sign-in timed out.";
             return out;
         }
+        if (cancel && cancel->load()) {
+            out.error = kSignInCancelled;
+            return out;
+        }
         fd_set fds;
         FD_ZERO(&fds);
         FD_SET(listen_fd, &fds);
-        timeval wait{static_cast<long>(left / 1000), static_cast<int>((left % 1000) * 1000)};
+        timeval wait{0, 200 * 1000}; // short, to notice `cancel`
         if (::select(listen_fd + 1, &fds, nullptr, nullptr, &wait) <= 0)
             continue;
         const int client = ::accept(listen_fd, nullptr, nullptr);
@@ -674,7 +755,7 @@ bool scope_allows_inference(const std::string& scope)
 }
 
 std::string apply_token_response(const nlohmann::json& token, const std::string& client_id, const std::string& nonce,
-                                 const std::string& host, bool check_nonce)
+                                 const std::string& host, const std::shared_ptr<std::atomic<bool>>& cancel)
 {
     const std::string access  = token.value("access_token", "");
     const std::string refresh = token.value("refresh_token", "");
@@ -688,11 +769,13 @@ std::string apply_token_response(const nlohmann::json& token, const std::string&
     std::string email;
     std::string subject;
     std::string plan;
-    const std::string id_error = validate_id_token(id_token, client_id, check_nonce ? nonce : "", &email, &subject, &plan);
+    const std::string id_error = validate_id_token(id_token, client_id, nonce, false, &email, &subject, &plan);
     if (!id_error.empty())
         return id_error;
 
     std::lock_guard<std::mutex> lock(session_mutex());
+    if (cancel && cancel->load())
+        return kSignInCancelled;
     load_session_locked();
     const std::string previous_subject = account_session().doc.value("subject", "");
     if (!previous_subject.empty() && previous_subject != subject)
@@ -719,84 +802,205 @@ std::string apply_token_response(const nlohmann::json& token, const std::string&
     return {};
 }
 
-std::string refresh_locked_account_session()
+/** The fields of the saved session that a request or a renewal needs. */
+struct TokenSnapshot
 {
+    std::string access;
+    std::string refresh;
+    std::string client_id;
+    std::string subject;
+    std::string id_token;
+    int64_t     expires_at{0};
+
+    bool expires_soon() const { return expires_at > 0 && static_cast<int64_t>(std::time(nullptr)) + 120 >= expires_at; }
+};
+
+TokenSnapshot token_snapshot()
+{
+    std::lock_guard<std::mutex> lock(session_mutex());
     load_session_locked();
-    const std::string refresh   = account_session().doc.value("refresh_token", "");
-    const std::string client_id = account_session().doc.value("client_id", "");
-    if (refresh.empty() || client_id.empty())
-        return "ChatGPT sign-in has expired. Connect again.";
-    const std::string form = "grant_type=refresh_token&client_id=" + url_encode(client_id)
-        + "&refresh_token=" + url_encode(refresh) + "&resource=" + url_encode(kResource);
+    const nlohmann::json& doc = account_session().doc;
+    return {doc.value("access_token", ""), doc.value("refresh_token", ""), doc.value("client_id", ""),
+            doc.value("subject", ""),      doc.value("id_token", ""),      doc.value("expires_at", static_cast<int64_t>(0))};
+}
+
+/** Change the saved session unless the user signed out or connected another account
+ *  since `refresh_token` was read. Returns an error text, empty on success. */
+std::string store_if_unchanged(const std::string& refresh_token, const std::function<void(nlohmann::json&)>& change)
+{
+    std::lock_guard<std::mutex> lock(session_mutex());
+    if (account_session().doc.value("refresh_token", "") != refresh_token)
+        return kNotLinked;
+    change(account_session().doc);
+    return save_session_locked() ? "" : "Could not store the renewed ChatGPT sign-in.";
+}
+
+/** Renew the access token of `old`. Call with refresh_mutex held and session_mutex free. */
+std::string refresh_account_session(const TokenSnapshot& old)
+{
+    if (old.refresh.empty() || old.client_id.empty())
+        return kExpired;
+    const std::string form = "grant_type=refresh_token&client_id=" + url_encode(old.client_id)
+        + "&refresh_token=" + url_encode(old.refresh) + "&resource=" + url_encode(kResource);
     const HttpResult response = http_request(
-        "POST", kAuthToken, form, {{"Content-Type", "application/x-www-form-urlencoded"}}, 30, nullptr, nullptr);
+        "POST", kAuthToken, form, {{"Content-Type", "application/x-www-form-urlencoded"}}, 30);
     if (response.status == 400 || response.status == 401) {
         // The refresh token was revoked or expired (e.g. invalid_grant). Keeping it
         // would show the account as connected while every request fails, so forget
         // it and let the panel offer Connect again.
         BOOST_LOG_TRIVIAL(warning) << "ChatGPT refresh rejected (HTTP " << response.status << "): "
                                    << json_error_message(response.body) << "; clearing saved sign-in";
-        account_session().doc = nlohmann::json::object();
-        legacy_keychain_delete();
-        boost::system::error_code ec;
-        boost::filesystem::remove(account_path(), ec);
-        return "ChatGPT sign-in has expired. Connect again.";
+        std::lock_guard<std::mutex> lock(session_mutex());
+        if (account_session().doc.value("refresh_token", "") == old.refresh)
+            clear_session_locked();
+        return kExpired;
     }
-    if (response.status < 200 || response.status >= 300) {
-        const std::string message = json_error_message(response.body);
-        return message.empty() ? "ChatGPT sign-in could not be renewed." : message;
-    }
+    const std::string failed = failure_text(response);
+    if (!failed.empty())
+        return failed;
     try {
-        const nlohmann::json token = nlohmann::json::parse(response.body);
-        std::string          email;
-        std::string          subject;
-        const std::string    id_token = token.value("id_token", account_session().doc.value("id_token", ""));
-        if (token.contains("id_token")) {
-            const std::string id_error = validate_id_token(id_token, client_id, "", &email, &subject);
+        const nlohmann::json token   = nlohmann::json::parse(response.body);
+        const std::string    access  = token.value("access_token", "");
+        const std::string    id_token = token.value("id_token", "");
+        if (!id_token.empty() && id_token_payload(id_token).value("sub", "") != old.subject)
+            return "Renewed ChatGPT account does not match.";
+
+        // OpenAI accepts each refresh token once. Save the new one before anything
+        // else can fail, or the next renewal would end the sign-in.
+        std::string current = old.refresh;
+        if (token.contains("refresh_token") && token["refresh_token"].is_string()) {
+            const std::string next = token["refresh_token"].get<std::string>();
+            const std::string store_error = store_if_unchanged(current, [&](nlohmann::json& doc) { doc["refresh_token"] = next; });
+            if (!store_error.empty())
+                return store_error;
+            current = next;
+        }
+        std::string email;
+        std::string subject;
+        std::string plan;
+        if (!id_token.empty()) {
+            const std::string id_error = validate_id_token(id_token, old.client_id, "", true, &email, &subject, &plan);
             if (!id_error.empty())
                 return id_error;
-            if (subject != account_session().doc.value("subject", ""))
-                return "Renewed ChatGPT account does not match.";
         }
-        if (!token.value("access_token", "").empty())
-            account_session().doc["access_token"] = token["access_token"];
-        if (token.contains("refresh_token") && token["refresh_token"].is_string())
-            account_session().doc["refresh_token"] = token["refresh_token"];
-        if (token.contains("id_token"))
-            account_session().doc["id_token"] = id_token;
-        if (!email.empty())
-            account_session().doc["email"] = email;
-        const int64_t now = static_cast<int64_t>(std::time(nullptr));
-        account_session().doc["expires_at"] = now + token.value("expires_in", 3600);
-        if (token.contains("scope") && token["scope"].is_string())
-            account_session().doc["scope"] = token["scope"];
-        if (!save_session_locked())
-            return "Could not store the renewed ChatGPT sign-in.";
+        return store_if_unchanged(current, [&](nlohmann::json& doc) {
+            if (!access.empty())
+                doc["access_token"] = access;
+            if (!id_token.empty())
+                doc["id_token"] = id_token;
+            if (!email.empty())
+                doc["email"] = email;
+            if (!plan.empty())
+                doc["plan_type"] = plan;
+            doc["expires_at"] = static_cast<int64_t>(std::time(nullptr)) + token.value("expires_in", 3600);
+            if (token.contains("scope") && token["scope"].is_string())
+                doc["scope"] = token["scope"];
+        });
     } catch (...) {
         return "ChatGPT renewal response could not be read.";
     }
-    return {};
 }
 
-std::string access_token(std::string* error)
+/** A usable access token, renewed when it expires soon or equals `rejected` (one the
+ *  API has just refused). Blocks on the network; never call it on the UI thread. */
+std::string access_token(std::string& error, const std::string& rejected = {})
 {
-    std::lock_guard<std::mutex> lock(session_mutex());
-    load_session_locked();
-    if (account_session().doc.value("access_token", "").empty()) {
-        if (error)
-            *error = "Connect a ChatGPT account first.";
-        return {};
-    }
-    const int64_t expires = account_session().doc.value("expires_at", static_cast<int64_t>(0));
-    if (expires > 0 && static_cast<int64_t>(std::time(nullptr)) + 120 >= expires) {
-        const std::string refresh_error = refresh_locked_account_session();
-        if (!refresh_error.empty()) {
-            if (error)
-                *error = refresh_error;
-            return {};
+    const auto usable = [&rejected](const TokenSnapshot& t) { return !t.expires_soon() && t.access != rejected; };
+    TokenSnapshot current = token_snapshot();
+    if (!current.access.empty() && !usable(current)) {
+        std::lock_guard<std::mutex> lock(refresh_mutex());
+        current = token_snapshot(); // another thread may have renewed it meanwhile
+        if (!current.access.empty() && !usable(current)) {
+            error = refresh_account_session(current);
+            if (!error.empty())
+                return {};
+            current = token_snapshot();
         }
     }
-    return account_session().doc.value("access_token", "");
+    if (current.access.empty())
+        error = kNotLinked;
+    return current.access;
+}
+
+/** An API request with the account's token. When OpenAI refuses the token (HTTP 401:
+ *  password changed, signed out everywhere) it is renewed once and the request repeated. */
+HttpResult authorized_request(const std::string& method, const std::string& url, const std::string& body,
+                              std::vector<std::pair<std::string, std::string>> headers, long timeout_sec,
+                              const std::shared_ptr<std::atomic<bool>>& cancel, const std::function<void(Http*)>& bind_http,
+                              const DataFn& on_data = nullptr)
+{
+    HttpResult out;
+    if (!ai_privacy_consent_given()) {
+        out.error = kNoConsent;
+        return out;
+    }
+    std::string token = access_token(out.error);
+    if (token.empty())
+        return out;
+    headers.emplace_back("Authorization", "Bearer " + token);
+    out = http_request(method, url, body, headers, timeout_sec, cancel, bind_http, on_data);
+    if (out.status != 401 || (cancel && cancel->load()))
+        return out;
+    std::string error;
+    token = access_token(error, token);
+    if (token.empty()) {
+        out        = HttpResult{};
+        out.error  = error;
+        return out;
+    }
+    headers.back().second = "Bearer " + token;
+    return http_request(method, url, body, headers, timeout_sec, cancel, bind_http, on_data);
+}
+
+/** The account's models, kept for some minutes: a chat turn can take dozens of
+ *  requests, and each used to ask for the list again. */
+struct ModelCatalog
+{
+    std::mutex                            mutex;
+    std::vector<std::string>              names;
+    std::string                           subject;
+    std::chrono::steady_clock::time_point at{};
+};
+
+ModelCatalog& model_catalog()
+{
+    static ModelCatalog c;
+    return c;
+}
+
+std::vector<std::string> fetch_models(std::string& error, const std::shared_ptr<std::atomic<bool>>& cancel = nullptr,
+                                      const std::function<void(Http*)>& bind_http = nullptr)
+{
+    const HttpResult response = authorized_request("GET", kModelsUrl, {}, {}, 30, cancel, bind_http);
+    error = failure_text(response);
+    if (!error.empty())
+        return {};
+    std::vector<std::string> names;
+    try {
+        names = parse_models(response.body);
+    } catch (...) {
+        error = "ChatGPT model list could not be read.";
+        return {};
+    }
+    if (names.empty()) {
+        error = "This ChatGPT account has no models for VerSlicer.";
+        return {};
+    }
+    const std::string           subject = token_snapshot().subject;
+    std::lock_guard<std::mutex> lock(model_catalog().mutex);
+    model_catalog().names   = names;
+    model_catalog().subject = subject;
+    model_catalog().at      = std::chrono::steady_clock::now();
+    return names;
+}
+
+std::vector<std::string> cached_models()
+{
+    const std::string           subject = token_snapshot().subject;
+    std::lock_guard<std::mutex> lock(model_catalog().mutex);
+    if (model_catalog().subject != subject || std::chrono::steady_clock::now() - model_catalog().at > std::chrono::minutes(10))
+        return {};
+    return model_catalog().names;
 }
 
 nlohmann::json responses_tools(const std::string& tools_json)
@@ -831,22 +1035,6 @@ nlohmann::json responses_tools(const std::string& tools_json)
     return functions;
 }
 
-std::string text_from_output_item(const nlohmann::json& item)
-{
-    std::string text;
-    if (!item.contains("content") || !item["content"].is_array())
-        return text;
-    for (const auto& part : item["content"]) {
-        if (!part.is_object())
-            continue;
-        if (part.value("type", "") == "output_text" && part.contains("text") && part["text"].is_string())
-            text += part["text"].get<std::string>();
-        else if (part.contains("text") && part["text"].is_string())
-            text += part["text"].get<std::string>();
-    }
-    return text;
-}
-
 std::string actions_from_calls(const std::string& prose, const std::vector<std::pair<std::string, std::string>>& calls)
 {
     if (calls.empty())
@@ -861,7 +1049,14 @@ std::string actions_from_calls(const std::string& prose, const std::vector<std::
                 args = std::move(parsed);
         } catch (...) {
         }
-        const AssistantNormalizedTool normalized = AssistantToolGateway::normalize(call.first, args);
+        AssistantNormalizedTool normalized;
+        try {
+            normalized = AssistantToolGateway::normalize(call.first, args);
+        } catch (const std::exception&) {
+            // An argument of the wrong type, e.g. "preset": null.
+            normalized.ok    = false;
+            normalized.error = call.first + ": an argument has the wrong type";
+        }
         if (!normalized.ok) {
             if (!errors.empty())
                 errors += " ";
@@ -873,106 +1068,7 @@ std::string actions_from_calls(const std::string& prose, const std::vector<std::
     if (actions.empty())
         return prose.empty() ? errors : prose;
     nlohmann::json root = {{"message", prose.empty() ? errors : prose}, {"done", false}, {"actions", std::move(actions)}};
-    return root.dump();
-}
-
-struct SseParse
-{
-    std::string text;
-    std::string error;
-    bool        completed{false};
-    std::vector<std::pair<std::string, std::string>> calls;
-};
-
-void collect_output(const nlohmann::json& output, SseParse& parsed)
-{
-    if (!output.is_array())
-        return;
-    for (const auto& item : output) {
-        if (!item.is_object())
-            continue;
-        const std::string type = item.contains("type") && item["type"].is_string() ? item["type"].get<std::string>() : "";
-        if (type == "function_call") {
-            const auto str = [&item](const char* key) {
-                return item.contains(key) && item[key].is_string() ? item[key].get<std::string>() : std::string();
-            };
-            parsed.calls.emplace_back(str("name"), str("arguments"));
-        } else if (type == "message") {
-            const std::string text = text_from_output_item(item);
-            if (!text.empty())
-                parsed.text = text;
-        }
-    }
-}
-
-SseParse parse_responses_sse(const std::string& body, const std::function<void(const std::string&)>& on_delta)
-{
-    SseParse parsed;
-    std::istringstream stream(body);
-    std::string        line;
-    while (std::getline(stream, line)) {
-        boost::trim_right_if(line, boost::is_any_of("\r"));
-        if (line.rfind("data:", 0) != 0)
-            continue;
-        std::string payload = line.substr(5);
-        boost::trim(payload);
-        if (payload.empty() || payload == "[DONE]")
-            continue;
-        nlohmann::json event;
-        try {
-            event = nlohmann::json::parse(payload);
-        } catch (...) {
-            continue;
-        }
-        if (!event.is_object())
-            continue;
-        try {
-            const std::string type = event.value("type", "");
-            if (type == "response.output_text.delta") {
-                const std::string delta = event.contains("delta") && event["delta"].is_string() ? event["delta"].get<std::string>() : "";
-                if (!delta.empty()) {
-                    parsed.text += delta;
-                    if (on_delta)
-                        on_delta(delta);
-                }
-            } else if (type == "response.output_item.done" && event.contains("item")) {
-                collect_output(nlohmann::json::array({event["item"]}), parsed);
-            } else if (type == "response.completed" && event.contains("response")) {
-                parsed.completed = true;
-                // A non-empty final output repeats every item already seen in
-                // output_item.done; it is authoritative, so start over instead of
-                // running each tool call twice. (Streaming often sends it empty.)
-                if (event["response"].is_object() && event["response"].contains("output")
-                    && event["response"]["output"].is_array() && !event["response"]["output"].empty()) {
-                    parsed.calls.clear();
-                    collect_output(event["response"]["output"], parsed);
-                }
-            } else if (type == "response.failed" || type == "response.incomplete" || type == "error") {
-                parsed.error = json_error_message(payload);
-                if (parsed.error.empty() && event.contains("response") && event["response"].contains("error"))
-                    parsed.error = event["response"]["error"].dump();
-                if (parsed.error.empty())
-                    parsed.error = type;
-            }
-        } catch (const std::exception&) {
-            // Unexpected event shape (wrong field types): skip it rather than abort the reply.
-        }
-    }
-    return parsed;
-}
-
-std::string pick_model(const std::string& want, const std::vector<std::string>& models)
-{
-    if (models.empty())
-        return want;
-    for (const auto& model : models) {
-        if (model == want)
-            return model;
-    }
-    const bool assistant_tag = want.empty() || want.find(':') != std::string::npos || want.find("qwen") != std::string::npos;
-    if (assistant_tag)
-        return models.front();
-    return want;
+    return root.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 } // namespace
@@ -1010,17 +1106,14 @@ std::string ChatGptAccount::email()
 void ChatGptAccount::sign_out()
 {
     std::lock_guard<std::mutex> lock(session_mutex());
-    account_session().loaded = true;
-    account_session().doc    = nlohmann::json::object();
-    legacy_keychain_delete();
-    boost::system::error_code ec;
-    boost::filesystem::remove(account_path(), ec);
+    clear_session_locked();
 }
 
 /** Everything after the browser callback: checks and the token exchange. */
 static std::string finish_sign_in(const CallbackResult& callback, const std::string& state, bool fresh,
                            const std::string& saved_client, const std::string& verifier,
-                           const std::string& redirect, const std::string& nonce, const std::string& host)
+                           const std::string& redirect, const std::string& nonce, const std::string& host,
+                           const std::shared_ptr<std::atomic<bool>>& cancel)
 {
     if (!callback.error.empty())
         return callback.error;
@@ -1039,20 +1132,26 @@ static std::string finish_sign_in(const CallbackResult& callback, const std::str
         + "&redirect_uri=" + url_encode(redirect)
         + "&resource=" + url_encode(kResource);
     const HttpResult token_http = http_request(
-        "POST", kAuthToken, form, {{"Content-Type", "application/x-www-form-urlencoded"}}, 30, nullptr, nullptr);
+        "POST", kAuthToken, form, {{"Content-Type", "application/x-www-form-urlencoded"}}, 30, cancel);
+    if (cancel && cancel->load())
+        return kSignInCancelled;
+    if (token_http.status == 0)
+        return failure_text(token_http);
     if (token_http.status < 200 || token_http.status >= 300) {
         const std::string message = json_error_message(token_http.body);
         return message.empty() ? "ChatGPT token exchange failed." : message;
     }
     try {
-        return apply_token_response(nlohmann::json::parse(token_http.body), issued, nonce, host, true);
+        return apply_token_response(nlohmann::json::parse(token_http.body), issued, nonce, host, cancel);
     } catch (...) {
         return "ChatGPT token response could not be read.";
     }
 }
 
-std::string ChatGptAccount::sign_in()
+std::string ChatGptAccount::sign_in(const std::shared_ptr<std::atomic<bool>>& cancel)
 {
+    if (!ai_privacy_consent_given())
+        return kNoConsent;
     const std::string host = host_id();
     if (host.empty())
         return "Could not create a host id for ChatGPT sign-in.";
@@ -1126,80 +1225,35 @@ std::string ChatGptAccount::sign_in()
         });
     }
 
-    const CallbackResult callback = wait_for_callback(listen_fd);
+    const CallbackResult callback = wait_for_callback(listen_fd, cancel);
     ::close(listen_fd);
-    const std::string result = finish_sign_in(callback, state, fresh, saved_client, verifier, redirect, nonce, host);
+    const std::string result = finish_sign_in(callback, state, fresh, saved_client, verifier, redirect, nonce, host, cancel);
     send_callback_page(callback.client, result.empty(), callback.denied);
     return result;
 }
 
-std::vector<std::string> ChatGptAccount::list_models(std::string* error)
+/** ChatGptAccount::complete(), which also catches what this throws. */
+static ChatGptCompletion complete_impl(const std::string& model, const std::vector<ChatGptTurn>& messages,
+                                       const std::string& tools_json, const std::shared_ptr<std::atomic<bool>>& cancel,
+                                       const std::function<void(const std::string&)>& on_delta,
+                                       const std::function<void(Http*)>& bind_http)
 {
-    std::string token_error;
-    const std::string authorization = [&]() {
-        const std::string token = access_token(&token_error);
-        return token.empty() ? std::string{} : "Bearer " + token;
-    }();
-    if (authorization.empty()) {
-        if (error)
-            *error = token_error.empty() ? "Connect a ChatGPT account first." : token_error;
-        return {};
-    }
-    const HttpResult response = http_request(
-        "GET", kModelsUrl, {}, {{"Authorization", authorization}}, 30, nullptr, nullptr);
-    if (response.status < 200 || response.status >= 300) {
-        if (error) {
-            const std::string message = json_error_message(response.body);
-            *error = message.empty() ? "Could not list ChatGPT models." : message;
-        }
-        return {};
-    }
-    std::vector<std::string> names;
-    try {
-        const nlohmann::json j = nlohmann::json::parse(response.body);
-        const nlohmann::json list = j.contains("models") ? j["models"] : j.value("data", nlohmann::json::array());
-        for (const auto& model : list) {
-            if (model.contains("visibility") && model.value("visibility", "") != "list")
-                continue;
-            if (model.contains("slug") && model["slug"].is_string())
-                names.push_back(model["slug"].get<std::string>());
-            else if (model.contains("id") && model["id"].is_string())
-                names.push_back(model["id"].get<std::string>());
-        }
-    } catch (...) {
-        if (error)
-            *error = "ChatGPT model list could not be read.";
-        return {};
-    }
-    if (names.empty() && error)
-        *error = "This ChatGPT account has no models for VerSlicer.";
-    return names;
-}
-
-ChatGptCompletion ChatGptAccount::complete(const std::string& model, const std::vector<ChatGptTurn>& messages,
-                                           const std::string& tools_json,
-                                           const std::shared_ptr<std::atomic<bool>>& cancel,
-                                           const std::function<void(const std::string&)>& on_delta,
-                                           const std::function<void(Http*)>& bind_http)
-{
-    if (!ai_privacy_consent_given()) {
-        ChatGptCompletion refused;
-        refused.error = "AI privacy notice not accepted yet.";
-        return refused;
-    }
     ChatGptCompletion out;
-    std::string       token_error;
-    const std::string token = access_token(&token_error);
-    if (token.empty()) {
-        out.error = token_error.empty() ? "Connect a ChatGPT account first." : token_error;
+    if (!ai_privacy_consent_given()) {
+        out.error = kNoConsent;
         return out;
     }
 
-    std::string list_error;
-    const std::vector<std::string> catalog = list_models(&list_error);
+    std::vector<std::string> catalog = cached_models();
     if (catalog.empty()) {
-        out.error = list_error.empty() ? "Connect a ChatGPT account first." : list_error;
-        return out;
+        std::string list_error;
+        catalog = fetch_models(list_error, cancel, bind_http);
+        // The list is only needed to choose a model: when just the list is down, a
+        // saved model name still works.
+        if (catalog.empty() && !(is_chatgpt_model_name(model) && list_error.rfind("ChatGPT HTTP 5", 0) == 0)) {
+            out.error = cancel && cancel->load() ? "Request cancelled" : list_error;
+            return out;
+        }
     }
     out.model = pick_model(model, catalog);
 
@@ -1241,28 +1295,27 @@ ChatGptCompletion ChatGptAccount::complete(const std::string& model, const std::
         return out;
     }
 
-    const HttpResult response = http_request(
-        "POST", kResponsesUrl, body.dump(),
-        {{"Authorization", "Bearer " + token}, {"Content-Type", "application/json"}, {"Accept", "text/event-stream"}},
-        180, cancel, bind_http);
+    ResponsesStream  parsed(on_delta);
+    const HttpResult response = authorized_request(
+        "POST", kResponsesUrl, body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+        {{"Content-Type", "application/json"}, {"Accept", "text/event-stream"}}, 180, cancel, bind_http,
+        [&parsed](const char* data, size_t size) { parsed.feed(data, size); });
     if (cancel && cancel->load()) {
         out.error = "Request cancelled";
         return out;
     }
-    if (!response.error.empty() && response.status == 0) {
-        out.error = response.error;
-        return out;
-    }
-    if (response.status < 200 || response.status >= 300) {
-        out.http_status = response.status;
-        const std::string message = json_error_message(response.body);
-        // Keep the status in the text: the chat panel maps 401/403/429/5xx to advice.
-        out.error = "ChatGPT HTTP " + std::to_string(response.status) + (message.empty() ? "" : ": " + message);
-        return out;
-    }
-
-    const SseParse parsed = parse_responses_sse(response.body, on_delta);
     out.http_status = response.status;
+    out.error       = failure_text(response);
+    if (!out.error.empty()) {
+        if (response.status == 404) {
+            // The model may have been withdrawn: ask for the list again next time.
+            std::lock_guard<std::mutex> lock(model_catalog().mutex);
+            model_catalog().names.clear();
+        }
+        return out;
+    }
+    parsed.finish();
+
     if (!parsed.error.empty()) {
         out.error = parsed.error;
         return out;
@@ -1274,6 +1327,34 @@ ChatGptCompletion ChatGptAccount::complete(const std::string& model, const std::
     out.text = actions_from_calls(parsed.text, parsed.calls);
     if (out.text.empty())
         out.error = "ChatGPT returned an empty reply.";
+    return out;
+}
+
+std::vector<std::string> ChatGptAccount::list_models(std::string* error)
+{
+    std::string                    failed;
+    const std::vector<std::string> names = fetch_models(failed);
+    if (error)
+        *error = failed;
+    return names;
+}
+
+ChatGptCompletion ChatGptAccount::complete(const std::string& model, const std::vector<ChatGptTurn>& messages,
+                                           const std::string& tools_json,
+                                           const std::shared_ptr<std::atomic<bool>>& cancel,
+                                           const std::function<void(const std::string&)>& on_delta,
+                                           const std::function<void(Http*)>& bind_http)
+{
+    // Callers run this on bare threads, where an exception would end the app.
+    try {
+        return complete_impl(model, messages, tools_json, cancel, on_delta, bind_http);
+    } catch (const std::exception& e) {
+        BOOST_LOG_TRIVIAL(error) << "ChatGPT request threw: " << e.what();
+    } catch (...) {
+        BOOST_LOG_TRIVIAL(error) << "ChatGPT request threw an unknown exception";
+    }
+    ChatGptCompletion out;
+    out.error = "ChatGPT returned an empty reply.";
     return out;
 }
 

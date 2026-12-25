@@ -278,6 +278,16 @@ static bool try_deliver_recognized_text(const std::shared_ptr<MacVoiceShared>& s
     return true;
 }
 
+// Listening ended and nothing was understood. Without a message the panel would
+// keep saying "Processing voice…".
+static void finish_without_text(const std::shared_ptr<MacVoiceShared>& sh, const std::shared_ptr<VoiceSession>& session,
+                                bool cancel_task)
+{
+    const AssistantVoiceInput::ErrorCallback on_error = session->on_error;
+    finish_session(sh, session, cancel_task);
+    deliver_voice_error(on_error, assistant_voice_no_speech_message());
+}
+
 static void schedule_deliver_recognized_text(const std::shared_ptr<MacVoiceShared>& sh,
                                              const std::shared_ptr<VoiceSession>& session,
                                              bool finish_session_if_undelivered = false)
@@ -299,7 +309,7 @@ static void schedule_deliver_recognized_text(const std::shared_ptr<MacVoiceShare
         if (!is_current_session(sh2, s) || s->result_delivered.load(std::memory_order_acquire))
             return;
         if (!try_deliver_recognized_text(sh2, s, s->last_partial_text) && finish_session_if_undelivered)
-            finish_session(sh2, s, /*cancel_task*/ false);
+            finish_without_text(sh2, s, /*cancel_task*/ false);
     });
 }
 
@@ -314,7 +324,7 @@ static void schedule_finalize_timeout(const std::shared_ptr<MacVoiceShared>& sh,
         if (!is_current_session(sh2, s) || !s->awaiting_final.load(std::memory_order_acquire))
             return;
         if (!try_deliver_recognized_text(sh2, s, s->last_partial_text))
-            finish_session(sh2, s, /*cancel_task*/ true);
+            finish_without_text(sh2, s, /*cancel_task*/ true);
     });
 }
 
@@ -394,27 +404,11 @@ static NSLocale* try_wx_language_code(NSSet<NSLocale*>* supported, const std::st
     return try_locale_identifiers(supported, idents);
 }
 
-static NSLocale* first_supported_preferred(NSSet<NSLocale*>* supported, NSString* prefix)
-{
-    for (NSString* pref in [NSLocale preferredLanguages]) {
-        if (![pref hasPrefix:prefix])
-            continue;
-        if (NSLocale* loc = resolve_supported_locale(supported, [NSLocale localeWithLocaleIdentifier:pref]))
-            return loc;
-    }
-    return nil;
-}
-
 static NSLocale* speech_locale()
 {
     NSSet<NSLocale*>* supported = [SFSpeechRecognizer supportedLocales];
 
-    // Prefer macOS spoken languages before UI language (English UI + Korean speech is common).
-    if (NSLocale* loc = first_supported_preferred(supported, @"ko"))
-        return loc;
-    if (NSLocale* loc = first_supported_preferred(supported, @"ja"))
-        return loc;
-
+    // The first language in System Settings that can be recognised, as the README says.
     for (NSString* pref in [NSLocale preferredLanguages]) {
         if (NSLocale* loc = resolve_supported_locale(supported, [NSLocale localeWithLocaleIdentifier:pref]))
             return loc;
@@ -627,12 +621,9 @@ static void begin_session(const std::shared_ptr<MacVoiceShared>& sh, uint64_t ge
 
                 if (error) {
                     if (is_speech_cancel_error(error) || is_no_speech_detected_error(error)) {
-                        if (finishing) {
-                            schedule_deliver_recognized_text(sh2, s2, /*finish_session_if_undelivered*/ true);
-                        } else if (is_no_speech_detected_error(error)) {
-                            deliver_voice_error(s2->on_error,
-                                "No speech detected. Speak while listening, then tap the mic again to finish.");
-                        }
+                        // The recogniser is gone, before or after the second tap: hand over what was
+                        // understood, or say that there was nothing. Do not stay on "Listening".
+                        schedule_deliver_recognized_text(sh2, s2, /*finish_session_if_undelivered*/ true);
                         return;
                     }
                     const std::string msg = "Speech recognition error: " + nserr_to_string(error);
@@ -768,9 +759,11 @@ public:
 
     void start() override
     {
-        if (m_shared->listening.load(std::memory_order_acquire)
-            || (m_shared->session && m_shared->session->awaiting_final.load(std::memory_order_acquire)))
+        if (m_shared->listening.load(std::memory_order_acquire))
             return;
+        // A session that still waits for its last words is dropped: the user speaks again.
+        if (m_shared->session)
+            stop_session_locked(m_shared, /*cancel_task*/ true);
 
         m_shared->on_final = final_callback();
         m_shared->on_error = error_callback();

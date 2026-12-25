@@ -75,6 +75,16 @@ static FILE *stl_open_count_facets(stl_file *stl, const char *file, unsigned int
       		break;
     	}
   	}
+  	// Zero normals and round sizes leave no such byte. A size that matches the facet count settles it.
+  	if (stl->stats.type == ascii) {
+  	    unsigned char n[4];
+  	    fseek(fp, custom_header_length, SEEK_SET);
+  	    if (fread(n, 4, 1, fp)) {
+  	        const uint32_t count = uint32_t(n[0]) | uint32_t(n[1]) << 8 | uint32_t(n[2]) << 16 | uint32_t(n[3]) << 24;
+  	        if (count > 0 && int64_t(file_size) == int64_t(header_size) + int64_t(count) * SIZEOF_STL_FACET)
+  	            stl->stats.type = binary;
+  	    }
+  	}
   	rewind(fp);
 
   	uint32_t num_facets = 0;

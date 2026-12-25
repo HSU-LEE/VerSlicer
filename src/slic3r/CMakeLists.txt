@@ -104,6 +104,12 @@ set(SLIC3R_GUI_SOURCES
     GUI/Assistant/AssistantActionPipelineCore.hpp
     GUI/Assistant/AssistantActionJsonExtract.cpp
     GUI/Assistant/AssistantActionJsonExtract.hpp
+    GUI/Assistant/AssistantConfigApply.cpp
+    GUI/Assistant/AssistantConfigApply.hpp
+    GUI/Assistant/AssistantJsonUtil.hpp
+    GUI/Assistant/AssistantTransformMath.hpp
+    GUI/Assistant/AssistantReviewDialog.cpp
+    GUI/Assistant/AssistantReviewDialog.hpp
     GUI/Assistant/AssistantActionExecutor.cpp
     GUI/Assistant/AssistantActionExecutor.hpp
     GUI/Assistant/AssistantContextBuilder.cpp
@@ -167,6 +173,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/Assistant/AssistantChatPanel.cpp
     GUI/Assistant/AssistantChatPanel.hpp
     GUI/Assistant/ChatGptAccount.cpp
+    GUI/Assistant/ChatGptAccountCore.cpp
+    GUI/Assistant/ChatGptAccountCore.hpp
     GUI/BambuConnect.cpp
     GUI/BambuConnect.hpp
     GUI/BambuConnectUpdater.cpp
@@ -192,8 +200,6 @@ set(SLIC3R_GUI_SOURCES
     GUI/Assistant/AssistantConfig.hpp
     GUI/Assistant/AssistantIntentContext.cpp
     GUI/Assistant/AssistantIntentContext.hpp
-    GUI/Assistant/AssistantModelLoadAdvisor.cpp
-    GUI/Assistant/AssistantModelLoadAdvisor.hpp
     GUI/Assistant/AssistantProcessingNotice.cpp
     GUI/Assistant/AssistantProcessingNotice.hpp
     GUI/Assistant/AssistantResponseNormalizer.cpp
@@ -786,6 +792,7 @@ set(SLIC3R_GUI_SOURCES
     Utils/HexFile.hpp
     Utils/Http.cpp
     Utils/Http.hpp
+    Utils/BambuHosts.hpp
     Utils/InstanceID.cpp
     Utils/InstanceID.hpp
     Utils/json_diff.cpp
@@ -853,6 +860,8 @@ if (APPLE)
             GUI/Mouse3DHandlerMac.mm
             GUI/InstanceCheckMac.mm
             GUI/InstanceCheckMac.h
+            GUI/DeepLinkHandlerMac.mm
+            GUI/DeepLinkHandlerMac.h
             GUI/GUI_UtilsMac.mm
             GUI/wxMediaCtrl2.mm
             GUI/wxMediaCtrl2.h

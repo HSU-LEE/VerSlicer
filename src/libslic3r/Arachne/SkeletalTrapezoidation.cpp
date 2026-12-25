@@ -1668,7 +1668,8 @@ SkeletalTrapezoidation::Beading SkeletalTrapezoidation::interpolate(const Beadin
     // TODO: don't use toolpath locations past the middle!
     // TODO: stretch bead widths and locations of the higher bead count beading to fit in the left over space
     coord_t next_inset_idx;
-    for (next_inset_idx = left.toolpath_locations.size() - 1; next_inset_idx >= 0; next_inset_idx--)
+    for (next_inset_idx = coord_t(left.toolpath_locations.size()) - 1; // signed before the subtraction: size_t is 32-bit on the web
+         next_inset_idx >= 0; next_inset_idx--)
     {
         if (switching_radius > left.toolpath_locations[next_inset_idx])
         {
@@ -1682,6 +1683,12 @@ SkeletalTrapezoidation::Beading SkeletalTrapezoidation::interpolate(const Beadin
     }
     if (next_inset_idx + 1 == coord_t(left.toolpath_locations.size()))
     { // We cant adjust to fit the next edge because there is no previous one?!
+        return ret;
+    }
+    // ret follows the thicker of left/right, which can hold fewer insets than left when bead
+    // count and thickness disagree; skip the adjustment rather than index ret past its end. (from OrcaSlicer)
+    if (next_inset_idx >= coord_t(ret.toolpath_locations.size()))
+    {
         return ret;
     }
     assert(next_inset_idx < coord_t(left.toolpath_locations.size()));

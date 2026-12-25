@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### VerSlicer on the web
+- [hsu-lee.github.io/VerSlicer](https://hsu-lee.github.io/VerSlicer/): the same slicing engine in a browser page. No install, no account, no upload.
+- The print is written as one sentence; press a blue word to change it. Weak spots of the model come with a one-press fix.
+- All print, filament and printer settings, painting, cutting, plates, presets, multi-colour prints, layer preview, G-code and 3MF files, in Korean and English.
+
+### Mac app
+- The assistant's modes are now called **Explain** and **Change**. One review dialog shows every setting change before it is made, and you can leave out single changes.
+- **Explain** never changes anything. If a request needs a change, the assistant says so and offers to switch to **Change**.
+- Mirror and repair work on every part of a model and keep its painting.
+- **Undo last AI change** only goes back to changes of this session and says once what happened.
+- Weak spots: steep overhangs are now found on ordinary models. The old limits only caught extreme ones.
+- Smart Print, MakerWorld import, print-by-request and failure diagnosis: many fixes for wrong advice, lost settings and stuck states.
+- Network connections check certificates everywhere, and Bambu Lab device headers go only to Bambu Lab.
+- Voice input follows the order of the languages in macOS.
+- The VFA calibration test is back in the menu.
+- 749 lost translations recovered.
+- Printer profiles that could not slice or heated wrongly are fixed: re3D Gigabot 4 and Terabot 4 (no heating at all), Raise3D Pro3 (30 °C too cold), Prusa MK4S and CORE One L, Anker, Artillery Hornet and Lulzbot (temperature of the first filament for every job), Anycubic Kobra X, Kobra Max, Kobra Plus and Vyper, Dremel, Elegoo Centauri Carbon 2, FLSun QQ-S Pro, Folgertech, RH3D and Wanhao.
+- Binary STL files with round sizes and empty normals are no longer refused as damaged.
+- Slicing no longer crashes with a smooth timelapse when only one of several filaments is used (printers other than Bambu Lab).
+- Slicing from the command line (`verslicer --slice`) no longer crashes for Bambu Lab printers.
+- A project with more filaments than its printer has nozzles keeps all of them. Before, printers without a filament changer lost every filament after the first.
+
 ## 3.2.2
 
 ### Bambu Connect inside VerSlicer

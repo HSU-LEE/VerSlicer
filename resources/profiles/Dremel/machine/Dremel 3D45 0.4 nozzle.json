@@ -2,6 +2,7 @@
 	"type": "machine",
 	"name": "Dremel 3D45 0.4 nozzle",
 	"inherits": "fdm_dremel_common",
+	"before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\n",
 	"from": "system",
 	"setting_id": "GM001",
 	"instantiation": "true",

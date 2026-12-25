@@ -58,6 +58,120 @@ std::string FailureDatabase::storage_path() const
     return smart_print_data_dir();
 }
 
+void FailureDatabase::clear_records()
+{
+    m_records.clear();
+    m_success_printer_ids.clear();
+    m_success_timestamps.clear();
+    m_success_gcode_files.clear();
+    m_success_printer_names.clear();
+    m_success_subtask_names.clear();
+    m_success_config_json.clear();
+}
+
+// Appends the records of a history.json to this (empty) database.
+void FailureDatabase::read_file(const std::string& path)
+{
+    boost::nowide::ifstream ifs(path);
+    json root;
+    ifs >> root;
+
+    if (root.contains("failures")) {
+        for (const auto& item : root["failures"]) {
+            PrintFailureRecord r;
+            r.record_id           = item.value("record_id", "");
+            r.timestamp_utc_ms    = item.value("timestamp_utc_ms", (int64_t)0);
+            r.printer_id          = item.value("printer_id", "");
+            r.printer_name        = item.value("printer_name", "");
+            r.printer_model       = item.value("printer_model", "");
+            r.gcode_file          = item.value("gcode_file", "");
+            r.subtask_name        = item.value("subtask_name", "");
+            r.job_id              = item.value("job_id", "");
+            r.mc_print_error_code = item.value("mc_print_error_code", 0);
+            r.print_error         = item.value("print_error", 0);
+            r.mc_print_stage      = item.value("mc_print_stage", 0);
+            r.mc_print_percent    = item.value("mc_print_percent", 0);
+            r.nozzle_temp         = item.value("nozzle_temp", 0.f);
+            r.bed_temp            = item.value("bed_temp", 0.f);
+            r.chamber_temp        = item.value("chamber_temp", 0.f);
+            r.print_status        = item.value("print_status", "");
+            r.user_feedback       = item.value("user_feedback", "");
+            r.config_snapshot_verified = item.value("config_snapshot_verified", false);
+            r.plate_index              = item.value("plate_index", -1);
+            r.config_snapshot_hash     = item.value("config_snapshot_hash", "");
+            r.failure_log_bundle_dir   = item.value("failure_log_bundle_dir", "");
+            if (item.contains("config_snapshot")) {
+                try {
+                    r.config_snapshot = ConfigSnapshot::from_json(item["config_snapshot"].get<std::string>());
+                } catch (...) {
+                    m_had_load_error = true;
+                    m_load_errors.push_back("Skipped invalid config snapshot in record " + r.record_id);
+                }
+            }
+            if (item.contains("hms_codes"))
+                for (const auto& h : item["hms_codes"])
+                    r.hms_codes.push_back(h.get<std::string>());
+            if (item.contains("diagnosis"))
+                r.diagnosis = diagnosis_from_json(item["diagnosis"]);
+            m_records.push_back(std::move(r));
+        }
+    }
+
+    if (root.contains("successes")) {
+        for (const auto& s : root["successes"]) {
+            m_success_printer_ids.push_back(s.value("printer_id", ""));
+            m_success_timestamps.push_back(s.value("timestamp_utc_ms", (int64_t)0));
+            m_success_gcode_files.push_back(s.value("gcode_file", ""));
+            m_success_printer_names.push_back(s.value("printer_name", ""));
+            m_success_subtask_names.push_back(s.value("subtask_name", ""));
+            m_success_config_json.push_back(s.value("config_snapshot", ""));
+        }
+    }
+}
+
+bool FailureDatabase::merge_file(const std::string& path)
+{
+    FailureDatabase other;
+    other.read_file(path);
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (PrintFailureRecord& r : other.m_records) {
+            const bool known = std::any_of(m_records.begin(), m_records.end(), [&r](const PrintFailureRecord& m) {
+                return r.record_id.empty() ? m.printer_id == r.printer_id && m.timestamp_utc_ms == r.timestamp_utc_ms
+                                           : m.record_id == r.record_id;
+            });
+            if (!known)
+                m_records.push_back(std::move(r));
+        }
+        std::stable_sort(m_records.begin(), m_records.end(), [](const PrintFailureRecord& l, const PrintFailureRecord& r) {
+            return l.timestamp_utc_ms < r.timestamp_utc_ms;
+        });
+
+        // Successes have no id: the same printer, time and file is the same print.
+        std::vector<SuccessRecord> all = successes_locked(m_success_printer_ids.size());
+        for (SuccessRecord& s : other.successes_locked(other.m_success_printer_ids.size()))
+            if (std::none_of(all.begin(), all.end(), [&s](const SuccessRecord& m) {
+                    return m.printer_id == s.printer_id && m.timestamp_utc_ms == s.timestamp_utc_ms && m.gcode_file == s.gcode_file;
+                }))
+                all.push_back(std::move(s));
+        std::stable_sort(all.begin(), all.end(), [](const SuccessRecord& l, const SuccessRecord& r) {
+            return l.timestamp_utc_ms < r.timestamp_utc_ms;
+        });
+        std::vector<PrintFailureRecord> records = std::move(m_records);
+        clear_records();
+        m_records = std::move(records);
+        for (SuccessRecord& s : all) {
+            m_success_printer_ids.push_back(s.printer_id);
+            m_success_timestamps.push_back(s.timestamp_utc_ms);
+            m_success_gcode_files.push_back(s.gcode_file);
+            m_success_printer_names.push_back(s.printer_name);
+            m_success_subtask_names.push_back(s.subtask_name);
+            m_success_config_json.push_back(s.config_snapshot_json);
+        }
+    }
+    return save();
+}
+
 void FailureDatabase::load(std::vector<std::string>* load_errors)
 {
     ensure_smart_print_storage_ready();
@@ -67,85 +181,19 @@ void FailureDatabase::load(std::vector<std::string>* load_errors)
     m_storage_path = smart_print_data_dir();
     fs::create_directories(m_storage_path);
     const std::string path = m_storage_path + "/history.json";
+    clear_records();
     if (!fs::exists(path))
         return;
 
     try {
-        boost::nowide::ifstream ifs(path);
-        json root;
-        ifs >> root;
-        m_records.clear();
-        m_success_printer_ids.clear();
-        m_success_timestamps.clear();
-        m_success_gcode_files.clear();
-        m_success_printer_names.clear();
-        m_success_subtask_names.clear();
-        m_success_config_json.clear();
-
-        if (root.contains("failures")) {
-            for (const auto& item : root["failures"]) {
-                PrintFailureRecord r;
-                r.record_id           = item.value("record_id", "");
-                r.timestamp_utc_ms    = item.value("timestamp_utc_ms", (int64_t)0);
-                r.printer_id          = item.value("printer_id", "");
-                r.printer_name        = item.value("printer_name", "");
-                r.printer_model       = item.value("printer_model", "");
-                r.gcode_file          = item.value("gcode_file", "");
-                r.subtask_name        = item.value("subtask_name", "");
-                r.job_id              = item.value("job_id", "");
-                r.mc_print_error_code = item.value("mc_print_error_code", 0);
-                r.print_error         = item.value("print_error", 0);
-                r.mc_print_stage      = item.value("mc_print_stage", 0);
-                r.mc_print_percent    = item.value("mc_print_percent", 0);
-                r.nozzle_temp         = item.value("nozzle_temp", 0.f);
-                r.bed_temp            = item.value("bed_temp", 0.f);
-                r.chamber_temp        = item.value("chamber_temp", 0.f);
-                r.print_status        = item.value("print_status", "");
-                r.user_feedback       = item.value("user_feedback", "");
-                r.config_snapshot_verified = item.value("config_snapshot_verified", false);
-                r.plate_index              = item.value("plate_index", -1);
-                r.config_snapshot_hash     = item.value("config_snapshot_hash", "");
-                r.failure_log_bundle_dir   = item.value("failure_log_bundle_dir", "");
-                if (item.contains("config_snapshot")) {
-                    try {
-                        r.config_snapshot = ConfigSnapshot::from_json(item["config_snapshot"].get<std::string>());
-                    } catch (...) {
-                        m_had_load_error = true;
-                        m_load_errors.push_back("Skipped invalid config snapshot in record " + r.record_id);
-                    }
-                }
-                if (item.contains("hms_codes"))
-                    for (const auto& h : item["hms_codes"])
-                        r.hms_codes.push_back(h.get<std::string>());
-                if (item.contains("diagnosis"))
-                    r.diagnosis = diagnosis_from_json(item["diagnosis"]);
-                m_records.push_back(std::move(r));
-            }
-        }
-
-        if (root.contains("successes")) {
-            for (const auto& s : root["successes"]) {
-                m_success_printer_ids.push_back(s.value("printer_id", ""));
-                m_success_timestamps.push_back(s.value("timestamp_utc_ms", (int64_t)0));
-                m_success_gcode_files.push_back(s.value("gcode_file", ""));
-                m_success_printer_names.push_back(s.value("printer_name", ""));
-                m_success_subtask_names.push_back(s.value("subtask_name", ""));
-                m_success_config_json.push_back(s.value("config_snapshot", ""));
-            }
-        }
+        read_file(path);
     } catch (const std::exception& e) {
         m_had_load_error = true;
         const std::string msg = std::string("BambuSmartPrint: failed to load history.json: ") + e.what();
         m_load_errors.push_back(msg);
         BOOST_LOG_TRIVIAL(error) << msg;
         backup_corrupt_file(path, load_errors ? load_errors : &m_load_errors);
-        m_records.clear();
-        m_success_printer_ids.clear();
-        m_success_timestamps.clear();
-        m_success_gcode_files.clear();
-        m_success_printer_names.clear();
-        m_success_subtask_names.clear();
-        m_success_config_json.clear();
+        clear_records();
     }
 
     if (load_errors && !m_load_errors.empty())
@@ -221,13 +269,7 @@ void FailureDatabase::clear_all_data()
 {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_records.clear();
-        m_success_printer_ids.clear();
-        m_success_timestamps.clear();
-        m_success_gcode_files.clear();
-        m_success_printer_names.clear();
-        m_success_subtask_names.clear();
-        m_success_config_json.clear();
+        clear_records();
     }
     save();
 }
@@ -361,24 +403,6 @@ int FailureDatabase::count_failures_recent(const std::string& printer_id, int64_
     return c;
 }
 
-namespace {
-
-static std::string failure_category_key(FailureCategory c)
-{
-    switch (c) {
-    case FailureCategory::Adhesion: return "adhesion";
-    case FailureCategory::Filament: return "filament";
-    case FailureCategory::Temperature: return "temperature";
-    case FailureCategory::Mechanical: return "mechanical";
-    case FailureCategory::Gcode: return "gcode";
-    case FailureCategory::Network: return "network";
-    case FailureCategory::UserCancelled: return "user_cancelled";
-    default: return "unknown";
-    }
-}
-
-} // namespace
-
 std::map<std::string, int> FailureDatabase::count_failures_recent_by_category(const std::string& printer_id,
                                                                               int64_t window_ms) const
 {
@@ -426,6 +450,11 @@ int FailureDatabase::count_all_successes() const
 std::vector<FailureDatabase::SuccessRecord> FailureDatabase::success_records(size_t limit) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    return successes_locked(limit);
+}
+
+std::vector<FailureDatabase::SuccessRecord> FailureDatabase::successes_locked(size_t limit) const
+{
     std::vector<SuccessRecord> out;
     const size_t n = m_success_printer_ids.size();
     if (n == 0)

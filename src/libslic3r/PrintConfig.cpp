@@ -9414,6 +9414,9 @@ void DynamicPrintConfig::update_values_to_printer_extruders(DynamicPrintConfig& 
                 BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(", Line %1%: can not find opt define for %2%")%__LINE__%key;
                 continue;
             }
+            // The command line takes presets as they are in the files, without every key.
+            if (!this->has(key))
+                continue;
             switch (optdef->type) {
                 case coStrings:
                 {
@@ -9585,6 +9588,9 @@ void DynamicPrintConfig::update_values_to_printer_extruders_for_multiple_filamen
                 BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(", Line %1%: can not find opt define for %2%")%__LINE__%key;
                 continue;
             }
+            // The command line takes presets as they are in the files, without every key.
+            if (!this->has(key))
+                continue;
             switch (optdef->type) {
                 case coStrings:
                 {

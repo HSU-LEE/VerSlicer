@@ -78,8 +78,16 @@ std::unique_ptr<CompressedImageBuffer> compress_thumbnail_jpg(const ThumbnailDat
 
     info.image_width = data.width;
     info.image_height = data.height;
+#ifdef JCS_EXTENSIONS // libjpeg-turbo
     info.input_components = 4;
     info.in_color_space = JCS_EXT_RGBA;
+#else // plain libjpeg (web build) has no alpha support: pack the rows to RGB
+    for (unsigned char* row : rows_ptrs)
+        for (unsigned int x = 0; x < data.width; ++x)
+            ::memmove(row + 3 * x, row + 4 * x, 3);
+    info.input_components = 3;
+    info.in_color_space = JCS_RGB;
+#endif
 
     jpeg_set_defaults(&info);
     jpeg_set_quality(&info, 85, TRUE);

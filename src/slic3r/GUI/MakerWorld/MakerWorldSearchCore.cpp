@@ -1,5 +1,7 @@
 #include "MakerWorldSearchCore.hpp"
 
+#include "../Assistant/AssistantJsonUtil.hpp"
+
 #include <boost/log/trivial.hpp>
 
 #include <boost/algorithm/string.hpp>
@@ -7,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace Slic3r { namespace GUI {
@@ -24,23 +27,6 @@ std::string safe_string(const nlohmann::json& j, const char* key)
     if (j[key].is_number_unsigned())
         return std::to_string(j[key].get<unsigned long long>());
     return {};
-}
-
-std::string pick_filename(const std::string& title, const std::string& fallback)
-{
-    std::string base = title.empty() ? fallback : title;
-    for (char& c : base) {
-        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|')
-            c = '_';
-    }
-    boost::algorithm::trim(base);
-    if (base.empty())
-        base = "model";
-    if (base.size() > 80)
-        base = base.substr(0, 80);
-    if (base.find(".3mf") == std::string::npos)
-        base += ".3mf";
-    return base;
 }
 
 bool is_cjk_codepoint(uint32_t cp)
@@ -156,7 +142,7 @@ void parse_one_hit(const nlohmann::json& hit, std::vector<MakerWorldCandidate>& 
     c.download_url = safe_string(d, "download_url");
     if (c.download_url.empty())
         c.download_url = safe_string(hit, "download_url");
-    c.filename = pick_filename(c.title, "model_" + c.design_id);
+    c.filename = model_file_name(c.title, "model_" + c.design_id);
     if (d.contains("downloadCount") && d["downloadCount"].is_number())
         c.download_count = d["downloadCount"].get<int>();
     else if (d.contains("download_count") && d["download_count"].is_number())
@@ -169,10 +155,7 @@ void parse_one_hit(const nlohmann::json& hit, std::vector<MakerWorldCandidate>& 
     if (!c.design_id.empty()) {
         if (c.title.empty())
             c.title = "model_" + c.design_id;
-        // tags/description stored in author field suffix for staffpick scoring haystack
-        const std::string extra = append_tags_description(d, "");
-        if (!extra.empty())
-            c.author += extra;
+        c.search_text = append_tags_description(d, safe_string(d, "titleTranslated"));
         out.push_back(std::move(c));
     }
 }
@@ -209,6 +192,14 @@ bool haystack_contains_token(const std::string& hay_lower, const std::string& to
         ++pos;
     }
     return false;
+}
+
+/** Everything a candidate can match on, in lower case. */
+std::string search_haystack(const MakerWorldCandidate& c)
+{
+    std::string hay = c.title + " " + c.author + " " + c.search_text;
+    boost::algorithm::to_lower(hay);
+    return hay;
 }
 
 bool is_search_stopword(const std::string& tok)
@@ -263,6 +254,24 @@ std::string normalize_makerworld_search_query(const std::string& user_text)
     std::string       q      = quoted.empty() ? user_text : quoted;
     boost::algorithm::to_lower(q);
     return sanitize_search_text(q);
+}
+
+std::string model_file_name(const std::string& title, const std::string& fallback)
+{
+    std::string base = title.empty() ? fallback : title;
+    for (char& c : base) {
+        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|'
+            || static_cast<unsigned char>(c) < 0x20)
+            c = '_';
+    }
+    boost::algorithm::trim(base);
+    if (boost::algorithm::iends_with(base, ".3mf"))
+        base.resize(base.size() - 4);
+    // ".." and hidden files are not model names
+    boost::algorithm::trim_left_if(base, boost::is_any_of(". "));
+    base = assistant_utf8_prefix(base, 80);
+    boost::algorithm::trim_right(base);
+    return (base.empty() ? "model" : base) + ".3mf";
 }
 
 std::string sanitize_search_text(const std::string& query)
@@ -334,9 +343,7 @@ int score_candidate(const MakerWorldCandidate& c, const std::vector<std::string>
 {
     std::string title_lower = c.title;
     boost::algorithm::to_lower(title_lower);
-    std::string author_lower = c.author;
-    boost::algorithm::to_lower(author_lower);
-    const std::string hay = title_lower + " " + author_lower;
+    const std::string hay = search_haystack(c);
 
     int score = 0;
     if (!phrase_lower.empty() && title_lower.find(phrase_lower) != std::string::npos)
@@ -396,12 +403,23 @@ std::vector<MakerWorldCandidate> merge_candidates(std::vector<MakerWorldCandidat
 std::vector<MakerWorldCandidate> rank_and_dedupe(std::vector<MakerWorldCandidate> candidates, const std::string& query,
                                                  int limit, bool deprioritize_login_required)
 {
-    if (candidates.empty() || limit <= 0)
+    return rank_and_dedupe(std::move(candidates), std::vector<std::string>{query}, limit, deprioritize_login_required);
+}
+
+std::vector<MakerWorldCandidate> rank_and_dedupe(std::vector<MakerWorldCandidate> candidates,
+                                                 const std::vector<std::string>& wordings, int limit,
+                                                 bool deprioritize_login_required)
+{
+    if (candidates.empty() || wordings.empty() || limit <= 0)
         return {};
 
-    std::string phrase = query;
-    boost::algorithm::to_lower(phrase);
-    const auto tokens = tokenize_query(query);
+    const auto best_score = [&](const MakerWorldCandidate& c) {
+        int best = std::numeric_limits<int>::min();
+        for (const std::string& wording : wordings)
+            best = std::max(best, score_candidate(c, tokenize_query(wording), boost::algorithm::to_lower_copy(wording),
+                                                  deprioritize_login_required));
+        return best;
+    };
 
     std::vector<std::pair<int, MakerWorldCandidate>> scored;
     scored.reserve(candidates.size());
@@ -412,7 +430,8 @@ std::vector<MakerWorldCandidate> rank_and_dedupe(std::vector<MakerWorldCandidate
         if (std::find(seen_ids.begin(), seen_ids.end(), c.design_id) != seen_ids.end())
             continue;
         seen_ids.push_back(c.design_id);
-        scored.emplace_back(score_candidate(c, tokens, phrase, deprioritize_login_required), std::move(c));
+        const int score = best_score(c);
+        scored.emplace_back(score, std::move(c));
     }
 
     std::sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) {
@@ -444,11 +463,7 @@ std::vector<MakerWorldCandidate> filter_by_query_scored(const std::vector<MakerW
     // AND match first (title preferred, then title+tags)
     std::vector<MakerWorldCandidate> and_matches;
     for (const auto& c : in) {
-        std::string title_lower = c.title;
-        boost::algorithm::to_lower(title_lower);
-        std::string author_lower = c.author;
-        boost::algorithm::to_lower(author_lower);
-        const std::string hay = title_lower + " " + author_lower;
+        const std::string hay = search_haystack(c);
         bool              match = true;
         for (const auto& tok : tokens) {
             if (!haystack_contains_token(hay, tok)) {
@@ -467,11 +482,7 @@ std::vector<MakerWorldCandidate> filter_by_query_scored(const std::vector<MakerW
     const int min_hits = tokens.size() <= 1 ? 1 : static_cast<int>((tokens.size() + 1) / 2);
     std::vector<MakerWorldCandidate> or_matches;
     for (const auto& c : in) {
-        std::string title_lower = c.title;
-        boost::algorithm::to_lower(title_lower);
-        std::string author_lower = c.author;
-        boost::algorithm::to_lower(author_lower);
-        const std::string hay = title_lower + " " + author_lower;
+        const std::string hay = search_haystack(c);
         int               hits = 0;
         for (const auto& tok : tokens) {
             if (haystack_contains_token(hay, tok))
@@ -493,10 +504,10 @@ std::vector<std::string> search_query_variants(const std::string& query, const s
         if (std::find(variants.begin(), variants.end(), cleaned) == variants.end())
             variants.push_back(cleaned);
     };
+    push_unique(translated_english);
     push_unique(query);
 
     if (!translated_english.empty()) {
-        push_unique(translated_english);
         std::string lower = query;
         boost::algorithm::to_lower(lower);
         std::string en_lower = translated_english;
@@ -506,6 +517,25 @@ std::vector<std::string> search_query_variants(const std::string& query, const s
     }
 
     return variants;
+}
+
+SearchFailure classify_search_failure(const std::vector<unsigned>& statuses)
+{
+    bool answered = false, denied = false, trouble = false;
+    for (const unsigned status : statuses) {
+        if (status == 0)
+            continue;
+        if (status >= 200 && status < 400)
+            return SearchFailure::NoMatches; // at least one search really ran
+        answered = true;
+        denied   = denied || status == 401 || status == 403;
+        trouble  = trouble || status == 429 || status >= 500;
+    }
+    if (denied)
+        return SearchFailure::SignInExpired;
+    if (trouble)
+        return SearchFailure::ServerTrouble;
+    return answered || statuses.empty() ? SearchFailure::NoMatches : SearchFailure::Unreachable;
 }
 
 }} // namespace

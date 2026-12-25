@@ -19,8 +19,10 @@ public:
     static void offer_report_from_last_run(wxWindow* parent);
 
     /** Issue body for a raw report: version, macOS, the report with the home
-     *  folder replaced by "~", cut to fit a URL. Pure; exposed for tests. */
-    static std::string issue_body(const std::string& report, const std::string& home_dir, size_t max_chars = 5000);
+     *  folder replaced by "~", cut so that its URL-encoded form has at most
+     *  max_encoded characters (GitHub drops the prefilled text of longer issue
+     *  links or answers 414). Pure; exposed for tests. */
+    static std::string issue_body(const std::string& report, const std::string& home_dir, size_t max_encoded = 4300);
 };
 
 }} // namespace

@@ -186,11 +186,12 @@ StabilityMetrics StabilityAnalyzer::analyze_instance(const ModelInstance* instan
     if (!instance || !instance->get_object())
         return m;
 
-    TriangleMesh mesh = instance->get_object()->mesh();
+    // The object without its instances: ModelObject::mesh() already has all of them placed and merged.
+    TriangleMesh mesh = instance->get_object()->raw_mesh();
     if (mesh.empty())
         return m;
     // World coordinates (rotation, scale, mirror and offset applied).
-    instance->transform_mesh(&mesh);
+    mesh.transform(instance->get_matrix(), true);
     const bool watertight = mesh.stats().open_edges == 0;
     return analyze_mesh(mesh, watertight);
 }

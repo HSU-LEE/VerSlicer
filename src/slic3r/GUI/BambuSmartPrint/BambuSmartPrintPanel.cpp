@@ -4,6 +4,7 @@
 #include "SlicePilotOnboardingFunnel.hpp"
 
 #include "../I18N.hpp"
+#include "../UiDispatch.hpp"
 #include "../GUI_App.hpp"
 #include "../Plater.hpp"
 #include "../DeviceCore/DevManager.h"
@@ -13,6 +14,7 @@
 #include <wx/choice.h>
 #include "../Widgets/Label.hpp"
 
+#include "libslic3r/BambuSmartPrint/BambuSmartPrintJson.hpp"
 #include "libslic3r/BambuSmartPrint/FailureDatabase.hpp"
 #include "libslic3r/BambuSmartPrint/PrinterLearningStore.hpp"
 #include "libslic3r/libslic3r.h"
@@ -21,6 +23,8 @@
 #include <wx/statline.h>
 
 #include <boost/log/trivial.hpp>
+
+#include <functional>
 
 namespace Slic3r { namespace GUI {
 
@@ -283,6 +287,9 @@ BambuSmartPrintPanel::BambuSmartPrintPanel(wxWindow* parent, LayoutStyle style)
     m_printer_learning = new wxStaticText(learn_body, wxID_ANY, "");
     style_body_text(m_printer_learning, true);
     learn_inner->Add(m_printer_learning, 0, wxEXPAND);
+    m_learning_body  = learn_body;
+    m_learning_items = new wxBoxSizer(wxVERTICAL);
+    learn_inner->Add(m_learning_items, 0, wxEXPAND);
     add_secondary(learn_card);
 
     if (m_analyze_btn) {
@@ -521,13 +528,69 @@ void BambuSmartPrintPanel::refresh_printer_learning()
             _L("%d jobs tracked · %d%% success · %d failures learned from"),
             p.total_prints, rate, p.failed_prints);
         if (!p.pending_learning.empty())
-            msg << wxString::Format(_L("\n%d learning suggestion(s) awaiting approval — open Privacy & data or approve below."),
+            msg << wxString::Format(_L("\n%d learned change(s) wait for your approval below."),
                                     int(p.pending_learning.size()));
         if (p.applied_learning_count > 0)
             msg << wxString::Format(_L("\n%d Smart Print suggestions applied on this printer."), p.applied_learning_count);
         m_printer_learning->SetLabel(msg);
     }
     wrap_static_text(m_printer_learning, this);
+    refresh_learning_items(printer_id, p);
+}
+
+void BambuSmartPrintPanel::refresh_learning_items(const std::string& printer_id,
+                                                  const BambuSmartPrint::PrinterLearningProfile& p)
+{
+    if (!m_learning_items || !m_learning_body)
+        return;
+    using Store = BambuSmartPrint::PrinterLearningStore;
+    m_learning_items->Clear(true);
+
+    // The buttons rebuild this list, so they act after their own event is done.
+    auto add_button = [this](wxSizer* row, const wxString& label, bool primary, std::function<void()> action) {
+        auto* btn = new Button(m_learning_body, label);
+        style_dialog_button(btn, primary);
+        size_action_button(m_learning_body, btn, 28);
+        btn->Bind(wxEVT_BUTTON, [action](wxCommandEvent&) {
+            post_to_ui([action]() {
+                action();
+                BambuSmartPrintService::instance().refresh_all_panels();
+            });
+        });
+        row->Add(btn, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
+    };
+    auto add_row = [this](const wxString& text) {
+        auto* row   = new wxBoxSizer(wxHORIZONTAL);
+        auto* label = new wxStaticText(m_learning_body, wxID_ANY, text);
+        style_body_text(label, false);
+        row->Add(label, 1, wxALIGN_CENTER_VERTICAL);
+        m_learning_items->Add(row, 0, wxEXPAND | wxTOP, FromDIP(6));
+        return row;
+    };
+    auto lesson = [](const std::string& category) {
+        if (category == "adhesion")
+            return _L("Slower first layer, warmer bed, wider brim");
+        if (category == "filament")
+            return _L("A little more retraction");
+        if (category == "temperature")
+            return _L("Warmer bed");
+        return _L("Slower outer walls");
+    };
+
+    for (const BambuSmartPrint::PendingLearningItem& item : p.pending_learning) {
+        wxSizer* row = add_row(lesson(item.category_key));
+        const std::string id = item.item_id;
+        add_button(row, _L("Approve"), true, [printer_id, id]() { Store::instance().approve_pending_learning(printer_id, id); });
+        add_button(row, _L("Dismiss"), false, [printer_id, id]() { Store::instance().dismiss_pending_learning(printer_id, id); });
+    }
+    for (const auto& paused : p.category_bias_paused) {
+        const auto category = BambuSmartPrint::failure_category_from_key(paused.first);
+        if (!paused.second || (paused.first != "adhesion" && paused.first != "filament" && paused.first != "temperature" && paused.first != "mechanical"))
+            continue;
+        wxSizer* row = add_row(wxString::Format(_L("Turned off: %s"), lesson(paused.first)));
+        add_button(row, _L("Turn on"), false, [printer_id, category]() { Store::instance().resume_category(printer_id, category); });
+    }
+    m_learning_body->Layout();
 }
 
 void BambuSmartPrintPanel::refresh_model_snapshot()
@@ -587,7 +650,7 @@ void BambuSmartPrintPanel::refresh_model_snapshot()
         if (m_filament_banner && m_filament_notice) {
             if (ready.filament_mismatch) {
                 m_filament_notice->SetLabel(wxString::Format(
-                    _L("Active filament (%s) differs from recommendation (%s)."),
+                    _L("The filament preset is %s, but the printer has %s loaded."),
                     wxString::FromUTF8(ready.active_filament_hint),
                     wxString::FromUTF8(ready.suggested_filament_hint)));
                 m_filament_banner->Show();

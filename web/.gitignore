@@ -1,0 +1,6 @@
+node_modules/
+dist/
+public/data/
+public/engine/
+engine/.deps/
+test/shots/

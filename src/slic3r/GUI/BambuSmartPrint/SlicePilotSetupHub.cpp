@@ -6,8 +6,6 @@
 #include "FirstPrintExperience.hpp"
 #include "PrintReadinessGate.hpp"
 
-#include "libslic3r/BambuSmartPrint/PrintGoalSession.hpp"
-
 #include "../GUI_App.hpp"
 #include "../I18N.hpp"
 #include "../MainFrame.hpp"
@@ -59,9 +57,9 @@ bool SlicePilotSetupHub::step_complete(SetupHubStep step)
     case SetupHubStep::Printer:
         return BambuSmartPrintService::is_bbl_printer_active();
     case SetupHubStep::Plugin:
-        return PrintReadinessGate::network_plugin_ready();
+        return PrintReadinessGate::network_plugin_ready() || !PrintReadinessGate::needs_network_plugin();
     case SetupHubStep::Connect:
-        return PrintReadinessGate::has_bound_printer();
+        return PrintReadinessGate::has_bound_printer() || !PrintReadinessGate::needs_network_plugin();
     case SetupHubStep::Model:
         if (Plater* plater = wxGetApp().plater()) {
             try {
@@ -156,7 +154,8 @@ bool SlicePilotSetupHub::handle_print_gate(Plater* plater, wxWindow* parent, boo
         dlg.SetYesNoLabels(_L("Set up printer"), _L("Cancel"));
         if (dlg.ShowModal() == wxID_YES)
             activate_step(SetupHubStep::Printer, plater);
-        return step_complete(SetupHubStep::Printer);
+        if (!step_complete(SetupHubStep::Printer))
+            return false;
     }
 
     if (!step_complete(SetupHubStep::Model)) {
@@ -278,11 +277,7 @@ void SlicePilotSetupHub::refresh(Plater* plater)
 {
     update_step_buttons(plater);
     if (m_summary) {
-        if (BambuSmartPrint::PrintGoalSession::instance().has_last_plan()) {
-            const auto& plan = BambuSmartPrint::PrintGoalSession::instance().last_plan();
-            m_summary->SetLabel(format_prepare_bar_status(
-                int(std::round(plan.readiness.score)), plan.readiness.headline, plan.mesh.height_mm > 0));
-        } else if (BambuSmartPrintService::is_enabled()) {
+        if (BambuSmartPrintService::is_enabled()) {
             const auto& ready = BambuSmartPrintService::instance().last_readiness_report();
             m_summary->SetLabel(format_prepare_bar_status(ready, plater && !plater->model().objects.empty()));
         } else {

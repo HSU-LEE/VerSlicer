@@ -1,4 +1,5 @@
 #include "PrintFeedback.hpp"
+#include "ConfigOptionRead.hpp"
 
 #include "libslic3r/I18N.hpp"
 
@@ -28,8 +29,9 @@ const PrintFeedbackIssue* PrintFeedback::find(const std::string& id)
     return nullptr;
 }
 
-std::string PrintFeedback::reason_for(const PrinterLearningProfile& p, const std::string& setting_key)
+std::string PrintFeedback::reason_for(const PrinterLearningProfile& p, const std::string& option_key)
 {
+    const std::string setting_key = smart_print_lesson_name(option_key);
     std::string category;
     if (setting_key == "initial_layer_speed" || setting_key == "bed_temperature" || setting_key == "brim_width")
         category = "adhesion";

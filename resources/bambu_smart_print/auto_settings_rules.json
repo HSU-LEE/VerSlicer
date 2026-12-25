@@ -1,9 +1,8 @@
-﻿{
-  "overhang_moderate": 0.14,
-  "overhang_steep": 0.18,
-  "overhang_high": 0.30,
-  "overhang_fan": 0.18,
-  "first_layer_contact_low": 0.30,
+{
+  "overhang_moderate": 0.03,
+  "overhang_steep": 0.04,
+  "overhang_high": 0.15,
+  "overhang_fan": 0.08,
   "first_layer_brim": 0.28,
   "tall_height_mm": 100.0,
   "very_tall_height_mm": 180.0,

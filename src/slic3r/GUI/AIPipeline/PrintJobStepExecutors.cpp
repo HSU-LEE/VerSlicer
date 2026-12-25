@@ -18,6 +18,7 @@
 #include "../BambuSmartPrint/PrintPlannerGui.hpp"
 
 #include "../Assistant/AssistantActionExecutor.hpp"
+#include "../Assistant/AssistantActionWorkflow.hpp"
 #include "../Assistant/AssistantConfigProposalBuilder.hpp"
 #include "../Assistant/AssistantConfigProposalCache.hpp"
 #include "../Assistant/AssistantMeshOps.hpp"
@@ -54,6 +55,7 @@ MakerWorldCandidate to_makerworld_candidate(const ModelCandidate& c)
     mw.profile_id     = c.profile_id;
     mw.title          = c.title;
     mw.author         = c.author;
+    mw.search_text    = c.search_text;
     mw.cover_url      = c.thumbnail_url;
     mw.license        = c.license;
     mw.download_url   = c.download_url;
@@ -103,7 +105,8 @@ int PrintJobStepExecutors::show_print_offer_dialog(wxWindow* parent, const std::
     return idx;
 }
 
-PrintJobStepExecutors::ImportResult PrintJobStepExecutors::resolve_import_blocking(const ModelCandidate& candidate)
+PrintJobStepExecutors::ImportResult PrintJobStepExecutors::resolve_import_blocking(const ModelCandidate& candidate,
+                                                                                   const ModelSearchContext& ctx)
 {
     ImportResult out;
 
@@ -112,7 +115,7 @@ PrintJobStepExecutors::ImportResult PrintJobStepExecutors::resolve_import_blocki
         return out;
     }
 
-    const ModelImportPayload payload = ModelSearchService::instance().resolve_import(candidate);
+    const ModelImportPayload payload = ModelSearchService::instance().resolve_import(candidate, ctx);
     out.detail_page_url = payload.detail_page_url;
     if (!payload.ok) {
         out.error = payload.error;
@@ -138,10 +141,10 @@ void PrintJobStepExecutors::resolve_import_async(const ModelCandidate& candidate
     // it must not run on the main thread. The candidate is copied into the
     // worker; the result is marshaled back via CallAfter. The caller re-validates
     // its own job/liveness guards inside `callback`.
-    std::thread([candidate, cb = std::move(callback)]() {
+    std::thread([candidate, ctx = ModelSearchService::build_context(), cb = std::move(callback)]() {
         ImportResult res;
         try {
-            res = resolve_import_blocking(candidate);
+            res = resolve_import_blocking(candidate, ctx);
         } catch (const std::exception& ex) {
             BOOST_LOG_TRIVIAL(error) << "AIPipeline: resolve_import threw: " << ex.what();
             res.error = AiLocale::text("Could not resolve the model download.").utf8_string();
@@ -201,9 +204,15 @@ int PrintJobStepExecutors::attempt_repair(const nlohmann::json& mesh_health)
             const auto& vj = volumes[vol_idx];
             if (!vj.is_object() || !vj.value("needs_repair", false))
                 continue;
+            // The report leaves modifiers out, so the position in it is not the index in the object.
+            const int volume_index = vj.value("volume_index", static_cast<int>(vol_idx));
+            const ModelObject* obj = obj_idx < plater->model().objects.size() ? plater->model().objects[obj_idx] : nullptr;
+            if (!obj || volume_index < 0 || size_t(volume_index) >= obj->volumes.size()
+                || obj->volumes[volume_index]->is_any_painted())
+                continue; // painting is only carried over roughly, and nobody asked for this repair
             nlohmann::json action = {
                 {"object_id", static_cast<int>(obj_idx)},
-                {"volume_index", static_cast<int>(vol_idx)},
+                {"volume_index", volume_index},
             };
             const AssistantActionResult r = AssistantMeshOps::apply_repair_mesh(action);
             if (r.success)
@@ -246,20 +255,21 @@ ConfigProposal PrintJobStepExecutors::build_and_cache_proposal(const PlateContex
     return AssistantConfigProposalBuilder::build_from_context(plater, ctx, intent, korean);
 }
 
-int PrintJobStepExecutors::apply_config_proposal(const ConfigProposal& proposal)
+PrintJobStepExecutors::ApplyResult PrintJobStepExecutors::review_and_apply_proposal(const ConfigProposal& proposal, wxWindow* parent)
 {
+    ApplyResult out;
     if (!proposal.set_config_actions.is_array() || proposal.set_config_actions.empty())
-        return 0;
+        return out;
 
     nlohmann::json root;
     root["actions"] = proposal.set_config_actions;
-    const std::vector<AssistantActionResult> results = AssistantActionExecutor::execute(root);
-
-    int changed = 0;
-    for (const AssistantActionResult& r : results)
+    // The same review as in the chat; it also records the version that "undo" restores.
+    const AssistantWorkflowRun run = AssistantActionWorkflow::confirm_and_execute(root, parent);
+    out.cancelled = run.cancelled || run.preview_only;
+    for (const AssistantActionResult& r : run.results)
         if (r.success && r.effective_change)
-            ++changed;
-    return changed;
+            ++out.changed;
+    return out;
 }
 
 bool PrintJobStepExecutors::trigger_slice()

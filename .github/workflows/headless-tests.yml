@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   dev-utils:
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
@@ -24,24 +24,93 @@ jobs:
       # Dependencies take ~1h to build; rebuild only when deps/ changes.
       - name: Restore dependencies
         id: deps-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: deps/build/arm64/OrcaSlicer_dep
-          key: deps-macos-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
 
       - name: Build dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
         run: ./build_release_macos.sh -d -x -a arm64
+      # At once: a failure further down must not cost another hour.
+      - name: Save dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/build/arm64/OrcaSlicer_dep
+          # Not hashFiles again: the build adds files to deps/, which changes the hash.
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ccache
-          key: ccache-macos-arm64-${{ github.sha }}
-          restore-keys: ccache-macos-arm64-
+          key: ccache-macos15-arm64-${{ github.sha }}
+          restore-keys: ccache-macos15-arm64-
 
       - name: Configure
         run: ./build_dev_macos.sh -C -a arm64
 
       - name: Build and run headless tests
-        run: ./scripts/run_orca_tools_test.sh
+        run: |
+          ccache -z
+          ./scripts/run_orca_tools_test.sh
+          ccache -s -v
+
+      # Also after a failure, so that the next run only rebuilds what changed.
+      - name: Save ccache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-macos15-arm64-${{ github.sha }}
+
+  # Compiles the whole macOS app: the tests above do not build the GUI.
+  app:
+    needs: dev-utils # saves the dependency cache this job reads
+    runs-on: macos-15 # Apple Silicon
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: brew install ninja ccache xz autoconf automake libtool texinfo gettext
+
+      - name: Restore dependencies
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/build/arm64/OrcaSlicer_dep
+          key: deps-macos15-arm64-${{ hashFiles('deps/**', '!deps/build/**', '!deps/DL_CACHE/**') }}
+
+      - name: Build dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: ./build_release_macos.sh -d -x -a arm64
+
+      # Release objects; the dev-utils job caches a Debug tree.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-app-macos15-arm64-${{ github.sha }}
+          restore-keys: ccache-app-macos15-arm64-
+
+      - name: Build the app
+        env:
+          CCACHE_MAXSIZE: 2G
+        run: |
+          ccache -z
+          ./build_release_macos.sh -s -x -a arm64
+          ccache -s -v
+
+      # Also after a compile error, so that the next run only rebuilds what changed.
+      - name: Save ccache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-app-macos15-arm64-${{ github.sha }}
+
+      - name: Start the app and slice a model from the command line
+        timeout-minutes: 10
+        run: ./scripts/smoke_test_app.sh build/arm64/OrcaSlicer/Verslicer.app

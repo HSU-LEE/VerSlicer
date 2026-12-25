@@ -1,7 +1,10 @@
 #include "BambuLabWikiSearch.hpp"
 
 #include <boost/log/trivial.hpp>
+#include "AssistantConfig.hpp"
 #include "BambuLabWikiSearchCore.hpp"
+
+#include "slic3r/GUI/GUI_App.hpp"
 
 #include "slic3r/Utils/Http.hpp"
 
@@ -26,6 +29,9 @@ struct WikiCacheEntry
 {
     nlohmann::json                        context;
     std::chrono::steady_clock::time_point at;
+    /** The wiki did not answer: keep this only briefly, so that the same question can
+     *  be asked again soon without repeating the failed requests at once. */
+    bool                                  failed{false};
 };
 
 std::mutex& wiki_cache_mutex()
@@ -50,6 +56,7 @@ std::string http_post_json_sync(const std::string& url, const std::string& body)
     std::string response;
     std::string error;
     Http::post(url)
+        .tls_verify(true)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json")
         .timeout_connect(5)
@@ -72,6 +79,7 @@ std::string http_get_sync(const std::string& url)
     std::string response;
     std::string error;
     Http::get(url)
+        .tls_verify(true)
         .header("Accept", "text/html,application/xhtml+xml")
         .timeout_connect(5)
         .timeout_max(25)
@@ -121,11 +129,19 @@ std::string BambuLabWikiSearch::html_to_plain_text(const std::string& html, size
     return BambuLabWikiSearchCore::html_to_plain_text(html, max_chars);
 }
 
+bool BambuLabWikiSearch::allowed()
+{
+    AppConfig* cfg = wxGetApp().app_config;
+    return assistant_wiki_search_enabled() && cfg && !cfg->get_stealth_mode();
+}
+
 std::vector<BambuWikiPageHit> BambuLabWikiSearch::search_pages(const std::string& query, const std::string& locale,
-                                                               size_t limit)
+                                                               size_t limit, bool* answered)
 {
     std::vector<BambuWikiPageHit> hits;
-    if (query.empty())
+    if (answered)
+        *answered = false;
+    if (query.empty() || !allowed())
         return hits;
 
     struct DepthGuard {
@@ -137,48 +153,31 @@ std::vector<BambuWikiPageHit> BambuLabWikiSearch::search_pages(const std::string
     const bool upgrade = wiki_search_depth() == 1 && locale == "en" && query_has_hangul(query);
     const std::string use_locale = upgrade ? std::string("ko") : locale;
 
-    const std::string gql =
-        std::string("{ pages { search(query: \"") + escape_graphql_string(query) + "\", locale: \"" +
-        escape_graphql_string(use_locale) + "\") { results { id title path description } } } }";
-    const nlohmann::json body = {{"query", gql}};
+    const std::string response = http_post_json_sync(std::string(kWikiHost) + "/graphql", search_request_body(query, use_locale));
 
-    const std::string response = http_post_json_sync(std::string(kWikiHost) + "/graphql", body.dump());
-    if (response.empty())
+    std::vector<SearchHit> found;
+    const bool             ok = parse_search_response(response, found);
+    if (answered)
+        *answered = ok;
+    if (!ok) {
+        BOOST_LOG_TRIVIAL(warning) << "[BambuWiki] search failed, " << response.size() << " bytes received";
         return hits;
-
-    try {
-        const nlohmann::json root = nlohmann::json::parse(response);
-        const auto&          results =
-            root.at("data").at("pages").at("search").at("results");
-        for (const auto& r : results) {
-            if (!r.is_object())
-                continue;
-            BambuWikiPageHit hit;
-            hit.id          = r.value("id", "");
-            hit.title       = r.value("title", "");
-            hit.path        = r.value("path", "");
-            hit.description = r.value("description", "");
-            if (hit.path.empty())
-                continue;
-            hit.url = std::string(kWikiHost) + "/" + use_locale + "/" + hit.path;
-            hits.push_back(std::move(hit));
-            if (hits.size() >= limit)
-                break;
-        }
-    } catch (...) {
-        BOOST_LOG_TRIVIAL(warning) << "[BambuWiki] search result JSON parse failed; returning "
-                                   << hits.size() << " hits";
+    }
+    for (const SearchHit& f : found) {
+        if (hits.size() >= limit)
+            break;
+        hits.push_back({f.id, f.title, f.path, f.description, std::string(kWikiHost) + "/" + use_locale + "/" + f.path});
     }
 
     if (hits.empty() && use_locale != "en")
-        return search_pages(query, "en", limit);
+        return search_pages(query, "en", limit, answered);
     return hits;
 }
 
 std::string BambuLabWikiSearch::fetch_page_excerpt(const std::string& path, const std::string& locale,
                                                    size_t max_chars)
 {
-    if (path.empty())
+    if (path.empty() || !allowed())
         return {};
     const std::string url  = std::string(kWikiHost) + "/" + locale + "/" + path;
     const std::string html = http_get_sync(url);
@@ -194,6 +193,8 @@ nlohmann::json BambuLabWikiSearch::build_wiki_context(const std::string& user_re
     const std::string query  = normalize_search_query(user_request, ko_ui);
     if (query.empty())
         return nlohmann::json::array();
+    if (!allowed())
+        return nlohmann::json::array({{{"note", "Wiki search is turned off in VerSlicer's settings. Answer without it."}}});
 
     {
         std::lock_guard<std::mutex> lock(wiki_cache_mutex());
@@ -201,13 +202,14 @@ nlohmann::json BambuLabWikiSearch::build_wiki_context(const std::string& user_re
         const auto                    it  = wiki_cache().find(key);
         if (it != wiki_cache().end()) {
             const auto age = std::chrono::steady_clock::now() - it->second.at;
-            if (age < std::chrono::minutes(30))
+            if (age < (it->second.failed ? std::chrono::seconds(60) : std::chrono::seconds(30 * 60)))
                 return it->second.context;
         }
     }
 
     nlohmann::json articles = nlohmann::json::array();
-    const auto     hits     = search_pages(query, locale, std::max(max_pages, size_t(3)));
+    bool           answered = false;
+    const auto     hits     = search_pages(query, locale, std::max(max_pages, size_t(3)), &answered);
 
     size_t added = 0;
     for (const BambuWikiPageHit& hit : hits) {
@@ -229,7 +231,8 @@ nlohmann::json BambuLabWikiSearch::build_wiki_context(const std::string& user_re
 
     {
         std::lock_guard<std::mutex> lock(wiki_cache_mutex());
-        wiki_cache()[cache_key(query, locale, max_pages)] = {articles, std::chrono::steady_clock::now()};
+        wiki_cache()[cache_key(query, locale, max_pages)] = {
+            articles, std::chrono::steady_clock::now(), !answered || (articles.empty() && !hits.empty())};
     }
     return articles;
 }
@@ -262,8 +265,6 @@ nlohmann::json BambuLabWikiSearch::build_wiki_context_from_queries(const std::ve
         }
     }
 
-    if (merged.empty() && !queries.empty())
-        return build_wiki_context(queries.front(), ko_ui, max_pages, max_chars_per_page);
     return merged;
 }
 

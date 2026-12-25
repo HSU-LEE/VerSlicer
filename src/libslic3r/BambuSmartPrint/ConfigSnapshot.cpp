@@ -44,8 +44,9 @@ bool options_effectively_equal(const ConfigOption* a, const ConfigOption* b, std
         sb = safe_option_serialize(b);
         return sa == sb;
     }
-    if (a->type() == coEnum && b->type() == coEnum && a->is_scalar() && b->is_scalar())
-        return a->getInt() == b->getInt();
+    if (a->type() == coEnum && b->type() == coEnum && a->is_scalar() && b->is_scalar()
+        && a->getInt() == b->getInt())
+        return true;
     sa = safe_option_serialize(a);
     sb = safe_option_serialize(b);
     return sa == sb;
@@ -84,7 +85,12 @@ DynamicPrintConfig ConfigSnapshot::from_json(const std::string& json_str)
         const ConfigOptionDef* def = config.def()->get(it.key());
         if (def == nullptr)
             continue;
-        config.set_deserialize_strict(it.key(), it.value().get<std::string>());
+        try {
+            config.set_deserialize_strict(it.key(), it.value().get<std::string>());
+        } catch (const std::exception&) {
+            // One value this version cannot read must not lose the rest.
+            config.erase(it.key());
+        }
     }
     return config;
 }

@@ -29,13 +29,18 @@ struct BambuWikiArticle
 class BambuLabWikiSearch
 {
 public:
+    /** False when the user turned wiki search off or Stealth mode is on. While it is
+     *  false, no function here sends anything. */
+    static bool allowed();
+
     static std::string wiki_locale(bool ko_ui);
 
     /** Map user symptom text to English-friendly wiki search terms. */
     static std::string normalize_search_query(const std::string& user_request, bool ko_ui);
 
+    /** `answered` (optional) tells an empty result from a failed request. */
     static std::vector<BambuWikiPageHit> search_pages(const std::string& query, const std::string& locale,
-                                                      size_t limit = 5);
+                                                      size_t limit = 5, bool* answered = nullptr);
 
     /** Fetch readable excerpt from a wiki page path (HTML → plain text). */
     static std::string fetch_page_excerpt(const std::string& path, const std::string& locale,

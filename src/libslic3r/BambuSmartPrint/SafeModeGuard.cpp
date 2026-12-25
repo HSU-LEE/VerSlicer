@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <sstream>
 
 namespace Slic3r {
 namespace BambuSmartPrint {
@@ -15,22 +16,25 @@ static bool s_safe_mode_enabled = true;
 
 static bool is_temp_key(const std::string& key)
 {
-    return key.find("temperature") != std::string::npos
-        || key == "bed_temperature" || key == "nozzle_temperature"
-        || key == "chamber_temperature";
+    return key.find("temperature") != std::string::npos || key.find("plate_temp") != std::string::npos;
 }
 
-static bool is_speed_key(const std::string& key)
-{
-    return key.find("speed") != std::string::npos
-        || key == "outer_wall_speed" || key == "inner_wall_speed"
-        || key == "initial_layer_speed" || key == "max_volumetric_speed";
-}
+// Fan "speeds" are cooling, not motion.
+static bool is_fan_key(const std::string& key) { return key.find("fan") != std::string::npos; }
 
-static float parse_float(const std::string& s, float fallback)
+static bool is_speed_key(const std::string& key) { return key.find("speed") != std::string::npos; }
+
+// Numbers of a serialized option, "200" or "210,220,nil" (nil = NaN).
+static std::vector<float> parse_floats(const std::string& s)
 {
-    if (s.empty()) return fallback;
-    try { return float(std::stof(s)); } catch (...) { return fallback; }
+    std::vector<float> out;
+    std::stringstream  ss(s);
+    for (std::string item; std::getline(ss, item, ',');) {
+        char*       end = nullptr;
+        const float v   = std::strtof(item.c_str(), &end);
+        out.push_back(end == item.c_str() ? NAN : v);
+    }
+    return out;
 }
 
 static bool within_percent_delta(float old_v, float new_v, float max_pct)
@@ -82,14 +86,24 @@ bool SafeModeGuard::requires_user_approval(const SettingChange& change, const Dy
     if (!option_is_numeric_scalar(before, change.key))
         return false;
 
-    const float old_v = config_get_float(before, change.key, 0.f);
-    const float new_v = parse_float(change.new_value, old_v);
-
-    if (temp)
-        return !within_percent_delta(old_v, new_v, 15.f);
-    if (speed) {
-        if (new_v > old_v * 1.35f) return true;
-        return !within_percent_delta(old_v, new_v, 40.f);
+    const std::vector<float> old_v = parse_floats(before.option(change.key)->serialize());
+    const std::vector<float> new_v = parse_floats(change.new_value);
+    for (size_t i = 0; i < new_v.size() && !old_v.empty(); ++i) {
+        const float o = old_v[std::min(i, old_v.size() - 1)];
+        const float n = new_v[i];
+        if (std::isnan(o) || std::isnan(n) || o == n)
+            continue;
+        if (temp) {
+            if (!within_percent_delta(o, n, 15.f))
+                return true;
+        } else if (n > o * 1.35f) {
+            return true;
+        } else if (is_fan_key(change.key)) {
+            if (!within_percent_delta(o, n, 40.f))
+                return true;
+        } else if (n <= 0.f) {
+            return true; // slower motion is safe, but 0 means "no limit" for these settings
+        }
     }
     return false;
 }

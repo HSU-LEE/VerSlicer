@@ -44,8 +44,8 @@ enum class RecommendedAction : int {
 };
 
 enum class ApplyPolicy : int {
-    SilentSafe = 0,
-    Notify,
+    // Nothing is applied without the user: show a note, or open the review dialog.
+    Notify = 1,
     ReviewDialog,
 };
 
@@ -89,6 +89,7 @@ struct PlateContext {
     bool                has_slice{ false };
     bool                has_model{ false };
     std::string         printer_id;
+    int                 plate_index{ -1 };
     std::string         filament_name;
     size_t              change_count{ 0 };
 };
@@ -106,12 +107,16 @@ struct PrintPlan {
     AutoSettingsResult         auto_result;
     DynamicPrintConfig         proposed_config;
     DynamicPrintConfig         base_config;
+    std::string                context_key; // plate_context_key() of what it was made for; empty = unknown
     size_t                     change_count{ 0 };
     bool                       from_llm{ false };
 
     bool has_actions() const;
     std::string message() const;
 };
+
+/** Changes whenever the plate, model, printer, settings or suggestions do. */
+std::string plate_context_key(const PlateContext& ctx);
 
 } // namespace BambuSmartPrint
 } // namespace Slic3r

@@ -5,6 +5,7 @@
 
 namespace Slic3r { namespace GUI {
 
+/** Notes in the local log. Nothing here is sent anywhere. */
 struct MakerWorldTelemetry
 {
     static void search_started(const std::string& query);

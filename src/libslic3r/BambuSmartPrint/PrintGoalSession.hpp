@@ -22,8 +22,10 @@ public:
     void merge_user_text(const std::string& user_text);
     void set_last_plan(const PrintPlan& plan);
     void clear();
+    /** Forget the plan but keep the goal (the plate is empty or was replaced). */
+    void clear_plan();
 
-    /** Replan only when goal or mesh fingerprint changed materially. */
+    /** Is the last plan about something else than this plate, model, printer and settings? */
     bool needs_replan(const PlateContext& ctx) const;
 
 private:
@@ -32,8 +34,6 @@ private:
     PrintGoal m_goal;
     PrintPlan m_last_plan;
     bool      m_has_last_plan{ false };
-    float     m_last_mesh_height{ 0.f };
-    float     m_last_overhang{ 0.f };
 };
 
 } // namespace BambuSmartPrint

@@ -391,12 +391,13 @@ BambuSmartPrintPrivacyDialog::BambuSmartPrintPrivacyDialog(wxWindow* parent)
         if (dlg.ShowModal() != wxID_OK)
             return;
         const bool merge = wxMessageBox(
-            _L("Merge with existing data?\n\nYes = keep current entries and add backup files.\nNo = replace history and learning with backup."),
+            _L("Merge with existing data?\n\nYes = keep everything here and add what is only in the backup.\nNo = replace the data here with the backup."),
             SLIC3R_APP_FULL_NAME, wxYES_NO | wxICON_QUESTION, this) == wxYES;
         const auto result = BambuSmartPrint::import_backup_folder(dlg.GetPath().ToUTF8().data(), merge);
         if (result.ok) {
             wxMessageBox(_L("Smart Print data imported successfully."), SLIC3R_APP_FULL_NAME,
                          wxOK | wxICON_INFORMATION, this);
+            BambuSmartPrintService::instance().refresh_all_panels();
             refresh_overview();
             refresh_storage_details();
         } else {
@@ -424,13 +425,19 @@ BambuSmartPrintPrivacyDialog::BambuSmartPrintPrivacyDialog(wxWindow* parent)
     });
 
     btn_catalog->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        wxTextEntryDialog code_dlg(this, _L("MC print error code (integer from printer HMS / log):"),
+        wxTextEntryDialog code_dlg(this, _L("Error code as shown on the printer (for example 0300-4000), or its number:"),
                                    _L("Add error catalog entry"));
         if (code_dlg.ShowModal() != wxID_OK)
             return;
         long code_val = 0;
-        if (!code_dlg.GetValue().ToLong(&code_val) || code_val <= 0) {
-            wxMessageBox(_L("Enter a valid positive integer MC code."), SLIC3R_APP_FULL_NAME,
+        // Also as the printer shows it: 0300-4000
+        wxString code_text = code_dlg.GetValue();
+        code_text.Trim().Trim(false);
+        const bool as_shown = code_text.length() == 9 && code_text[4] == '-';
+        if (as_shown)
+            code_text.Remove(4, 1);
+        if (!code_text.ToLong(&code_val, as_shown ? 16 : 10) || code_val <= 0) {
+            wxMessageBox(_L("Enter a code like 0300-4000 or a positive number."), SLIC3R_APP_FULL_NAME,
                          wxOK | wxICON_WARNING, this);
             return;
         }
@@ -463,20 +470,23 @@ BambuSmartPrintPrivacyDialog::BambuSmartPrintPrivacyDialog(wxWindow* parent)
                          SLIC3R_APP_FULL_NAME, wxOK | wxICON_INFORMATION, this);
             return;
         }
-        if (wxMessageBox(_L("Permanently delete failure history, success snapshots, printer learning, "
+        if (wxMessageBox(_L("Permanently delete the print history, failure logs, printer learning, the undo list "
                              "and your custom error catalog?\n\nThis cannot be undone."),
                          SLIC3R_APP_FULL_NAME, wxYES_NO | wxICON_WARNING, this) != wxYES)
             return;
-        BambuSmartPrint::FailureDatabase::instance().clear_all_data();
-        BambuSmartPrint::PrinterLearningStore::instance().clear_all_data();
-        boost::system::error_code ec;
-        fs::remove(m_catalog_path, ec);
+        std::string error;
+        const bool  deleted = BambuSmartPrint::delete_all_smart_print_data(&error);
         m_delete_confirm_cb->SetValue(false);
         update_delete_button_state();
         refresh_overview();
         refresh_storage_details();
-        wxMessageBox(_L("All Smart Print data has been removed from this computer."),
-                     SLIC3R_APP_FULL_NAME, wxOK | wxICON_INFORMATION, this);
+        BambuSmartPrintService::instance().refresh_all_panels();
+        if (deleted)
+            wxMessageBox(_L("All Smart Print data has been removed from this computer."),
+                         SLIC3R_APP_FULL_NAME, wxOK | wxICON_INFORMATION, this);
+        else
+            wxMessageBox(wxString::Format(_L("Some Smart Print files could not be deleted:\n\n%s"), wxString::FromUTF8(error)),
+                         SLIC3R_APP_FULL_NAME, wxOK | wxICON_ERROR, this);
     });
 
     btn_close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { EndModal(wxID_CANCEL); });

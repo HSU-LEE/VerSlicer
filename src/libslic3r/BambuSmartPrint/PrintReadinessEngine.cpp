@@ -54,11 +54,11 @@ static void add_insight(ReadinessReport& r, const std::string& label, const std:
 
 static float cap_score_for_overhang(float score, double overhang, bool support_enabled)
 {
-    if (overhang >= 0.35)
-        return std::min(score, support_enabled ? 78.f : 64.f);
-    if (overhang >= 0.25)
-        return std::min(score, support_enabled ? 82.f : 72.f);
     if (overhang >= 0.20)
+        return std::min(score, support_enabled ? 78.f : 64.f);
+    if (overhang >= 0.12)
+        return std::min(score, support_enabled ? 82.f : 72.f);
+    if (overhang >= 0.06)
         return std::min(score, 84.f);
     return score;
 }
@@ -80,7 +80,7 @@ ReadinessReport PrintReadinessEngine::evaluate(const ModelAnalysis& model,
     const bool support_enabled =
         config.has("enable_support") && config_get_bool(config, "enable_support");
 
-    if (pending_setting_changes > 0 && overhang < 0.25) {
+    if (pending_setting_changes > 0 && overhang < 0.12) {
         const float boost = std::min(12.f, float(pending_setting_changes) * 2.2f);
         r.score = std::min(99.f, r.score + boost);
         if (pending_setting_changes >= 4)
@@ -89,7 +89,7 @@ ReadinessReport PrintReadinessEngine::evaluate(const ModelAnalysis& model,
                         RiskSeverity::Low);
     }
 
-    if (slice && slice->valid && slice->overhang_area_ratio < 0.06f && overhang < 0.20)
+    if (slice && slice->valid && slice->overhang_area_ratio < 0.06f && overhang < 0.06)
         r.score = std::min(99.f, r.score + 4.f);
 
     if (learning.total_prints >= 5) {
@@ -108,10 +108,10 @@ ReadinessReport PrintReadinessEngine::evaluate(const ModelAnalysis& model,
             % int(std::round(model.max_xy_mm))).str(),
         RiskSeverity::Info);
 
-    if (overhang > 0.2)
+    if (overhang > 0.05)
         add_insight(r, _u8L("Overhangs"),
             fmt_tr("%s%% of mesh faces are steep", std::to_string(int(std::round(overhang * 100.0)))),
-            overhang > 0.35 ? RiskSeverity::High : RiskSeverity::Medium);
+            overhang > 0.15 ? RiskSeverity::High : RiskSeverity::Medium);
 
     if (model.first_layer_contact_ratio > 0.0 && model.first_layer_contact_ratio < 0.4)
         add_insight(r, _u8L("Bed contact"),
@@ -173,10 +173,6 @@ ReadinessReport PrintReadinessEngine::evaluate(const ModelAnalysis& model,
         r.action_items.insert(r.action_items.begin(), _u8L("Scale model to fit the build plate"));
     else if (!model.suggested_orientation_hint.empty())
         r.action_items.push_back(model.suggested_orientation_hint);
-
-    if (r.filament_mismatch && !model.suggested_material.empty())
-        r.action_items.insert(r.action_items.begin(),
-            fmt_tr("Switch filament to %s or load it in AMS", model.suggested_material));
 
     if (r.action_items.empty())
         r.action_items.push_back(_u8L("Geometry looks manageable — review speed and material before printing"));

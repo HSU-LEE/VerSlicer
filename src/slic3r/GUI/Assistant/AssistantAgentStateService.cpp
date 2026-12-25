@@ -1,6 +1,8 @@
 #include "AssistantAgentStateService.hpp"
 #include "AiCatalog.hpp"
 #include "AssistantMeshOps.hpp"
+#include "AssistantJsonUtil.hpp"
+#include "AssistantTransformMath.hpp"
 
 #include "AssistantActionExecutor.hpp"
 #include "AssistantUserFlow.hpp"
@@ -13,6 +15,7 @@
 
 #include "libslic3r/PresetBundle.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <unordered_set>
@@ -72,7 +75,7 @@ nlohmann::json objects_snapshot(Plater* plater)
             const Vec3d off = mi->get_offset();
             const BoundingBoxf3 bb = mo->instance_bounding_box(static_cast<size_t>(inst));
             const Vec3d size = bb.size();
-            const double z_deg = mi->get_rotation().z() * 180.0 / 3.14159265358979323846;
+            const double z_deg = AssistantTransformMath::yaw_degrees(mi->get_transformation().get_rotation_matrix().linear());
             obj["position_mm"] = nlohmann::json::array({round1(off.x()), round1(off.y()), round1(off.z())});
             obj["size_mm"] = nlohmann::json::array({round1(size.x()), round1(size.y()), round1(size.z())});
             obj["rotation_z_deg"] = round1(z_deg);
@@ -134,7 +137,8 @@ nlohmann::json AssistantAgentStateService::snapshot()
     bool sliced = false;
     if (plater) {
         const int plate_idx = plater->get_partplate_list().get_curr_plate_index();
-        sliced              = plater->get_partplate_list().get_plate(plate_idx)->is_slice_result_valid();
+        if (PartPlate* plate = plater->get_partplate_list().get_plate(plate_idx))
+            sliced = plate->is_slice_result_valid();
     }
     state["slice_state"] = nlohmann::json::object({
         {"current_plate_sliced", sliced},
@@ -158,6 +162,9 @@ nlohmann::json AssistantAgentStateService::snapshot()
             {"filament", bundle.filaments.get_edited_preset().name},
             {"printer", bundle.printers.get_edited_preset().name},
         });
+        // "filament" above is the one open for editing; set_config changes it unless told otherwise.
+        if (bundle.filament_presets.size() > 1)
+            state["presets"]["filament_by_index"] = bundle.filament_presets;
     }
 
     auto& svc = BambuSmartPrintService::instance();
@@ -187,31 +194,7 @@ nlohmann::json AssistantAgentStateService::objects_json()
 
 nlohmann::json AssistantAgentStateService::config_digest(const std::string& user_goal_hint)
 {
-    nlohmann::json out = nlohmann::json::object();
-    if (!wxGetApp().preset_bundle)
-        return out;
-
-    (void) user_goal_hint;
-    std::vector<std::string> keys;
-    {
-        static const char* kDefaultKeys[] = {
-            "layer_height", "sparse_infill_density", "enable_support", "brim_width",
-            "retraction_length", "nozzle_temperature", "bed_temperature", "outer_wall_speed",
-        };
-        for (const char* k : kDefaultKeys)
-            keys.push_back(k);
-    }
-
-    const DynamicPrintConfig cfg = wxGetApp().preset_bundle->full_config(false);
-    for (const std::string& key : keys) {
-        const std::string norm = AssistantActionExecutor::normalize_config_key(key);
-        if (!cfg.has(norm))
-            continue;
-        const ConfigOption* opt = cfg.option(norm);
-        if (opt)
-            out[norm] = opt->serialize();
-    }
-    return out;
+    return AssistantActionExecutor::config_digest_for_set_config_actions(nlohmann::json::object(), user_goal_hint);
 }
 
 std::vector<std::string> AssistantAgentStateService::verify_config_applied(const nlohmann::json& expected_options,
@@ -226,7 +209,8 @@ std::vector<std::string> AssistantAgentStateService::verify_config_applied(const
 }
 
 AssistantConfigVerifyReport AssistantAgentStateService::verify_set_config_actions(const nlohmann::json& root,
-                                                                            const std::string& user_goal_hint)
+                                                                            const std::string& user_goal_hint,
+                                                                            const std::vector<AssistantActionResult>& results)
 {
     AssistantConfigVerifyReport report;
     report.config_digest = AssistantActionExecutor::config_digest_for_set_config_actions(root, user_goal_hint);
@@ -235,8 +219,16 @@ AssistantConfigVerifyReport AssistantAgentStateService::verify_set_config_action
         return report;
 
     bool had_set_config = false;
+    int  index          = -1;
     for (const auto& action : root["actions"]) {
-        if (!action.is_object() || action.value("type", "") != "set_config")
+        ++index;
+        if (!action.is_object() || AssistantJson::str(action, "type") != "set_config")
+            continue;
+        // Only what was written can fail to stick. A refused or declined change is not a mismatch.
+        const bool written = std::any_of(results.begin(), results.end(), [index](const AssistantActionResult& r) {
+            return r.action_index == index && r.success && r.effective_change;
+        });
+        if (!written)
             continue;
         nlohmann::json work = action;
         AssistantActionExecutor::coalesce_set_config_action_options(work);
@@ -252,7 +244,7 @@ AssistantConfigVerifyReport AssistantAgentStateService::verify_set_config_action
                 {"changed", false},
                 {"message", "Config verified"},
                 {"data", nlohmann::json::object({
-                             {"preset", work.value("preset", "print")},
+                             {"preset", AssistantJson::str(work, "preset", "print")},
                              {"options", AssistantActionExecutor::normalized_set_config_options_from_action(work)},
                              {"config_digest", report.config_digest},
                          })},
@@ -272,7 +264,7 @@ AssistantConfigVerifyReport AssistantAgentStateService::verify_set_config_action
             {"message", "Config verification failed"},
             {"blocker", mismatches.front()},
             {"data", nlohmann::json::object({
-                         {"preset", work.value("preset", "print")},
+                         {"preset", AssistantJson::str(work, "preset", "print")},
                          {"mismatches", std::move(mismatch_arr)},
                          {"config_digest", report.config_digest},
                      })},

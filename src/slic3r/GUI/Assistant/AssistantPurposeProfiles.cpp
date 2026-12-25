@@ -2,6 +2,9 @@
 
 #include <boost/algorithm/string.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace Slic3r { namespace GUI {
 
 // Values are relative to a 0.4 mm nozzle and a standard 0.20 mm process; they
@@ -25,7 +28,10 @@ const std::vector<PurposeProfile>& AssistantPurposeProfiles::all()
         {"vase", "Vase or single-wall container",
          "One continuous spiral wall, no infill and no top: smooth and fast.",
          {{"spiral_mode", true}, {"wall_loops", 1}, {"sparse_infill_density", "0%"},
-          {"top_shell_layers", 0}, {"bottom_shell_layers", 3}}},
+          {"top_shell_layers", 0}, {"bottom_shell_layers", 3},
+          // Spiral vase mode refuses to work with any of these.
+          {"enable_support", false}, {"enforce_support_layers", 0}, {"detect_thin_wall", false},
+          {"overhang_reverse", false}, {"timelapse_type", "0"}}},
         {"prototype", "Quick draft or fit test",
          "Speed first: thick layers and a sparse infill to check size and fit.",
          {{"layer_height", 0.28}, {"wall_loops", 2}, {"sparse_infill_density", "10%"},
@@ -54,6 +60,28 @@ std::optional<nlohmann::json> AssistantPurposeProfiles::to_set_config(const std:
         return std::nullopt;
     return nlohmann::json{{"type", "set_config"}, {"preset", "print"}, {"options", p->options},
                           {"purpose", p->id}, {"reason", p->why}};
+}
+
+double AssistantPurposeProfiles::fit_layer_height(double height, const NozzleLimits& nozzle)
+{
+    const double most   = std::min(nozzle.max_layer > 0.0 ? nozzle.max_layer : nozzle.diameter * 0.75, nozzle.diameter);
+    const double top    = std::floor(most * 100.0 + 1e-6) / 100.0;
+    const double bottom = std::min(nozzle.min_layer > 0.0 ? nozzle.min_layer : 0.04, top);
+    return std::clamp(height, bottom, top);
+}
+
+void AssistantPurposeProfiles::fit_to_nozzle(nlohmann::json& action, const NozzleLimits& nozzle)
+{
+    if (nozzle.diameter <= 0.0 || !action.is_object() || !action.contains("options") || !action["options"].is_object()
+        || !action["options"].contains("layer_height") || action.value("fitted_to_nozzle", false))
+        return;
+    const auto p = action.contains("purpose") && action["purpose"].is_string()
+        ? find(action["purpose"].get<std::string>()) : std::nullopt;
+    if (!p || !p->options.contains("layer_height") || action["options"]["layer_height"] != p->options["layer_height"])
+        return;
+    const double scaled = std::round(p->options["layer_height"].get<double>() * nozzle.diameter / 0.4 * 100.0) / 100.0;
+    action["options"]["layer_height"] = fit_layer_height(scaled, nozzle);
+    action["fitted_to_nozzle"]        = true;
 }
 
 std::vector<std::string> AssistantPurposeProfiles::ids()

@@ -1,6 +1,8 @@
 #ifndef slic3r_AssistantAgentStateService_hpp_
 #define slic3r_AssistantAgentStateService_hpp_
 
+#include "AssistantActionExecutor.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <string>
@@ -34,9 +36,10 @@ public:
     static std::vector<std::string> verify_config_applied(const nlohmann::json& expected_options,
                                                           const std::string&    preset = "print");
 
-    /** Verify every set_config in root; emits verify_config tool rows + config_digest. */
+    /** Verify every set_config in root that results says was written; emits verify_config tool rows + config_digest. */
     static AssistantConfigVerifyReport verify_set_config_actions(const nlohmann::json& root,
-                                                              const std::string&    user_goal_hint = {});
+                                                              const std::string&    user_goal_hint,
+                                                              const std::vector<AssistantActionResult>& results);
 
     /** Agent-loop nudge after verify_config mismatch (includes digest when available). */
     static std::string build_verify_retry_nudge(const AssistantConfigVerifyReport& report, bool korean);

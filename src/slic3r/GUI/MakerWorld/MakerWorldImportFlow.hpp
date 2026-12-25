@@ -28,6 +28,7 @@ public:
     static void run_search_from_query(wxWindow* parent, const std::string& query, bool apply_mode,
                                       MakerWorldFlowUiCallbacks callbacks = {});
 
+    /** Import the MakerWorld or .3mf link in the text; a text without one is searched for. */
     static void run_import_from_user_text(wxWindow* parent, const std::string& user_text, bool apply_mode,
                                          MakerWorldFlowUiCallbacks callbacks = {});
 
@@ -36,6 +37,7 @@ public:
     static void run_search_and_offer_print(wxWindow* parent, const std::string& query, bool apply_mode,
                                            MakerWorldFlowUiCallbacks callbacks = {});
 
+    /** Ask, then resolve and download in the background. True when the import was started. */
     static bool confirm_and_import(wxWindow* parent, const MakerWorldCandidate& candidate, bool apply_mode,
                                    MakerWorldFlowUiCallbacks callbacks = {});
 

@@ -49,6 +49,8 @@ public:
 
     void refresh_models(); // keeps Assistant warm / triggers auto-pull if needed
     void submit_text_and_send(const wxString& text);
+    /** The next submit_text_and_send() is a question: answer it whatever mode is selected. */
+    static void next_submit_only_explains();
     void set_input_text(const wxString& text);
     void focus_input();
 
@@ -90,7 +92,10 @@ private:
     bool current_plate_has_model() const;
     bool route_orchestrator_reply(const std::string& user_utf8);
     std::string build_send_user_message(const wxString& user_text, const std::string& user_utf8);
-    bool route_assist_loop(const std::string& user_msg, const std::string& user_utf8, bool plate_has_model);
+    bool route_model_link(const wxString& user_text);
+    // For m_change_request: say that Explain changed nothing, with a button that switches to Change and sends it again.
+    void offer_change(const wxString& why = {});
+    bool route_assist_loop(const std::string& user_utf8, bool plate_has_model);
     void dispatch_single_shot_chat(const std::string& user_msg, const std::string& user_utf8);
     void on_models_loaded(const std::vector<std::string>& models, const std::string& error);
     void start_assist_loop_turn(const std::string& user_utf8);
@@ -102,7 +107,13 @@ private:
     void reset_conversation();
     void set_assistant_mode(bool apply_mode);
     void update_system_welcome_in_chat();
-    bool apply_mode() const { return m_apply_mode; }
+    // Model list and status line only once an account is connected.
+    void refresh_connected_ui();
+    // Three things to try, shown until the first message.
+    void show_examples();
+    void undo_last_change();
+    // Plain turns the agent gets as context ("yes, do it").
+    void remember_turn(const char* role, const std::string& text);
     void refresh_mode_ui();
     void update_send_button_chrome();
     void cancel_inflight();
@@ -111,7 +122,8 @@ private:
     // Re-apply the (possibly elided) input placeholder for the current width.
     void update_input_hint();
     wxString system_welcome_message() const;
-    void set_status_text(const wxString& text);
+    // show_unlinked: worth showing even before an account is connected (voice input).
+    void set_status_text(const wxString& text, bool show_unlinked = false);
     MakerWorldFlowUiCallbacks makerworld_flow_callbacks();
     // Orchestrator-facing callbacks: progress bubbles + step channel + stop UI.
     AIPipeline::PrintJobUiCallbacks orchestrator_ui_callbacks();
@@ -143,11 +155,14 @@ private:
     Button*       m_voice_btn{nullptr};
     Button*       m_reset_btn{nullptr};
     std::unique_ptr<ChatGptAccountBar> m_account_bar;
-    ComboBox*     m_mode_combo{nullptr};
-    wxStaticText* m_mode_label{nullptr};
+    Button*       m_explain_btn{nullptr};
+    Button*       m_change_btn{nullptr};
     ComboBox*     m_model_combo{nullptr};
     wxStaticText* m_status{nullptr};
-    bool          m_apply_mode{true};
+    bool          m_apply_mode{true};         // the user's choice, saved
+    bool          m_turn_apply{true};         // what the current message is handled as
+    bool          m_only_explain_once{false}; // set while a question is submitted for the user
+    wxString      m_change_request;           // asked for while Explain is selected; offered after the answer
 
     // B3: compact pipeline progress strip (visible only during an active job).
     wxPanel*      m_pipeline_panel{nullptr};
@@ -169,6 +184,7 @@ private:
     std::string                m_model;
     std::vector<std::string>   m_available_models;
     std::vector<AssistantMessage> m_messages;
+    std::vector<AssistantMessage> m_conversation; // what was typed and shown, without context
     std::shared_ptr<std::atomic<bool>> m_alive;
     uint64_t                   m_request_gen{0};
     wxTimer*                   m_poll_timer{nullptr};

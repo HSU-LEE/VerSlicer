@@ -48,41 +48,15 @@ std::string safe_string(const nlohmann::json& j, const char* key)
     return {};
 }
 
-std::string pick_filename(const std::string& title, const std::string& fallback)
-{
-    std::string base = title.empty() ? fallback : title;
-    for (char& c : base) {
-        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|')
-            c = '_';
-    }
-    boost::algorithm::trim(base);
-    if (base.empty())
-        base = "model";
-    if (base.size() > 80)
-        base = base.substr(0, 80);
-    if (base.find(".3mf") == std::string::npos)
-        base += ".3mf";
-    return base;
-}
-
-static std::vector<std::string> makerworld_search_variants(const std::string& query)
-{
-    return search_query_variants(query, translate_search_query_to_english(query));
-}
-
 std::string build_makerworld_search_page_url(const std::string& query)
 {
     const std::string country =
         wxGetApp().app_config ? wxGetApp().app_config->get_country_code() : "US";
     const std::string host  = wxGetApp().get_model_http_url(country);
     wxString          lang  = wxGetApp().current_language_code_safe().BeforeFirst('_');
-    std::string       kw    = query;
-    for (const auto& v : makerworld_search_variants(query)) {
-        if (v.find_first_of("abcdefghijklmnopqrstuvwxyz0123456789") != std::string::npos) {
-            kw = v;
-            break;
-        }
-    }
+    // Runs on the UI thread: use the translation the search made, never ask for a new one.
+    const std::string translated = cached_search_translation(normalize_makerworld_search_query(query));
+    const std::string kw         = translated.empty() ? query : translated;
     return (boost::format("%1%%2%/search/models?keyword=%3%") % host % lang.utf8_string()
             % Slic3r::Http::url_encode(kw))
         .str();
@@ -126,18 +100,6 @@ bool makerworld_download_auth_available(const MakerWorldSearchContext& ctx)
 {
     // Uses the main-thread token snapshot; safe to evaluate on a worker thread.
     return ctx.user_logged_in || !ctx.access_token.empty();
-}
-
-bool makerworld_search_auth_available(const MakerWorldSearchContext& ctx)
-{
-    return makerworld_download_auth_available(ctx);
-}
-
-std::string printer_model_query_suffix(const MakerWorldSearchContext& ctx)
-{
-    if (ctx.printer_model.empty())
-        return {};
-    return "&printer_model=" + Slic3r::Http::url_encode(ctx.printer_model);
 }
 
 bool api_json_login_required(const nlohmann::json& j, unsigned http_status)
@@ -203,6 +165,7 @@ struct HttpGetResult
     std::string body;
     std::string error;
     unsigned    status{0};
+    bool        tls_failed{false};
 
     bool auth_denied() const { return status == 401 || status == 403; }
 
@@ -222,24 +185,31 @@ struct HttpGetResult
     bool failed() const { return status >= 400 || (!error.empty() && body.empty()); }
 };
 
-bool http_should_retry(const HttpGetResult& r)
+/** The user waits for a search, so it gives up early; a download address may take longer. */
+struct HttpLimits
 {
-    return r.status == 0 || r.status == 502 || r.status == 503 || r.status == 429;
-}
+    long connect_sec;
+    long total_sec;
+    bool retry_when_unreachable;
+};
+constexpr HttpLimits kSearchLimits{6, 10, false};
+constexpr HttpLimits kResolveLimits{15, 30, true};
 
-HttpGetResult http_get_sync_once(const std::string& url, const std::string& access_token)
+HttpGetResult http_get_sync_once(const std::string& url, const std::string& access_token, const HttpLimits& limits)
 {
     HttpGetResult out;
     auto          http = Slic3r::Http::get(url);
     apply_makerworld_http_headers(http, access_token);
-    http.timeout_connect(15).timeout_max(30);
+    http.tls_verify(true).timeout_connect(limits.connect_sec).timeout_max(limits.total_sec);
     http.on_complete([&](std::string b, unsigned status) {
             out.body   = std::move(b);
             out.status = status;
         })
-        .on_error([&](std::string, std::string e, unsigned status) {
-            out.error  = std::move(e);
-            out.status = status;
+        .on_error([&](std::string b, std::string e, unsigned status) {
+            out.body       = std::move(b);
+            out.tls_failed = Slic3r::Http::is_tls_error(e);
+            out.error      = std::move(e);
+            out.status     = status;
         })
         .perform_sync();
     if (out.failed() && out.error.empty())
@@ -247,23 +217,24 @@ HttpGetResult http_get_sync_once(const std::string& url, const std::string& acce
     return out;
 }
 
-HttpGetResult http_get_sync_ex(const std::string& url, const std::string& access_token)
+HttpGetResult http_get_sync_ex(const std::string& url, const std::string& access_token,
+                               const HttpLimits& limits = kResolveLimits)
 {
-    HttpGetResult out = http_get_sync_once(url, access_token);
-    if (http_should_retry(out)) {
+    HttpGetResult out   = http_get_sync_once(url, access_token, limits);
+    const bool    retry = out.status == 0 ? limits.retry_when_unreachable && !out.tls_failed
+                                          : out.status == 502 || out.status == 503 || out.status == 429;
+    if (retry) {
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
-        out = http_get_sync_once(url, access_token);
+        out = http_get_sync_once(url, access_token, limits);
     }
     return out;
 }
 
-std::string http_get_sync(const std::string& url, std::string& error, unsigned& http_status,
-                          const std::string& access_token)
+/** Said when no request reached MakerWorld because its certificate could not be checked. */
+std::string tls_error_text()
 {
-    const HttpGetResult r = http_get_sync_ex(url, access_token);
-    error       = r.error;
-    http_status = r.status;
-    return r.body;
+    return _u8L("The secure connection to MakerWorld could not be verified, so it was not used. Check the date and time on this Mac. "
+                "On a company or school network that inspects traffic, use another network.");
 }
 
 struct StaffpickCache
@@ -311,7 +282,7 @@ std::map<std::string, SearchCacheEntry>& search_result_cache()
 
 std::string search_cache_key(const std::string& query, const MakerWorldSearchContext& ctx)
 {
-    return query + "|" + ctx.country_code + "|" + ctx.locale + "|" + ctx.printer_model;
+    return query + "|" + ctx.country_code + "|" + ctx.locale;
 }
 
 void dedupe_candidates_inplace(std::vector<MakerWorldCandidate>& pool)
@@ -339,14 +310,24 @@ std::string fetch_staffpick_page_plugin(int offset, int limit)
     if (plugin.get_get_design_staffpick() == nullptr)
         return {};
 
-    std::promise<std::string> promise;
-    std::future<std::string>  future = promise.get_future();
-    const int                 rc     = agent->get_design_staffpick(
+    // The plugin may call back after the wait below has ended, or more than once.
+    struct Answer
+    {
+        std::promise<std::string> promise;
+        std::atomic<bool>         given{false};
+    };
+    auto                     answer = std::make_shared<Answer>();
+    std::future<std::string> future = answer->promise.get_future();
+    const int                rc     = agent->get_design_staffpick(
         offset, limit,
-        [&promise](std::string body) { promise.set_value(std::move(body)); }, BBL_CLOUD_PROVIDER);
+        [answer](std::string body) {
+            if (!answer->given.exchange(true))
+                answer->promise.set_value(std::move(body));
+        },
+        BBL_CLOUD_PROVIDER);
     if (rc != 0)
         return {};
-    if (future.wait_for(std::chrono::seconds(30)) != std::future_status::ready)
+    if (future.wait_for(std::chrono::seconds(10)) != std::future_status::ready)
         return {};
     return future.get();
 }
@@ -370,12 +351,9 @@ void load_staffpick_pool(const MakerWorldSearchContext& ctx, std::vector<MakerWo
         }
         if (batch.empty()) {
             const std::string url = (boost::format("%1%/?offset=%2%&limit=60") % host % offset).str();
-            HttpGetResult     r   = http_get_sync_ex(url, ctx.access_token);
-            if (r.login_required())
+            const HttpGetResult r = http_get_sync_ex(url, ctx.access_token, kSearchLimits);
+            if (r.login_required() || r.status == 0)
                 break;
-            if (r.failed() && r.body.empty()) {
-                r = http_get_sync_ex(url, ctx.access_token);
-            }
             if (!r.body.empty())
                 batch = parse_hits_json(r.body);
         }
@@ -433,7 +411,7 @@ struct DesignDownloadMeta
     std::string profile_id;
     std::string title;
     std::string direct_url;
-    bool        ok{false};
+    std::string error; // set when MakerWorld could not be reached at all
 };
 
 static const nlohmann::json* pick_design_instance(const nlohmann::json& d, const std::string& prefer_profile_id)
@@ -474,12 +452,13 @@ DesignDownloadMeta fetch_design_download_meta(const std::string& design_id, cons
 
     const std::string url =
         wxGetApp().get_http_url(ctx.country_code, "v1/design-service/design/" + design_id);
-    std::string error;
-    unsigned    status = 0;
-    const std::string body = http_get_sync(url, error, status, ctx.access_token);
+    const HttpGetResult r    = http_get_sync_ex(url, ctx.access_token);
+    const std::string&  body = r.body;
+    meta.error               = r.tls_failed ? tls_error_text()
+        : r.status == 0 ? _u8L("Can't reach MakerWorld. Check your internet connection.") : std::string();
     if (body.empty() || body.front() != '{') {
         BOOST_LOG_TRIVIAL(warning) << "[MakerWorld] design meta failed design_id=" << design_id
-                                   << " http=" << status << " err=" << error;
+                                   << " http=" << r.status << " err=" << r.error;
         return meta;
     }
 
@@ -523,60 +502,18 @@ DesignDownloadMeta fetch_design_download_meta(const std::string& design_id, cons
             }
         }
 
-        meta.ok = !meta.model_id.empty() && !meta.profile_id.empty();
     } catch (...) {
         BOOST_LOG_TRIVIAL(warning) << "[MakerWorld] design meta parse failed design_id=" << design_id;
     }
     return meta;
 }
 
-void apply_design_meta_to_candidate(MakerWorldCandidate& c, const DesignDownloadMeta& meta)
-{
-    if (c.model_id.empty())
-        c.model_id = meta.model_id;
-    if (c.profile_id.empty())
-        c.profile_id = meta.profile_id;
-    if (c.title.empty() && !meta.title.empty())
-        c.title = meta.title;
-    if (c.download_url.empty() && !meta.direct_url.empty())
-        c.download_url = meta.direct_url;
-}
-
-void enrich_candidates_download_meta(std::vector<MakerWorldCandidate>& candidates, const MakerWorldSearchContext& ctx)
-{
-    std::vector<size_t> indices;
-    indices.reserve(candidates.size());
-    for (size_t i = 0; i < candidates.size(); ++i) {
-        auto& c = candidates[i];
-        if (c.design_id.empty())
-            continue;
-        if (!c.download_url.empty() && !c.model_id.empty() && !c.profile_id.empty())
-            continue;
-        indices.push_back(i);
-    }
-    if (indices.empty())
-        return;
-
-    const size_t n = indices.size();
-    std::vector<std::future<DesignDownloadMeta>> futures;
-    futures.reserve(n);
-    for (size_t idx : indices) {
-        const std::string design_id = candidates[idx].design_id;
-        futures.push_back(std::async(std::launch::async, [design_id, ctx]() {
-            return fetch_design_download_meta(design_id, ctx);
-        }));
-    }
-    for (size_t i = 0; i < n; ++i)
-        apply_design_meta_to_candidate(candidates[indices[i]], futures[i].get());
-}
-
 struct BackendSearchOutcome
 {
     std::vector<MakerWorldCandidate> candidates;
     std::string                      source;
-    std::string                      error;
-    bool                             auth_denied{false};
-    unsigned                         http_status{0};
+    std::vector<unsigned>            statuses; // one per request; 0 = no answer
+    bool                             tls_failed{false};
 };
 
 BackendSearchOutcome search_via_plugin(const std::string& query, const MakerWorldSearchContext& ctx, int limit)
@@ -595,131 +532,44 @@ BackendSearchOutcome search_via_plugin(const std::string& query, const MakerWorl
     unsigned    http_code = 0;
     std::string http_error;
     const int   rc = agent->search_makerworld(query, limit, ctx.locale, ctx.printer_model, &body, &http_code, &http_error);
-    outcome.http_status = http_code;
-    if (http_code == 401 || http_code == 403) {
-        outcome.auth_denied = true;
-        outcome.error       = _u8L("Sign in to Bambu Cloud to search MakerWorld, or paste a model link.");
-        return outcome;
+    bool        login = http_code == 401 || http_code == 403;
+    if (!login && !body.empty() && body.front() == '{') {
+        const nlohmann::json root = nlohmann::json::parse(body, nullptr, false);
+        login                     = root.is_object() && api_json_login_required(root, http_code);
     }
-    if (!body.empty() && body.front() == '{') {
-        try {
-            if (api_json_login_required(nlohmann::json::parse(body), http_code)) {
-                outcome.auth_denied = true;
-                outcome.error       = _u8L("Sign in to Bambu Cloud to search MakerWorld, or paste a model link.");
-                return outcome;
-            }
-        } catch (...) {
-            BOOST_LOG_TRIVIAL(debug) << "[MakerWorld] plugin search body was not valid JSON";
-        }
-    }
-    if (rc != 0 || body.empty()) {
-        outcome.error = http_error.empty() ? "search_makerworld plugin failed" : http_error;
-        return outcome;
-    }
-    outcome.candidates = parse_hits_json(body);
-    outcome.source     = "plugin";
-    return outcome;
-}
-
-BackendSearchOutcome fetch_search_service_page(const std::string& path, const MakerWorldSearchContext& ctx)
-{
-    BackendSearchOutcome outcome;
-    const std::string    url = wxGetApp().get_http_url(ctx.country_code, path);
-    const HttpGetResult  r   = http_get_sync_ex(url, ctx.access_token);
-    outcome.http_status      = r.status;
-    if (r.login_required()) {
-        outcome.auth_denied = true;
-        outcome.error       = _u8L("Sign in to Bambu Cloud to search MakerWorld, or paste a model link.");
-        return outcome;
-    }
-    if (r.body.empty())
-        return outcome;
-    outcome.candidates = parse_hits_json(r.body);
-    outcome.source     = "search_service";
-    if (!r.error.empty())
-        outcome.error = r.error;
+    if (rc == 0 && !login)
+        outcome.candidates = parse_hits_json(body);
+    else
+        BOOST_LOG_TRIVIAL(warning) << "[MakerWorld] plugin search failed rc=" << rc << " http=" << http_code << " err=" << http_error;
+    outcome.statuses.push_back(login ? 401 : rc != 0 && http_code < 400 ? 0 : http_code == 0 ? 200 : http_code);
+    outcome.source = "plugin";
     return outcome;
 }
 
 BackendSearchOutcome search_via_search_service(const std::string& query, const MakerWorldSearchContext& ctx, int limit)
 {
     BackendSearchOutcome outcome;
-    if (!makerworld_search_auth_available(ctx) || !wxGetApp().app_config || query.empty())
+    outcome.source = "search_service";
+    if (query.empty())
         return outcome;
 
-    const std::string printer_q = printer_model_query_suffix(ctx);
-    const std::vector<std::string> paths = {
-        (boost::format("v1/search-service/select/design2?keyword=%1%&limit=%2%&offset=0&lang=%3%%4%")
-         % Slic3r::Http::url_encode(query) % limit % ctx.locale % printer_q)
-            .str(),
-        (boost::format("v1/search-service/select/design2?keyword=%1%&limit=%2%&offset=8&lang=%3%%4%")
-         % Slic3r::Http::url_encode(query) % limit % ctx.locale % printer_q)
-            .str(),
-        (boost::format("v1/search-service/searchlist?keyword=%1%&limit=%2%&offset=0&lang=%3%%4%")
-         % Slic3r::Http::url_encode(query) % limit % ctx.locale % printer_q)
-            .str(),
-    };
-
-    for (const auto& path : paths) {
-        BackendSearchOutcome page = fetch_search_service_page(path, ctx);
-        if (page.auth_denied) {
-            outcome.auth_denied = true;
-            outcome.error       = page.error;
-            return outcome;
-        }
-        if (!page.candidates.empty()) {
-            outcome = std::move(page);
-            return outcome;
-        }
-        if (!page.error.empty())
-            outcome.error = page.error;
+    const std::string path = (boost::format("v1/search-service/select/design2?keyword=%1%&limit=%2%&offset=0&lang=%3%")
+                              % Slic3r::Http::url_encode(query) % limit % ctx.locale).str();
+    const std::string url  = wxGetApp().get_http_url(ctx.country_code, path);
+    HttpGetResult     r    = http_get_sync_ex(url, ctx.access_token, kSearchLimits);
+    outcome.statuses.push_back(r.login_required() ? 401 : r.status);
+    if (r.login_required() && !ctx.access_token.empty()) {
+        // This search needs no sign-in; an expired one must not stop it.
+        r = http_get_sync_ex(url, {}, kSearchLimits);
+        outcome.statuses.push_back(r.login_required() ? 401 : r.status);
     }
+    outcome.tls_failed = r.tls_failed;
+    outcome.candidates = parse_hits_json(r.body);
     return outcome;
 }
 
-BackendSearchOutcome search_via_http(const std::string& query, const MakerWorldSearchContext& ctx, int limit)
-{
-    BackendSearchOutcome outcome;
-    if (!wxGetApp().app_config)
-        return outcome;
-
-    const std::string printer_q = printer_model_query_suffix(ctx);
-    const std::string host      = wxGetApp().get_http_url(ctx.country_code, "v1/design-service/design/search");
-    const std::vector<std::string> urls = {
-        (boost::format("%1%?keyword=%2%&limit=%3%&locale=%4%&offset=0%5%") % host % Slic3r::Http::url_encode(query)
-         % limit % ctx.locale % printer_q)
-            .str(),
-        (boost::format("%1%?keyword=%2%&limit=%3%&locale=%4%&offset=8%5%") % host % Slic3r::Http::url_encode(query)
-         % limit % ctx.locale % printer_q)
-            .str(),
-    };
-
-    for (const std::string& url : urls) {
-        const HttpGetResult r = http_get_sync_ex(url, ctx.access_token);
-        outcome.http_status   = r.status;
-        if (r.login_required()) {
-            outcome.auth_denied = true;
-            outcome.error       = _u8L("Sign in to Bambu Cloud to search MakerWorld, or paste a model link.");
-            return outcome;
-        }
-        if (r.body.empty() && !r.error.empty()) {
-            outcome.error = r.error;
-            continue;
-        }
-        auto batch = parse_hits_json(r.body);
-        if (!batch.empty()) {
-            outcome.candidates = std::move(batch);
-            outcome.source     = "http_search";
-            return outcome;
-        }
-        if (!r.error.empty())
-            outcome.error = r.error;
-    }
-    return outcome;
-}
-
-MakerWorldSearchResult search_via_staffpick_filter(const std::string& query, const MakerWorldSearchContext& ctx,
-                                                   int display_limit)
+MakerWorldSearchResult search_via_staffpick_filter(const MakerWorldSearchContext& ctx,
+                                                   const std::vector<std::string>& variants, int display_limit)
 {
     MakerWorldSearchResult result;
     if (!wxGetApp().app_config)
@@ -727,28 +577,25 @@ MakerWorldSearchResult search_via_staffpick_filter(const std::string& query, con
 
     const std::vector<MakerWorldCandidate> pool = get_staffpick_pool_copy(ctx);
     std::vector<MakerWorldCandidate>       merged;
-    for (const auto& qv : makerworld_search_variants(query)) {
+    for (const auto& qv : variants) {
         merged = merge_candidates(std::move(merged), filter_by_query_scored(pool, qv, display_limit * 2));
     }
-    result.candidates = rank_and_dedupe(std::move(merged), query, display_limit, true);
+    result.candidates = rank_and_dedupe(std::move(merged), variants, display_limit, true);
     result.ok         = !result.candidates.empty();
     result.source     = "staffpick_filter";
     return result;
 }
 
-std::string build_detail_page_url(const std::string& design_id)
+std::string build_detail_page_url(const std::string& design_id, const MakerWorldSearchContext& ctx)
 {
     if (design_id.empty())
         return {};
 
-    const std::string host = wxGetApp().get_model_http_url(
-        wxGetApp().app_config ? wxGetApp().app_config->get_country_code() : "US");
-    wxString lang = wxGetApp().current_language_code_safe().BeforeFirst('_');
-    const std::string model_path =
-        (boost::format("%1%/models/%2%") % lang.utf8_string() % design_id).str();
+    const std::string host       = wxGetApp().get_model_http_url(ctx.country_code);
+    const std::string model_path = (boost::format("%1%/models/%2%") % ctx.locale % design_id).str();
 
     if (NetworkAgent* agent = wxGetApp().getAgent()) {
-        if (agent->is_user_login(BBL_CLOUD_PROVIDER)) {
+        if (ctx.user_logged_in) {
             std::string ticket;
             if (agent->request_bind_ticket(&ticket) == 0 && !ticket.empty()) {
                 return host + "api/sign-in/ticket?to=" + host + Slic3r::Http::url_encode(model_path)
@@ -768,7 +615,6 @@ std::string fetch_download_via_plugin(const std::string& design_id, std::string&
     if (!agent)
         return {};
 
-    refresh_bbl_session_for_makerworld();
     std::string url;
     unsigned    http_code = 0;
     std::string http_error;
@@ -843,6 +689,9 @@ std::string fetch_download_via_iot_profile(const std::string& profile_id, const 
         filename = safe_string(d, "filename");
         if (filename.empty())
             filename = safe_string(d, "name");
+        // The server's name can hold a path or lack the extension.
+        if (!filename.empty())
+            filename = model_file_name(filename, "model");
         return out_url;
     } catch (...) {
         return {};
@@ -852,6 +701,11 @@ std::string fetch_download_via_iot_profile(const std::string& profile_id, const 
 std::string make_download_info(const std::string& url, const std::string& filename)
 {
     return url + "&name=" + Slic3r::Http::url_encode(filename);
+}
+
+std::string stealth_mode_text()
+{
+    return _u8L("Stealth mode is on, so VerSlicer does not contact MakerWorld. To use MakerWorld, turn Stealth mode off in Preferences.");
 }
 
 } // namespace
@@ -882,20 +736,23 @@ MakerWorldSearchContext MakerWorldSearchService::build_context()
     // so worker-thread search paths never touch NetworkAgent / app_config off the main
     // thread. refresh_bbl_session_for_makerworld() and resolve_cloud_access_token() call
     // connect_server()/ensure_token_fresh(), which must run on the main thread.
+    if (wxGetApp().app_config && wxGetApp().app_config->get_stealth_mode()) {
+        ctx.stealth_mode = true; // no sign-in, no token: nothing will be sent
+        return ctx;
+    }
     if (ctx.user_logged_in)
         refresh_bbl_session_for_makerworld();
     ctx.access_token = resolve_cloud_access_token();
     return ctx;
 }
 
-std::string build_search_telemetry_detail(const std::string& normalized, int variant_count, bool auth_denied,
+std::string build_search_telemetry_detail(const std::string& normalized, int variant_count,
                                         int deduped_count, int pool_size,
                                         const std::vector<std::string>& backend_attempts)
 {
     nlohmann::json j;
     j["query_normalized"] = normalized;
     j["variant_count"]    = variant_count;
-    j["auth_denied"]      = auth_denied;
     j["deduped_count"]    = deduped_count;
     j["pool_size"]        = pool_size;
     j["backend_attempts"] = backend_attempts;
@@ -911,8 +768,6 @@ MakerWorldSearchResult MakerWorldSearchService::search_sync(const std::string& q
     // spawning the worker, so consume that snapshot directly. The snapshot carries
     // locale, printer_model, login flags, and the resolved bearer token, so the HTTP
     // backends no longer touch NetworkAgent / app_config off the main thread.
-    // (Remaining worker-thread agent calls -- refresh_bbl_session and the plugin
-    // search/staffpick backends -- are tracked separately as A-2b-ii.)
     MakerWorldSearchContext ctx = ctx_in;
 
     const std::string normalized =
@@ -933,6 +788,12 @@ MakerWorldSearchResult MakerWorldSearchService::search_sync(const std::string& q
     }
     if (normalized.size() < 2) {
         result.error = _u8L("Please describe the model more specifically (e.g. size, articulated, vase).");
+        record_search(result, {});
+        return result;
+    }
+
+    if (ctx.stealth_mode) {
+        result.error = stealth_mode_text();
         record_search(result, {});
         return result;
     }
@@ -959,76 +820,68 @@ MakerWorldSearchResult MakerWorldSearchService::search_sync(const std::string& q
     const std::string            translated_en = translate_search_query_to_english(normalized);
     const auto                   variants    = search_query_variants(normalized, translated_en);
     std::vector<MakerWorldCandidate> merged;
-    std::string                  primary_source;
-    bool                         auth_denied = false;
+    std::vector<unsigned>        statuses;
+    bool                         tls_failed = false;
     std::vector<std::string>     backend_attempts;
 
-    for (const auto& qv : variants) {
-        if (ctx.plugin_search_available) {
-            BackendSearchOutcome o = search_via_plugin(qv, ctx, kFetchLimit);
-            backend_attempts.push_back("plugin:" + std::to_string(o.candidates.size()) + ":http=" + std::to_string(o.http_status)
-                                       + (o.auth_denied ? ":auth" : ""));
-            if (o.auth_denied)
-                auth_denied = true;
-            else if (!o.candidates.empty()) {
-                merged = merge_candidates(std::move(merged), o.candidates);
-                if (primary_source.empty())
-                    primary_source = o.source;
-            }
-        }
-        if (makerworld_search_auth_available(ctx)) {
-            BackendSearchOutcome o = search_via_search_service(qv, ctx, kFetchLimit);
-            backend_attempts.push_back("search_service:" + std::to_string(o.candidates.size()) + ":http="
-                                       + std::to_string(o.http_status) + (o.auth_denied ? ":auth" : ""));
-            if (o.auth_denied)
-                auth_denied = true;
-            else if (!o.candidates.empty()) {
-                merged = merge_candidates(std::move(merged), o.candidates);
-                if (primary_source.empty())
-                    primary_source = o.source;
-            }
-        }
-        BackendSearchOutcome o = search_via_http(qv, ctx, kFetchLimit);
-        backend_attempts.push_back("http_search:" + std::to_string(o.candidates.size()) + ":http="
-                                   + std::to_string(o.http_status) + (o.auth_denied ? ":auth" : ""));
-        if (o.auth_denied)
-            auth_denied = true;
-        else if (!o.candidates.empty()) {
-            merged = merge_candidates(std::move(merged), o.candidates);
-            if (primary_source.empty())
-                primary_source = o.source;
-        }
-    }
+    const auto take = [&](BackendSearchOutcome o) {
+        std::string attempt = o.source + ":" + std::to_string(o.candidates.size()) + ":http=";
+        for (const unsigned status : o.statuses)
+            attempt += std::to_string(status) + " ";
+        backend_attempts.push_back(boost::algorithm::trim_copy(attempt));
+        statuses.insert(statuses.end(), o.statuses.begin(), o.statuses.end());
+        tls_failed = tls_failed || o.tls_failed;
+        if (!o.candidates.empty() && result.source.empty())
+            result.source = o.source;
+        merged = merge_candidates(std::move(merged), o.candidates);
+    };
+
+    // All wordings at once: one after another they used up the time a search may take.
+    std::vector<std::future<BackendSearchOutcome>> searches;
+    for (const auto& qv : variants)
+        searches.push_back(std::async(std::launch::async, [qv, &ctx]() { return search_via_search_service(qv, ctx, kFetchLimit); }));
+    for (auto& search : searches)
+        take(search.get());
+
+    const bool reachable = std::any_of(statuses.begin(), statuses.end(), [](unsigned status) { return status != 0; });
+    if (merged.empty() && reachable && ctx.plugin_search_available)
+        take(search_via_plugin(variants.front(), ctx, kFetchLimit));
 
     const int pre_rank_count = static_cast<int>(merged.size());
     if (!merged.empty()) {
-        result.candidates = rank_and_dedupe(std::move(merged), normalized, kDisplayLimit,
-                                            !makerworld_search_auth_available(ctx));
+        result.candidates = rank_and_dedupe(std::move(merged), variants, kDisplayLimit,
+                                            !makerworld_download_auth_available(ctx));
         result.ok         = !result.candidates.empty();
-        result.source     = primary_source.empty() ? "merged" : primary_source;
+    }
+
+    if (!result.ok && reachable) {
+        MakerWorldSearchResult sp = search_via_staffpick_filter(ctx, variants, kDisplayLimit);
+        backend_attempts.push_back("staffpick:" + std::to_string(sp.candidates.size()));
+        if (sp.ok)
+            result = std::move(sp);
     }
 
     if (!result.ok) {
-        MakerWorldSearchResult sp = search_via_staffpick_filter(normalized, ctx, kDisplayLimit);
-        backend_attempts.push_back("staffpick:" + std::to_string(sp.candidates.size()));
-        if (sp.ok) {
-            result           = std::move(sp);
-            auth_denied        = false;
+        switch (classify_search_failure(statuses)) {
+        case SearchFailure::Unreachable:
+            result.error = tls_failed ? tls_error_text() : _u8L("Can't reach MakerWorld. Check your internet connection.");
+            break;
+        case SearchFailure::ServerTrouble:
+            result.error = _u8L("MakerWorld is having a temporary problem. Try again in a moment.");
+            break;
+        case SearchFailure::SignInExpired:
+            result.error = makerworld_download_auth_available(ctx)
+                ? _u8L("Your Bambu Cloud sign-in has expired. Sign out, sign in again, then search again.")
+                : _u8L("Sign in to Bambu Cloud to search MakerWorld, or paste a model link.");
+            break;
+        case SearchFailure::NoMatches:
+            result.error = _u8L("No models found on MakerWorld. Try different keywords or paste a model link.");
+            break;
         }
     }
 
-    if (result.ok)
-        enrich_candidates_download_meta(result.candidates, ctx);
-
-    if (!result.ok) {
-        if (auth_denied && !makerworld_search_auth_available(ctx))
-            result.error = _u8L("Sign in to Bambu Cloud to search MakerWorld, or paste a model link.");
-        else if (result.error.empty())
-            result.error = _u8L("No models found on MakerWorld. Try different keywords or paste a model link.");
-    }
-
     const std::string telemetry_detail = build_search_telemetry_detail(
-        normalized, static_cast<int>(variants.size()), auth_denied, pre_rank_count, staffpick_pool_size(),
+        normalized, static_cast<int>(variants.size()), pre_rank_count, staffpick_pool_size(),
         backend_attempts);
     record_search(result, telemetry_detail);
 
@@ -1045,7 +898,13 @@ void MakerWorldSearchService::search_async(const std::string& query, const Maker
 {
     const uint64_t generation = ++search_request_generation();
     std::thread([query, ctx, cb = std::move(callback), generation]() {
-        MakerWorldSearchResult r = MakerWorldSearchService::search_sync(query, ctx);
+        MakerWorldSearchResult r;
+        try {
+            r = MakerWorldSearchService::search_sync(query, ctx);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "[MakerWorld] search threw: " << e.what();
+            r.error = _u8L("MakerWorld is having a temporary problem. Try again in a moment.");
+        }
         post_to_ui([r, cb, generation]() {
             if (wxGetApp().is_closing())
                 return;
@@ -1064,18 +923,22 @@ void MakerWorldSearchService::prefetch_staffpick_pool()
     if (wxGetApp().is_closing())
         return;
     const MakerWorldSearchContext ctx = MakerWorldSearchService::build_context();
+    if (ctx.stealth_mode)
+        return;
     std::thread([ctx]() {
         ensure_staffpick_pool(ctx);
     }).detach();
 }
 
-MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorldCandidate& candidate)
+MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorldCandidate& candidate,
+                                                                 const MakerWorldSearchContext& ctx)
 {
     MakerWorldImportPayload out;
-    out.detail_page_url = build_detail_page_url(candidate.design_id);
-
-    const MakerWorldSearchContext ctx = build_context();
-    const bool                    has_auth = makerworld_download_auth_available(ctx);
+    if (ctx.stealth_mode) {
+        out.error = stealth_mode_text();
+        return out;
+    }
+    const bool has_auth = makerworld_download_auth_available(ctx);
 
     if (candidate.login_required && !has_auth) {
         out.needs_login = true;
@@ -1083,11 +946,8 @@ MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorld
         return out;
     }
 
-    if (ctx.user_logged_in)
-        refresh_bbl_session_for_makerworld();
-
     std::string url      = candidate.download_url;
-    std::string filename = candidate.filename.empty() ? pick_filename(candidate.title, "model") : candidate.filename;
+    std::string filename = candidate.filename.empty() ? model_file_name(candidate.title, "model") : candidate.filename;
 
     if (url.empty() && !candidate.design_id.empty()) {
         url = fetch_download_via_plugin(candidate.design_id, filename, ctx);
@@ -1099,6 +959,10 @@ MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorld
 
     if (url.empty() && !candidate.design_id.empty()) {
         const DesignDownloadMeta meta = fetch_design_download_meta(candidate.design_id, ctx, profile_id);
+        if (!meta.error.empty()) {
+            out.error = meta.error;
+            return out;
+        }
         if (model_id.empty())
             model_id = meta.model_id;
         if (profile_id.empty())
@@ -1109,8 +973,6 @@ MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorld
             url = meta.direct_url;
 
         if (url.empty() && !model_id.empty() && !profile_id.empty()) {
-            if (resolve_cloud_access_token().empty())
-                refresh_bbl_session_for_makerworld();
             unsigned http_status    = 0;
             bool     login_required = false;
             url = fetch_download_via_iot_profile(profile_id, model_id, ctx, filename, http_status, login_required);
@@ -1129,8 +991,9 @@ MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorld
                                    << candidate.design_id << " model_id=" << model_id
                                    << " profile_id=" << profile_id
                                    << " plugin_dl=" << (ctx.plugin_download_available ? 1 : 0)
-                                   << " has_token=" << (resolve_cloud_access_token().empty() ? 0 : 1);
-        if (resolve_cloud_access_token().empty()) {
+                                   << " has_token=" << (ctx.access_token.empty() ? 0 : 1);
+        out.detail_page_url = build_detail_page_url(candidate.design_id, ctx);
+        if (ctx.access_token.empty()) {
             out.needs_login = true;
             out.error = AiLocale::text("Sign in to Bambu Cloud (Settings → Online) to download. If already signed in, sign out and sign in again.").utf8_string();
         } else {
@@ -1140,61 +1003,73 @@ MakerWorldImportPayload MakerWorldSearchService::resolve_import(const MakerWorld
         return out;
     }
 
-    if (filename.empty())
-        filename = pick_filename(title.empty() ? candidate.title : title, "model_" + candidate.design_id);
-
-    if (!is_allowed_makerworld_download_url(url) && url.find(".3mf") == std::string::npos) {
-        // Allow CDN hosts returned by API even if not makerworld.com
-        if (url.find("https://") != 0 && url.find("http://") != 0) {
-            out.error = AiLocale::text("Download URL is not allowed.").utf8_string();
-            return out;
-        }
+    // Files are served from several hosts, but always over https.
+    if (boost::algorithm::istarts_with(url, "http://"))
+        url = "https://" + url.substr(7);
+    if (!boost::algorithm::istarts_with(url, "https://") || url_host(url).empty()) {
+        out.no_download_link = true;
+        out.error = AiLocale::text("Download URL is not allowed.").utf8_string();
+        return out;
     }
 
-    out.download_info = make_download_info(url, filename);
+    out.download_info = make_download_info(url, model_file_name(filename, title.empty() ? "model_" + candidate.design_id : title));
     out.ok            = true;
     return out;
 }
 
-MakerWorldImportPayload MakerWorldSearchService::resolve_import_from_url(const std::string& url)
+MakerWorldImportPayload MakerWorldSearchService::resolve_import_from_url(const std::string& url,
+                                                                          const MakerWorldSearchContext& ctx)
 {
     MakerWorldImportPayload out;
-    std::string lower = url;
-    boost::algorithm::to_lower(lower);
-
-    if (lower.find(".3mf") != std::string::npos || lower.find("/download") != std::string::npos) {
-        std::string filename = "model.3mf";
-        if (auto pos = url.find_last_of('/'); pos != std::string::npos && pos + 1 < url.size()) {
-            const std::string tail = url.substr(pos + 1);
-            if (tail.find(".3mf") != std::string::npos)
-                filename = tail;
-        }
-        out.download_info = make_download_info(url, filename);
+    if (is_direct_model_url(url)) {
+        out.download_info = make_download_info(url, model_file_name_from_url(url));
         out.ok            = true;
         return out;
     }
 
-    const std::string id = parse_design_id_from_url(url);
+    const std::string id = is_makerworld_host_url(url) ? parse_design_id_from_url(url) : std::string();
     if (!id.empty()) {
         MakerWorldCandidate c;
         c.design_id   = id;
         c.profile_id  = parse_profile_id_from_url(url);
         c.title       = "model_" + id;
-        c.filename    = pick_filename({}, c.title);
-        return resolve_import(c);
+        c.filename    = model_file_name({}, c.title);
+        return resolve_import(c, ctx);
     }
 
     out.error = AiLocale::text("Could not read a model ID from that MakerWorld link.").utf8_string();
     return out;
 }
 
-MakerWorldImportPayload MakerWorldSearchService::resolve_import_from_design_id(const std::string& design_id)
+void MakerWorldSearchService::resolve_async(std::function<MakerWorldImportPayload(const MakerWorldSearchContext&)> resolve,
+                                            std::function<void(MakerWorldImportPayload)> callback)
 {
-    MakerWorldCandidate c;
-    c.design_id = design_id;
-    c.title     = "model_" + design_id;
-    c.filename  = pick_filename({}, c.title);
-    return resolve_import(c);
+    std::thread([resolve = std::move(resolve), callback = std::move(callback), ctx = build_context()]() {
+        MakerWorldImportPayload payload;
+        try {
+            payload = resolve(ctx);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "[MakerWorld] resolving a download threw: " << e.what();
+            payload       = MakerWorldImportPayload{};
+            payload.error = AiLocale::text("Could not resolve the model download.").utf8_string();
+        }
+        post_to_ui([callback, payload]() {
+            if (!wxGetApp().is_closing())
+                callback(payload);
+        });
+    }).detach();
+}
+
+void MakerWorldSearchService::resolve_import_async(const MakerWorldCandidate& candidate,
+                                                   std::function<void(MakerWorldImportPayload)> callback)
+{
+    resolve_async([candidate](const MakerWorldSearchContext& ctx) { return resolve_import(candidate, ctx); }, std::move(callback));
+}
+
+void MakerWorldSearchService::resolve_import_from_url_async(const std::string& url,
+                                                            std::function<void(MakerWorldImportPayload)> callback)
+{
+    resolve_async([url](const MakerWorldSearchContext& ctx) { return resolve_import_from_url(url, ctx); }, std::move(callback));
 }
 
 std::string MakerWorldSearchService::makerworld_search_page_url(const std::string& query)
@@ -1207,27 +1082,12 @@ std::string MakerWorldSearchService::normalize_search_query(const std::string& u
     return normalize_makerworld_search_query(user_text);
 }
 
-void MakerWorldSearchService::apply_download_http_headers(Slic3r::Http& http)
+std::string MakerWorldSearchService::download_access_token()
 {
-    // Main-thread download path: refresh the session and resolve a live token.
+    if (wxGetApp().app_config && wxGetApp().app_config->get_stealth_mode())
+        return {};
     refresh_bbl_session_for_makerworld();
-    apply_makerworld_http_headers(http, resolve_cloud_access_token());
-}
-
-bool MakerWorldSearchService::download_url_needs_auth(const std::string& url)
-{
-    std::string lower = url;
-    boost::algorithm::to_lower(lower);
-    // Presigned CDN/S3 URLs must not get extra Authorization headers.
-    if (lower.find("amazonaws.com") != std::string::npos || lower.find("cloudfront.net") != std::string::npos)
-        return false;
-    return lower.find("bambulab.com") != std::string::npos || lower.find("makerworld.com") != std::string::npos;
-}
-
-std::string MakerWorldSearchService::resolve_download_info(const std::string& url)
-{
-    const MakerWorldImportPayload payload = resolve_import_from_url(url);
-    return payload.ok ? payload.download_info : std::string{};
+    return resolve_cloud_access_token();
 }
 
 }} // namespace

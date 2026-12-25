@@ -191,9 +191,10 @@ OrientationResult OrientationOptimizer::optimize_instance(const ModelInstance* i
             p.overhang_angle_deg = double(v);
     }
 
-    // Orientation is computed on the object mesh in its local frame, matching
-    // orientation::orient(ModelInstance*); the caller composes it onto the instance.
-    const TriangleMesh mesh = instance->get_object()->mesh();
+    // Like orientation::orient(ModelInstance*) this looks at the placed mesh, and the caller composes the
+    // result onto the instance. Only this copy counts, not the others of the object.
+    TriangleMesh mesh = instance->get_object()->raw_mesh();
+    mesh.transform(instance->get_matrix(), true);
     return optimize_mesh(mesh, p);
 }
 

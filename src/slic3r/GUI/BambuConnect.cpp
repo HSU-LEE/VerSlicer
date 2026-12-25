@@ -85,7 +85,7 @@ void offer_download(wxWindow* parent)
     wxMessageDialog dlg(parent,
                         _L("Bambu Lab printers with the latest firmware only accept print jobs from other slicers through "
                            "Bambu Connect, Bambu Lab's free helper app. Developer Mode is not needed.\n\n"
-                           "Install Bambu Connect (macOS 13 or later), sign in with your Bambu Lab account, then press Print again."),
+                           "Install Bambu Connect (macOS 12 or later), sign in with your Bambu Lab account, then press Print again."),
                         _L("Bambu Connect is needed to print"), wxYES_NO | wxYES_DEFAULT | wxICON_INFORMATION);
     dlg.SetYesNoLabels(_L("Download Bambu Connect"), _L("Cancel"));
     if (dlg.ShowModal() == wxID_YES)

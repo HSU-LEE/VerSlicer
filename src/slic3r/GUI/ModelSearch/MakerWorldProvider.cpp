@@ -60,6 +60,7 @@ ModelCandidate MakerWorldProvider::to_model_candidate(const MakerWorldCandidate&
     c.canonical_key  = mw.design_id.empty() ? std::string{} : ("makerworld:" + mw.design_id);
     c.title          = mw.title;
     c.author         = mw.author;
+    c.search_text    = mw.search_text;
     c.thumbnail_url  = mw.cover_url;
     c.license        = mw.license;
     c.downloads      = mw.download_count;
@@ -83,6 +84,7 @@ MakerWorldCandidate MakerWorldProvider::to_makerworld_candidate(const ModelCandi
     mw.profile_id     = mc.profile_id;
     mw.title          = mc.title;
     mw.author         = mc.author;
+    mw.search_text    = mc.search_text;
     mw.cover_url      = mc.thumbnail_url;
     mw.license        = mc.license;
     mw.download_url   = mc.download_url;
@@ -103,6 +105,7 @@ MakerWorldSearchContext MakerWorldProvider::to_makerworld_context(const ModelSea
     mw.plugin_search_available   = ctx.plugin_search_available;
     mw.plugin_download_available = ctx.plugin_download_available;
     mw.access_token              = ctx.access_token;
+    mw.stealth_mode              = ctx.stealth_mode;
     return mw;
 }
 
@@ -136,10 +139,10 @@ void MakerWorldProvider::prefetch(const ModelSearchContext& /*ctx*/) const
     MakerWorldSearchService::prefetch_staffpick_pool();
 }
 
-ModelImportPayload MakerWorldProvider::resolve_import(const ModelCandidate& candidate) const
+ModelImportPayload MakerWorldProvider::resolve_import(const ModelCandidate& candidate, const ModelSearchContext& ctx) const
 {
     const MakerWorldCandidate     mw      = to_makerworld_candidate(candidate);
-    const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import(mw);
+    const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import(mw, to_makerworld_context(ctx));
 
     ModelImportPayload out;
     out.provider_id     = ModelProviderId::MakerWorld;
@@ -152,9 +155,9 @@ ModelImportPayload MakerWorldProvider::resolve_import(const ModelCandidate& cand
     return out;
 }
 
-ModelImportPayload MakerWorldProvider::resolve_import_from_url(const std::string& url) const
+ModelImportPayload MakerWorldProvider::resolve_import_from_url(const std::string& url, const ModelSearchContext& ctx) const
 {
-    const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import_from_url(url);
+    const MakerWorldImportPayload payload = MakerWorldSearchService::resolve_import_from_url(url, to_makerworld_context(ctx));
 
     ModelImportPayload out;
     out.provider_id     = ModelProviderId::MakerWorld;

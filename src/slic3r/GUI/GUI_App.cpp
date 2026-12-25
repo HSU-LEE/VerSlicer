@@ -7,6 +7,7 @@
 #include "Assistant/AssistantVoiceInput.hpp"
 #include "Assistant/AssistantClient.hpp"
 #include "CrashReporter.hpp"
+#include "UiDispatch.hpp"
 #include "Assistant/AiPrivacyConsent.hpp"
 #include "Assistant/AssistantMcpServer.hpp"
 #include "GUI_Init.hpp"
@@ -115,6 +116,9 @@
 #include "Mouse3DController.hpp"
 #include "RemovableDriveManager.hpp"
 #include "InstanceCheck.hpp"
+#ifdef __APPLE__
+#include "DeepLinkHandlerMac.h"
+#endif
 #include "NotificationManager.hpp"
 #include "UnsavedChangesDialog.hpp"
 #include "SavePresetDialog.hpp"
@@ -774,7 +778,7 @@ void GUI_App::post_init()
         switch_to_3d = true;
 
         const auto first_url = this->init_params->input_files.front();
-        if (this->init_params->input_files.size() == 1 && is_supported_open_protocol(first_url)) {
+        if (this->init_params->input_files.size() == 1 && (is_supported_open_protocol(first_url) || Downloader::is_verslicer_open(first_url))) {
             start_download(first_url);
             m_open_method = "url";
         } else {
@@ -1243,12 +1247,24 @@ int GUI_App::download_plugin(std::string name, std::string package_name, Install
     std::string os_type = "windows";
 #endif
 
+    const auto report_tls_error = [](const std::string& error) {
+        if (Http::is_tls_error(error))
+            post_to_ui([]() {
+                if (!wxGetApp().is_closing())
+                    show_error(wxGetApp().mainframe,
+                               _L("The Bambu network plug-in was not downloaded: the secure connection to Bambu Lab could not be verified. "
+                                  "Check the date and time on this Mac. On a company or school network that inspects traffic, use another network."));
+            });
+    };
+
     // get_url
     std::string  url = get_plugin_url(name, app_config->get_country_code());
     std::string download_url;
     Slic3r::Http http_url = Slic3r::Http::get(url);
     BOOST_LOG_TRIVIAL(info) << "[download_plugin]: check the plugin from " << url;
-    http_url.timeout_connect(TIMEOUT_CONNECT)
+    // The app loads this library into its own process, and nothing else checks where it came from.
+    http_url.tls_verify(true)
+        .timeout_connect(TIMEOUT_CONNECT)
         .timeout_max(TIMEOUT_RESPONSE)
         .header("X-BBL-OS-Type", os_type)
         .on_complete(
@@ -1295,7 +1311,8 @@ int GUI_App::download_plugin(std::string name, std::string package_name, Install
                 ;
             }
         }).on_error(
-            [&result, &err_msg](std::string body, std::string error, unsigned int status) {
+            [&result, &err_msg, &report_tls_error](std::string body, std::string error, unsigned int status) {
+                report_tls_error(error);
                 BOOST_LOG_TRIVIAL(error) << "[download_plugin 1] on_error: " << error<<", body = " << body;
                 err_msg += "[download_plugin 1] on_error: " + error + ", body = " + body;
                 result = -1;
@@ -1317,7 +1334,14 @@ int GUI_App::download_plugin(std::string name, std::string package_name, Install
         j["error_msg"] = "[download_plugin 1]: no available plugin found for this app version: " + std::string(SLIC3R_VERSION);
         return -1;
     }
-    else if (pro_fn) {
+    if (!boost::istarts_with(download_url, "https://")) {
+        BOOST_LOG_TRIVIAL(error) << "[download_plugin 1]: refusing a download without https: " << download_url;
+        if (pro_fn) pro_fn(InstallStatusDownloadFailed, 0, cancel);
+        j["result"] = "failed";
+        j["error_msg"] = "[download_plugin 1]: the download address is not https";
+        return -1;
+    }
+    if (pro_fn) {
         pro_fn(InstallStatusNormal, 5, cancel);
     }
 
@@ -1332,7 +1356,8 @@ int GUI_App::download_plugin(std::string name, std::string package_name, Install
     // download
     Slic3r::Http http = Slic3r::Http::get(download_url);
     int reported_percent = 0;
-    http.header("X-BBL-OS-Type", os_type)
+    http.tls_verify(true)
+        .header("X-BBL-OS-Type", os_type)
         .on_progress(
         [this, &pro_fn, cancel_fn, &result, &reported_percent, &err_msg](Slic3r::Http::Progress progress, bool& cancel) {
             int percent = 0;
@@ -1364,8 +1389,9 @@ int GUI_App::download_plugin(std::string name, std::string package_name, Install
             fs::rename(tmp_path, target_file_path);
             if (pro_fn) pro_fn(InstallStatusDownloadCompleted, 80, cancel);
             })
-        .on_error([&pro_fn, &result, &err_msg](std::string body, std::string error, unsigned int status) {
+        .on_error([&pro_fn, &result, &err_msg, &report_tls_error](std::string body, std::string error, unsigned int status) {
             bool cancel = false;
+            report_tls_error(error);
             if (pro_fn) pro_fn(InstallStatusDownloadFailed, 0, cancel);
             BOOST_LOG_TRIVIAL(error) << "[download_plugin 2] on_error: " << error<<", body = " << body;
             err_msg += "[download_plugin 2] on_error: " + error + ", body = " + body;
@@ -2672,6 +2698,19 @@ void GUI_App::release_network_for_exit()
     }
 }
 
+#ifdef __APPLE__
+/** Save the settings and end the process at once. A search or download thread may still
+ *  be inside the Bambu network plugin; unloading the plugin under it crashed the app
+ *  while quitting. The system closes the connections. */
+void GUI_App::exit_without_network_teardown()
+{
+    if (app_config && app_config->dirty())
+        app_config->save();
+    flush_logs();
+    std::_Exit(EXIT_SUCCESS);
+}
+#endif
+
 int GUI_App::OnExit()
 {
     set_closing(true);
@@ -2680,7 +2719,9 @@ int GUI_App::OnExit()
     stop_http_server();
     stop_sync_user_preset();
 
+#ifndef __APPLE__
     release_network_for_exit();
+#endif
 
     // Orca: clean up encrypted bbl network log file if plugin is used
     // No point to keep them as they are encrypted and can't be used for debugging
@@ -2704,6 +2745,9 @@ int GUI_App::OnExit()
         BOOST_LOG_TRIVIAL(error) << "Failed to clean up encrypt bbl network log file";
     }
 
+#ifdef __APPLE__
+    exit_without_network_teardown();
+#endif
     return wxApp::OnExit();
 }
 
@@ -2748,6 +2792,12 @@ std::string get_system_info()
 bool GUI_App::on_init_inner()
 {
     wxLog::SetActiveTarget(new wxBoostLog());
+
+#ifdef __APPLE__
+    // OrcaSlicer: replace wxWidgets' kAEGetURL handler, which stopped firing for
+    // deep links after the wxWidgets 3.3.2 upgrade on macOS (OrcaSlicer #13119).
+    register_mac_deep_link_handler();
+#endif
 #if BBL_RELEASE_TO_PUBLIC
     wxLog::SetLogLevel(wxLOG_Message);
 #endif
@@ -2810,14 +2860,17 @@ bool GUI_App::on_init_inner()
     });
 
     // macOS Quit (Cmd+Q, Dock, logout) ends with AppKit calling exit() right after
-    // this event: OnExit() and ~GUI_App() never run. Without this, the Bambu
-    // network plugin's threads were still alive when its static destructors ran,
-    // and every quit ended in std::terminate.
+    // this event: OnExit() and ~GUI_App() never run, and the static destructors of
+    // the Bambu network plugin call std::terminate when its threads (ft_job_*) are
+    // still alive (issue #5). So the process ends here, without running them.
     wxGetApp().Bind(wxEVT_END_SESSION, [this](wxCloseEvent&) {
-        BOOST_LOG_TRIVIAL(info) << "received wxEVT_END_SESSION, releasing network before exit";
+        BOOST_LOG_TRIVIAL(info) << "received wxEVT_END_SESSION, saving before exit";
         set_closing(true);
         stop_http_server();
         stop_sync_user_preset();
+#ifdef __APPLE__
+        exit_without_network_teardown();
+#else
         release_network_for_exit();
         if (!m_bambu_libs_released) {
             StaticBambuLib::release();
@@ -2827,12 +2880,6 @@ bool GUI_App::on_init_inner()
         if (app_config && app_config->dirty())
             app_config->save();
         flush_logs();
-#ifdef __APPLE__
-        // AppKit calls exit() next. The plugin can still have file-transfer
-        // threads (ft_job_*) that call std::terminate from its static
-        // destructors (issue #5). Settings and logs are saved by now, so end
-        // the process without running static destructors.
-        std::_Exit(EXIT_SUCCESS);
 #endif
     });
 
@@ -3039,7 +3086,9 @@ bool GUI_App::on_init_inner()
                 bool skip_this_version = false;
                 if (!skip_version_str.empty()) {
                     BOOST_LOG_TRIVIAL(info) << "new version = " << version_info.version_str << ", skip version = " << skip_version_str;
-                    if (version_info.version_str <= skip_version_str) {
+                    const auto skipped = Semver::parse(skip_version_str);
+                    const auto offered = Semver::parse(version_info.version_str);
+                    if (skipped && offered ? *offered <= *skipped : version_info.version_str == skip_version_str) {
                         skip_this_version = true;
                     } else {
                         app_config->set("skip_version", "");
@@ -4921,13 +4970,17 @@ std::string GUI_App::handle_web_request(std::string cmd)
                     boost::optional<std::string> path      = data_node.get_optional<std::string>("url");
                     if (path.has_value()) {
                         const std::string raw = url_decode(path.value());
-                        wxString          realurl = from_u8(raw);
-                        if (is_makerworld_host_url(raw) || raw.find(".3mf") != std::string::npos) {
-                            const std::string info = MakerWorldSearchService::resolve_download_info(raw);
-                            if (!info.empty())
-                                realurl = from_u8(info);
+                        if (is_makerworld_host_url(raw) || is_direct_model_url(raw)) {
+                            // Finding the address takes several requests: not on the UI thread.
+                            MakerWorldSearchService::resolve_import_from_url_async(raw, [](MakerWorldImportPayload payload) {
+                                if (payload.ok)
+                                    wxGetApp().request_model_download(from_u8(payload.download_info));
+                                else
+                                    show_error(wxGetApp().mainframe, from_u8(payload.error));
+                            });
+                        } else {
+                            wxGetApp().request_model_download(from_u8(raw));
                         }
-                        wxGetApp().request_model_download(realurl);
                     }
                 }
             }
@@ -5573,20 +5626,40 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
         version_check_url += query_string;
     }
 
+    // Only a check the user asked for reports a failure. Runs on the request's thread.
+    const auto report_failure = [by_user](const wxString& text) {
+        if (by_user == 0)
+            return;
+        post_to_ui([text]() {
+            if (!wxGetApp().is_closing())
+                show_error(wxGetApp().mainframe, text);
+        });
+    };
+
     auto http = Http::get(version_check_url);
+    http.tls_verify(true);
     maybe_attach_updater_signature(http, query_string, version_check_url);
 
     http.header("accept", "application/vnd.github.v3+json")
         .timeout_connect(5)
         .timeout_max(10)
-        .on_error([&](std::string body, std::string error, unsigned http_status) {
+        .on_error([report_failure](std::string body, std::string error, unsigned http_status) {
           (void)body;
           BOOST_LOG_TRIVIAL(error) << format("Error getting: `%1%`: HTTP %2%, %3%", "check_new_version_sf", http_status,
                                              error);
+          if (Http::is_tls_error(error))
+            report_failure(_L("Could not check for updates: the secure connection to GitHub could not be verified. Check the date and time on this Mac. "
+                              "On a company or school network that inspects traffic, use another network."));
+          else if (http_status == 403 || http_status == 429)
+            report_failure(_L("Could not check for updates: GitHub allows only a limited number of checks per hour. Try again later."));
+          else
+            report_failure(_L("Could not check for updates. Check your internet connection and try again."));
         })
-        .on_complete([this, by_user, check_stable_only](std::string body, unsigned http_status) {
-          if (http_status != 200)
+        .on_complete([this, by_user, check_stable_only, report_failure](std::string body, unsigned http_status) {
+          if (http_status != 200) {
+            report_failure(_L("Could not check for updates. Check your internet connection and try again."));
             return;
+          }
           try {
             boost::trim(body);
             if (body.empty()) {
@@ -5687,8 +5760,11 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
 
             wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
             evt->SetString((prefer_release ? best_release : best_pre).to_string());
+            evt->SetInt(by_user); // a check the user asked for also shows a skipped version
             GUI::wxGetApp().QueueEvent(evt);
-          } catch (...) {}
+          } catch (...) {
+            report_failure(_L("Could not check for updates. Check your internet connection and try again."));
+          }
         });
 
     http.perform();
@@ -5772,13 +5848,22 @@ bool GUI_App::process_network_msg(std::string dev_id, std::string msg)
                     wxString::Format(_L("To use %s with Bambu Lab printers, enable LAN mode and Developer mode on the printer.\n\n"
                        "1. Printer settings → turn on LAN mode\n"
                        "2. Enable Developer mode (required for third-party slicers)\n"
-                       "3. In Verslicer Device tab, set the printer IP and LAN access code\n\n"
-                       "Cloud print from non-Bambu Studio builds is blocked (error -26); LAN is required."),
+                       "3. In the Device tab, set the printer IP and LAN access code\n\n"
+                       "The printer blocks cloud commands from slicers other than Bambu Studio (error -26). "
+                       "To print without Developer mode, use \"Print with Bambu Connect\"."),
                        SLIC3R_APP_FULL_NAME),
                     _L("Network Plug-in Restriction"), wxAPPLY | wxOK);
                 m_show_error_msgdlg = true;
                 msg_dlg.ShowModal();
                 m_show_error_msgdlg = false;
+                CallAfter([this]() {
+                    show_ip_address_enter_dialog(_L("LAN + Developer mode required — enter IP and access code"));
+                });
+            } else if (plater()) {
+                // The dialogs above open once per session; after that a note is enough.
+                plater()->get_notification_manager()->push_notification(
+                    NotificationType::CustomNotification, NotificationManager::NotificationLevel::WarningNotificationLevel,
+                    _u8L("The printer blocked a command sent through the cloud. Print with Bambu Connect, or turn on LAN mode and Developer mode on the printer."));
             }
             if (m_agent) {
                 MachineObject* obj = m_device_manager ? m_device_manager->get_my_machine(dev_id) : nullptr;
@@ -5787,9 +5872,6 @@ bool GUI_App::process_network_msg(std::string dev_id, std::string msg)
                 if (obj)
                     m_agent->install_device_cert(obj->get_dev_id(), obj->is_lan_mode_printer());
             }
-            CallAfter([this]() {
-                show_ip_address_enter_dialog(_L("LAN + Developer mode required — enter IP and access code"));
-            });
             return true;
         }
     }
@@ -7957,10 +8039,7 @@ std::vector<std::pair<unsigned int, std::string>> GUI_App::get_selected_presets(
 // - Taking snapshot
 bool GUI_App::check_and_save_current_preset_changes(const wxString& caption, const wxString& header, bool remember_choice/* = true*/, bool dont_save_insted_of_discard/* = false*/)
 {
-    // AI automation: never prompt — discard pending edits and continue.
-    if (is_ai_automation_active())
-        return true;
-
+    // Asks during AI automation too: without the question the edits would be lost.
     if (has_current_preset_changes()) {
         int act_buttons = ActionButtons::SAVE;
         if (dont_save_insted_of_discard)

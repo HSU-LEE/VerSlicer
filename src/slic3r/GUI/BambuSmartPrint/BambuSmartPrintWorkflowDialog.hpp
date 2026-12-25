@@ -26,6 +26,7 @@ struct SmartPrintWorkflowContent
     bool        is_failure_workflow{ false };
     bool        is_smart_slice_result{ false };
     bool        diagnosis_uncertain{ false };
+    bool        is_one_click_print{ false }; // "not now" becomes "print with my settings" (wxID_NO)
 };
 
 class BambuSmartPrintWorkflowDialog : public DPIDialog

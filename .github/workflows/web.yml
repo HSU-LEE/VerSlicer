@@ -1,0 +1,119 @@
+name: Web app
+
+# Builds the slicing engine as WebAssembly and the page around it, tests both in a real browser,
+# and publishes the site to GitHub Pages from main.
+# One-time setup: repository Settings > Pages > Build and deployment > Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'src/libslic3r/**', 'src/slic3r/GUI/Assistant/**', 'src/slic3r/GUI/Tab.cpp', 'deps_src/**', 'resources/profiles/**', 'localization/i18n/ko/**', 'version.inc', '.github/workflows/web.yml']
+  pull_request:
+    paths: ['web/**', 'src/libslic3r/**', 'src/slic3r/GUI/Assistant/**', 'src/slic3r/GUI/Tab.cpp', 'deps_src/**', 'resources/profiles/**', 'localization/i18n/ko/**', 'version.inc', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  EMSDK_VERSION: 4.0.15
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+
+      - name: Restore Emscripten
+        id: emsdk
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ runner.os }}
+      - name: Install Emscripten
+        run: |
+          [ -d ~/emsdk/.git ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install "$EMSDK_VERSION" && ~/emsdk/emsdk activate "$EMSDK_VERSION"
+
+      - name: Restore engine dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            web/engine/.deps/st/prefix
+            web/engine/.deps/st/build/*.done
+          key: web-deps-${{ env.EMSDK_VERSION }}-${{ hashFiles('web/engine/build_deps.sh') }}
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: web-ccache-${{ github.sha }}
+          restore-keys: web-ccache-
+
+      - name: Build the engine
+        env:
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CCACHE_MAXSIZE: 2G
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          web/engine/build.sh st
+
+      - name: Build the page
+        working-directory: web
+        run: |
+          npm ci
+          npm run data
+          npm test
+          npm run build
+
+      - name: Test the engine
+        working-directory: web
+        run: |
+          npm run test:engine
+          pids=()
+          for part in "0 16" "16 32" "32 48" "48 999"; do node test/vendors.mjs $part & pids+=($!); done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+
+      - name: Test in a browser
+        working-directory: web
+        run: |
+          npx --yes playwright@1.63.0 install --with-deps chromium
+          npm i --no-save playwright@1.63.0
+          npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-screenshots
+          path: web/test/shots
+          if-no-files-found: ignore
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

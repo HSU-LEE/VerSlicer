@@ -1,5 +1,7 @@
 #include "AssistantToolResult.hpp"
 #include "AiCatalog.hpp"
+#include "AssistantJsonUtil.hpp"
+#include "AssistantSettingDescriptions.hpp"
 #include "AssistantToolRegistry.hpp"
 
 #include <boost/algorithm/string.hpp>
@@ -31,7 +33,7 @@ std::string action_type_at(const nlohmann::json& root, size_t index)
     const auto& a = root["actions"][index];
     if (!a.is_object())
         return {};
-    return a.value("type", "");
+    return AssistantJson::str(a, "type");
 }
 
 } // namespace
@@ -56,7 +58,8 @@ nlohmann::json assistant_tool_results_from_executor(const nlohmann::json& root,
                                                  const std::vector<AssistantActionResult>& results)
 {
     nlohmann::json arr = nlohmann::json::array();
-    for (size_t i = 0; i < results.size(); ++i) {
+    for (size_t n = 0; n < results.size(); ++n) {
+        const size_t      i    = results[n].action_index >= 0 ? static_cast<size_t>(results[n].action_index) : n;
         const std::string tool = action_type_at(root, i);
         nlohmann::json    payload;
         if (tool == "set_config" && root.contains("actions") && root["actions"].is_array() && i < root["actions"].size()) {
@@ -64,7 +67,7 @@ nlohmann::json assistant_tool_results_from_executor(const nlohmann::json& root,
             if (action.is_object() && action.contains("options") && action["options"].is_object())
                 payload["options"] = action["options"];
         }
-        arr.push_back(assistant_tool_result_json(tool.empty() ? "action" : tool, results[i], payload));
+        arr.push_back(assistant_tool_result_json(tool.empty() ? "action" : tool, results[n], payload));
     }
     return arr;
 }
@@ -93,11 +96,33 @@ nlohmann::json assistant_tool_results_from_workflow(const nlohmann::json& root, 
 
 namespace {
 
+// "Applied layer_height=0.2, brim_type=outer_only (preset …)" with the names and values the settings tab shows.
+std::string applied_values_text(const std::string& msg, bool korean)
+{
+    std::string values = msg.substr(8);
+    for (const char* tail : {" (preset shared by", ". Not applied:"})
+        values = values.substr(0, values.find(tail));
+    std::vector<std::string> parts;
+    boost::algorithm::iter_split(parts, values, boost::algorithm::first_finder(", "));
+    std::string out;
+    for (const std::string& kv : parts) {
+        const size_t eq = kv.find('=');
+        if (!out.empty())
+            out += ", ";
+        if (eq == std::string::npos)
+            out += kv;
+        else
+            out += AssistantSettingDescriptions::setting_label(kv.substr(0, eq), korean) + ": "
+                + AssistantSettingDescriptions::format_value(kv.substr(0, eq), kv.substr(eq + 1), korean);
+    }
+    return out;
+}
+
 std::string friendly_tool_line(const std::string& tool, const std::string& msg, bool korean)
 {
     if (tool == "repair_mesh" || msg.find("Repaired mesh") != std::string::npos)
         return ai_catalog_text("Repaired the mesh.");
-    if (tool == "mirror_mesh" || msg.find("Mirrored mesh") != std::string::npos)
+    if (tool == "mirror_mesh" || msg.find("Mirrored model") != std::string::npos)
         return ai_catalog_text("Mirrored the model.");
     if (tool == "scale" || msg.find("Scaled") != std::string::npos)
         return ai_catalog_text("Resized the model.");
@@ -112,6 +137,14 @@ std::string friendly_tool_line(const std::string& tool, const std::string& msg, 
     }
     if (tool == "translate" || msg.find("Translat") != std::string::npos)
         return ai_catalog_text("Moved the model.");
+    if (tool == "delete_selection")
+        return ai_catalog_text("Deleted the selected model.");
+    if (tool == "clone_selection")
+        return ai_catalog_text("Copied the model.");
+    if (tool == "delete_plate")
+        return ai_catalog_text("Deleted the plate.");
+    if (tool == "rollback_apply")
+        return ai_catalog_text("Put the last settings back.");
     if (tool == "arrange" || msg.find("rrang") != std::string::npos)
         return ai_catalog_text("Arranged models on the plate.");
     if (tool == "arrange_objects" || msg.find("by-object") != std::string::npos)
@@ -121,16 +154,16 @@ std::string friendly_tool_line(const std::string& tool, const std::string& msg, 
     if (tool == "add_plate" || msg.find("Added plate") != std::string::npos)
         return ai_catalog_text("Added a new build plate.");
     if (tool == "set_config" || msg.find("print setting") != std::string::npos) {
-        if (msg.rfind("Applied ", 0) == 0) {
-            const std::string values = msg.substr(8);
-            return (boost::format(ai_catalog_text("Applied %s")) % values).str();
-        }
+        if (msg.rfind("Applied ", 0) == 0)
+            return (boost::format(ai_catalog_text("Applied %s")) % applied_values_text(msg, korean)).str();
         if (msg.find("did not stick") != std::string::npos)
             return ai_catalog_text("The setting did not stay applied.");
         return ai_catalog_text("Updated print settings.");
     }
     if (tool == "get_state" || tool == "list_objects")
         return ai_catalog_text("Checked model state.");
+    if (tool == "slice" && msg.find("finished") != std::string::npos)
+        return ai_catalog_text("Sliced the plate.");
     if (tool == "slice" || msg.find("licing") != std::string::npos)
         return ai_catalog_text("Started slicing.");
     if (!msg.empty())
@@ -316,7 +349,7 @@ std::string setting_activity_phrase(const nlohmann::json& action, bool korean)
         if (key == "nozzle_temperature") return ai_catalog_text("nozzle temperature");
         if (key == "bed_temperature") return ai_catalog_text("bed temperature");
         if (key == "outer_wall_speed") return ai_catalog_text("outer wall speed");
-        if (key == "retraction_length") return ai_catalog_text("retraction");
+        if (key == "filament_retraction_length") return ai_catalog_text("retraction");
         return {};
     };
 
@@ -341,7 +374,7 @@ std::string setting_activity_phrase(const nlohmann::json& action, bool korean)
 
 std::string activity_line_for_action(const nlohmann::json& action, bool korean)
 {
-    const std::string type = action.value("type", "");
+    const std::string type = AssistantJson::str(action, "type");
     if (type.empty())
         return {};
     if (type == "get_state")
@@ -351,7 +384,7 @@ std::string activity_line_for_action(const nlohmann::json& action, bool korean)
     if (type == "select_object")
         return ai_catalog_text("Selecting the model to work on.");
     if (type == "rotate") {
-        const double z = action.value("z", action.value("angle", 0.0));
+        const double z = AssistantJson::number(action, "z").value_or(AssistantJson::number(action, "angle").value_or(0.0));
         if (std::abs(z) > 0.01)
             return (boost::format(ai_catalog_text("Rotating the model %s degrees.")) % z).str();
         return ai_catalog_text("Rotating the model.");
@@ -361,7 +394,7 @@ std::string activity_line_for_action(const nlohmann::json& action, bool korean)
     if (type == "translate")
         return ai_catalog_text("Moving the model.");
     if (type == "find_setting") {
-        const std::string query = action.value("query", action.value("name", ""));
+        const std::string query = AssistantJson::str(action, "query", AssistantJson::str(action, "name"));
         if (query.empty())
             return ai_catalog_text("Looking up the setting name.");
         return (boost::format(ai_catalog_text("Looking up the setting \"%s\".")) % query).str();
@@ -369,7 +402,7 @@ std::string activity_line_for_action(const nlohmann::json& action, bool korean)
     if (type == "printer_diagnostics")
         return ai_catalog_text("Checking the printer's error state.");
     if (type == "wiki_search") {
-        const std::string query = action.value("query", "");
+        const std::string query = AssistantJson::str(action, "query");
         if (query.empty())
             return ai_catalog_text("Searching the help pages.");
         return (boost::format(ai_catalog_text("Searching help for \"%s\".")) % query).str();
@@ -389,7 +422,7 @@ std::string assistant_thinking_goal_intro(const std::string& user_goal, bool kor
     std::string goal = user_goal;
     boost::algorithm::trim(goal);
     if (goal.size() > 80)
-        goal = goal.substr(0, 80) + "…";
+        goal = assistant_utf8_prefix(goal, 80) + "…";
     if (goal.empty())
         return ai_catalog_text("Read the request.");
     return (boost::format(ai_catalog_text("Request: %s")) % goal).str();

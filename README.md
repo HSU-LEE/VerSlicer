@@ -17,6 +17,12 @@ Just describe what you want — in chat or by voice — and VerSlicer turns it i
 
 </div>
 
+# Try it in the browser
+
+🌐 **[Open VerSlicer on the web](https://hsu-lee.github.io/VerSlicer/)** — nothing to install, no account, and your model never leaves your computer.
+
+The same slicing engine runs inside the page. Choose a printer (Bambu Lab, Prusa, Creality and the other bundled brands), drop a model, and read what will be printed as one sentence: every blue word can be changed. The page lists the weak spots of the model with a one-press fix, explains settings in plain Korean or English, and saves G-code or 3MF. How it is built: [web/README.md](web/README.md).
+
 # Demo
 
 <div align="center">
@@ -33,7 +39,7 @@ Just describe what you want — in chat or by voice — and VerSlicer turns it i
 
 - **Natural-language control**  
   “Make this stronger”, “rotate it 45°”, “서포트 켜줘” — the assistant changes presets, plate layout and models through validated actions, in Korean or English.
-- **Question and Apply modes**  
+- **Explain and Change**  
   Ask for advice without touching anything, or let the assistant apply changes. Setting changes always open a review dialog first.
 - **Find & print from MakerWorld**  
   On an empty plate, “print me a dragon” searches MakerWorld, lets you pick a model, imports it, checks the mesh, configures and slices. You send it to the printer yourself.
@@ -50,7 +56,7 @@ Just describe what you want — in chat or by voice — and VerSlicer turns it i
 - **Rollback**  
   Undo the last AI settings change with one request.
 - **Everything OrcaSlicer does**  
-  Calibration tools, seam and wall control, supports, network printers and the full printer profile library are unchanged underneath.
+  Calibration tools, seam and wall control, supports and the Bambu Lab printer, filament and process profiles are unchanged underneath.
 
 # Download
 
@@ -87,14 +93,14 @@ Open the **AI assistant** on the 3D view toolbar and press **Connect ChatGPT**. 
 
 | Mode | What happens |
 | --- | --- |
-| **Question** | Explanations only; nothing on the plate changes |
-| **Apply** | The assistant applies validated actions on the slicer |
+| **Explain** | Explanations only; nothing on the plate changes |
+| **Change** | The assistant applies validated actions on the slicer |
 
 Try: *“Increase infill to 30%”*, *“Make this stronger”*, *“Rotate it 45 degrees”*, *“용 피규어 출력해줘”*, *“My print failed”*.
 
 ### 3. Print
 
-Slice the plate, then press **Print with Bambu Connect**. VerSlicer opens the sliced file in [Bambu Connect](https://wiki.bambulab.com/en/software/bambu-connect#download) (free, macOS 13 or later), where you pick the printer and start the print. Recent Bambu Lab firmware only accepts jobs from slicers other than Bambu Studio this way, unless the printer is in LAN mode with Developer Mode on — then **Print plate** sends directly.
+Slice the plate, then press **Print with Bambu Connect**. VerSlicer opens the sliced file in [Bambu Connect](https://wiki.bambulab.com/en/software/bambu-connect#download) (free, macOS 12 or later), where you pick the printer and start the print. Recent Bambu Lab firmware only accepts jobs from slicers other than Bambu Studio this way, unless the printer is in LAN mode with Developer Mode on — then **Print plate** sends directly.
 
 ### 4. Voice
 
@@ -187,7 +193,7 @@ Release process (signing, notarization, tagging): [docs/RELEASING.md](docs/RELEA
 
 # Supported printers
 
-VerSlicer inherits **OrcaSlicer’s full printer profiles**. Bambu Lab printers print through Bambu Connect (or directly over LAN with Developer Mode) and get failed-print diagnosis and printer control; other printers still slice, send through their usual print host, and get the assistant’s settings help.
+The Mac app supports **Bambu Lab printers only**, with OrcaSlicer’s profiles for them. They print through Bambu Connect (or directly over LAN with Developer Mode) and get failed-print diagnosis and printer control. The app does not offer printers of other brands and cannot send to OctoPrint, Moonraker or other print hosts.
 
 # Some Background
 

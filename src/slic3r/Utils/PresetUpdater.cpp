@@ -286,6 +286,7 @@ bool PresetUpdater::priv::get_file(const std::string &url, const fs::path &targe
         tmp_path.string());
 
     Slic3r::Http::get(url)
+        .tls_verify(true)
         .on_progress([this](Slic3r::Http::Progress, bool &cancel_http) {
             if (cancel) {
                 cancel_http = true;
@@ -506,6 +507,7 @@ void PresetUpdater::priv::sync_resources(std::string http_url, std::map<std::str
     url += query_params;
     Slic3r::Http http = Slic3r::Http::get(url);
     BOOST_LOG_TRIVIAL(info) << boost::format("[Orca Updater]: sync_resources request_url: %1%")%url;
+    http.tls_verify(true);
     http.on_progress([this](Slic3r::Http::Progress, bool &cancel_http) {
             if (cancel) {
                 cancel_http = true;
@@ -671,6 +673,7 @@ void PresetUpdater::priv::sync_vendor_config(const std::string& vendor_id)
     std::string download_url_str;
 
     Http::get(url)
+        .tls_verify(true)
         .timeout_connect(5)
         .on_progress(check_cancel)
         .on_error([&vendor_id](std::string body, std::string error, unsigned http_status) {
@@ -714,6 +717,7 @@ void PresetUpdater::priv::sync_vendor_config(const std::string& vendor_id)
     bool download_ok = false;
 
     Http::get(download_url_str)
+        .tls_verify(true)
         .timeout_connect(5)
         .on_progress(check_cancel)
         .on_error([&vendor_id](std::string body, std::string error, unsigned http_status) {

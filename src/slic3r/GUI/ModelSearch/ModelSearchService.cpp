@@ -24,8 +24,10 @@ namespace {
 // Fan-out timing / sizing. Centralized so no timeout magic numbers leak into the
 // control flow. Providers start concurrently, so wall time is bounded by the
 // per-provider budget; the aggregate budget is a hard ceiling.
-constexpr auto kPerProviderTimeout    = std::chrono::seconds(12);
-constexpr auto kAggregateTimeout      = std::chrono::seconds(15);
+// MakerWorld needs one round of parallel requests (10 s at most each), and a second
+// one when the first finds nothing.
+constexpr auto kPerProviderTimeout    = std::chrono::seconds(25);
+constexpr auto kAggregateTimeout      = std::chrono::seconds(28);
 constexpr int  kAggregateDisplayLimit = 24;
 
 } // namespace
@@ -91,6 +93,7 @@ ModelSearchContext ModelSearchService::build_context()
     ctx.plugin_search_available   = mw.plugin_search_available;
     ctx.plugin_download_available = mw.plugin_download_available;
     ctx.access_token              = mw.access_token;
+    ctx.stealth_mode              = mw.stealth_mode;
     return ctx;
 }
 
@@ -136,7 +139,7 @@ std::vector<ModelProviderSearchResult> ModelSearchService::fan_out(const std::ve
             } catch (...) {
                 r.provider_id = provider->provider_enum();
                 r.ok          = false;
-                r.error       = "provider search threw an exception";
+                r.error       = AiLocale::text("No models found. Try different keywords or paste a model link.").utf8_string();
             }
             std::lock_guard<std::mutex> lk(shared->m);
             shared->slots[i] = std::move(r);
@@ -163,7 +166,7 @@ std::vector<ModelProviderSearchResult> ModelSearchService::fan_out(const std::ve
                 results[i].provider_id = searchers[i]->provider_enum();
                 results[i].ok          = false;
                 results[i].timed_out   = true;
-                results[i].error       = "provider timed out";
+                results[i].error       = AiLocale::text("Model search timed out. Check your network or try again.").utf8_string();
             }
         }
     }
@@ -250,10 +253,10 @@ void ModelSearchService::cancel_pending()
     ++m_generation;
 }
 
-ModelImportPayload ModelSearchService::resolve_import(const ModelCandidate& candidate) const
+ModelImportPayload ModelSearchService::resolve_import(const ModelCandidate& candidate, const ModelSearchContext& ctx) const
 {
     if (ModelProviderPtr p = find_provider(candidate.provider_id))
-        return p->resolve_import(candidate);
+        return p->resolve_import(candidate, ctx);
 
     ModelImportPayload out;
     out.provider_id = candidate.provider_id;
@@ -261,18 +264,18 @@ ModelImportPayload ModelSearchService::resolve_import(const ModelCandidate& cand
     return out;
 }
 
-ModelImportPayload ModelSearchService::resolve_import_from_url(const std::string& url) const
+ModelImportPayload ModelSearchService::resolve_import_from_url(const std::string& url, const ModelSearchContext& ctx) const
 {
     const std::vector<ModelProviderPtr> providers = enabled_providers();
 
     for (const auto& p : providers) {
         if (p && p->capabilities().can_import_from_url && p->is_provider_url(url))
-            return p->resolve_import_from_url(url);
+            return p->resolve_import_from_url(url, ctx);
     }
 
     // Fallback: MakerWorld handles bare/direct links (e.g. *.3mf) not matched above.
     if (ModelProviderPtr mw = find_provider(ModelProviderId::MakerWorld))
-        return mw->resolve_import_from_url(url);
+        return mw->resolve_import_from_url(url, ctx);
 
     ModelImportPayload out;
     out.error = AiLocale::text("This link is not from a supported model provider.").utf8_string();

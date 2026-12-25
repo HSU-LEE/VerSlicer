@@ -41,6 +41,17 @@ if (ORCA_TOOLS)
     target_link_libraries(makerworld_search_test libslic3r boost_headeronly)
     target_compile_definitions(makerworld_search_test PRIVATE -DBOOST_ALL_NO_LIB -DASSISTANT_HEADLESS_TEST)
 
+    add_executable(chatgpt_account_test
+        chatgpt_account_test.cpp
+        ../slic3r/GUI/Assistant/ChatGptAccountCore.cpp
+    )
+    target_include_directories(chatgpt_account_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
+        ${CMAKE_CURRENT_SOURCE_DIR}/../slic3r
+    )
+    target_link_libraries(chatgpt_account_test libslic3r boost_headeronly)
+    target_compile_definitions(chatgpt_account_test PRIVATE -DBOOST_ALL_NO_LIB -DASSISTANT_HEADLESS_TEST)
+
     add_executable(model_search_ranker_test
         model_search_ranker_test.cpp
         ../slic3r/GUI/ModelSearch/CandidateRanker.cpp
@@ -57,6 +68,8 @@ if (ORCA_TOOLS)
     add_executable(assistant_test
         assistant_test.cpp
         ../slic3r/GUI/Assistant/AssistantModeJudge.cpp
+        ../slic3r/GUI/Assistant/AssistantConfigApply.cpp
+        ../slic3r/GUI/Assistant/AssistantToolGateway.cpp
         ../slic3r/GUI/Assistant/AssistantPurposeProfiles.cpp
         ../slic3r/GUI/Assistant/AssistantWeakSpots.cpp
         ../slic3r/GUI/Assistant/AssistantLearningSummary.cpp
@@ -93,7 +106,7 @@ if (ORCA_TOOLS)
     target_link_libraries(assistant_pipeline_test libslic3r boost_headeronly)
     target_compile_definitions(assistant_pipeline_test PRIVATE -DBOOST_ALL_NO_LIB -DASSISTANT_HEADLESS_TEST)
 
-    add_executable(mesh_assist_test mesh_assist_test.cpp)
+    add_executable(mesh_assist_test mesh_assist_test.cpp nanosvg_impl.cpp)
     target_include_directories(mesh_assist_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
     target_link_libraries(mesh_assist_test libslic3r boost_headeronly)
     target_compile_definitions(mesh_assist_test PRIVATE -DBOOST_ALL_NO_LIB)
@@ -102,6 +115,15 @@ if (ORCA_TOOLS)
     target_include_directories(print_planner_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
     target_link_libraries(print_planner_test libslic3r boost_headeronly)
     target_compile_definitions(print_planner_test PRIVATE -DBOOST_ALL_NO_LIB)
+
+    add_executable(smart_print_test smart_print_test.cpp nanosvg_impl.cpp)
+    target_include_directories(smart_print_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(smart_print_test libslic3r boost_headeronly)
+    target_compile_definitions(smart_print_test PRIVATE -DBOOST_ALL_NO_LIB
+        -DSMART_PRINT_TEST_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
+
+    add_executable(bambu_hosts_test bambu_hosts_test.cpp)
+    target_include_directories(bambu_hosts_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
     add_executable(assistant_apply_golden_test
         assistant_apply_golden_test.cpp
@@ -127,6 +149,8 @@ if (ORCA_TOOLS)
         ../slic3r/GUI/Assistant/AssistantRequestRouter.cpp
         ../slic3r/GUI/Assistant/AssistantSettingSearch.cpp
         ../slic3r/GUI/Assistant/AssistantSettingCatalogBuilder.cpp
+        ../slic3r/GUI/Assistant/AssistantSettingRegistry.cpp
+        ../slic3r/GUI/Assistant/AssistantConfig.cpp
     )
     target_include_directories(bambu_wiki_search_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/..
@@ -174,10 +198,13 @@ if (ORCA_TOOLS)
     add_test(NAME assistant_pipeline_test COMMAND assistant_pipeline_test)
     add_test(NAME mesh_assist_test COMMAND mesh_assist_test)
     add_test(NAME print_planner_test COMMAND print_planner_test)
+    add_test(NAME smart_print_test COMMAND smart_print_test)
+    add_test(NAME bambu_hosts_test COMMAND bambu_hosts_test)
     add_test(NAME assistant_benchmark_test COMMAND assistant_benchmark_test)
     add_test(NAME assistant_apply_golden_test COMMAND assistant_apply_golden_test)
     add_test(NAME bambu_wiki_search_test COMMAND bambu_wiki_search_test)
     add_test(NAME makerworld_search_test COMMAND makerworld_search_test)
+    add_test(NAME chatgpt_account_test COMMAND chatgpt_account_test)
     add_test(NAME model_search_ranker_test COMMAND model_search_ranker_test)
 endif()
 

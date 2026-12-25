@@ -6,7 +6,7 @@ namespace BambuSmartPrint {
 
 using json = nlohmann::json;
 
-static const char* category_to_string(FailureCategory c)
+const char* failure_category_key(FailureCategory c)
 {
     switch (c) {
     case FailureCategory::Adhesion: return "adhesion";
@@ -16,11 +16,13 @@ static const char* category_to_string(FailureCategory c)
     case FailureCategory::Gcode: return "gcode";
     case FailureCategory::Network: return "network";
     case FailureCategory::UserCancelled: return "user_cancelled";
+    case FailureCategory::FilamentFeed: return "filament_feed";
+    case FailureCategory::Hardware: return "hardware";
     default: return "unknown";
     }
 }
 
-static FailureCategory category_from_string(const std::string& s)
+FailureCategory failure_category_from_key(const std::string& s)
 {
     if (s == "adhesion") return FailureCategory::Adhesion;
     if (s == "filament") return FailureCategory::Filament;
@@ -29,13 +31,15 @@ static FailureCategory category_from_string(const std::string& s)
     if (s == "gcode") return FailureCategory::Gcode;
     if (s == "network") return FailureCategory::Network;
     if (s == "user_cancelled") return FailureCategory::UserCancelled;
+    if (s == "filament_feed") return FailureCategory::FilamentFeed;
+    if (s == "hardware") return FailureCategory::Hardware;
     return FailureCategory::Unknown;
 }
 
 json diagnosis_to_json(const FailureDiagnosis& d)
 {
     json j;
-    j["category"]   = category_to_string(d.category);
+    j["category"]   = failure_category_key(d.category);
     j["title"]      = d.title;
     j["description"]= d.description;
     j["confidence"] = d.confidence;
@@ -52,7 +56,7 @@ FailureDiagnosis diagnosis_from_json(const json& j)
 {
     FailureDiagnosis d;
     if (j.contains("category"))
-        d.category = category_from_string(j["category"].get<std::string>());
+        d.category = failure_category_from_key(j["category"].get<std::string>());
     d.title       = j.value("title", "");
     d.description = j.value("description", "");
     d.confidence  = j.value("confidence", 0.f);

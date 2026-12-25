@@ -46,7 +46,19 @@ void ConfigVersionStack::load()
             e.plate_index = item.value("plate_index", -1);
             if (item.contains("config_json"))
                 e.config = ConfigSnapshot::from_json_safe(item["config_json"].get<std::string>());
-            if (!e.id.empty())
+            if (item.contains("changes"))
+                for (const auto& c : item["changes"]) {
+                    ConfigVersionChange ch;
+                    ch.key       = c.value("key", "");
+                    ch.scope     = c.value("scope", "");
+                    ch.preset    = c.value("preset", "");
+                    ch.was_set   = c.value("was_set", true);
+                    ch.old_value = c.value("old_value", "");
+                    // Object ids are not kept: they mean nothing in the next session.
+                    if (!ch.key.empty() && ch.scope != "object")
+                        e.changes.push_back(std::move(ch));
+                }
+            if (!e.id.empty() && (!e.changes.empty() || !e.config.empty()))
                 m_stack.push_back(std::move(e));
         }
     } catch (...) {
@@ -65,7 +77,13 @@ bool ConfigVersionStack::save()
         item["label"] = e.label;
         item["printer_id"] = e.printer_id;
         item["plate_index"] = e.plate_index;
-        item["config_json"] = ConfigSnapshot::to_json(e.config);
+        if (!e.config.empty())
+            item["config_json"] = ConfigSnapshot::to_json(e.config);
+        nlohmann::json changes = nlohmann::json::array();
+        for (const ConfigVersionChange& c : e.changes)
+            changes.push_back({ { "key", c.key }, { "scope", c.scope }, { "preset", c.preset },
+                                { "was_set", c.was_set }, { "old_value", c.old_value } });
+        item["changes"] = std::move(changes);
         arr.push_back(std::move(item));
     }
     return atomic_write_text_file(stack_path(), arr.dump(2));
@@ -86,13 +104,31 @@ void ConfigVersionStack::push(const std::string& label, const std::string& print
     }
 
     ConfigVersionEntry e;
-    e.timestamp_utc_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    e.id = std::to_string(e.timestamp_utc_ms);
     e.label = label;
     e.printer_id = printer_id;
     e.plate_index = plate_index;
     e.config = config;
+    append(std::move(e));
+}
+
+void ConfigVersionStack::push(const std::string& label, const std::string& printer_id, int plate_index,
+                              std::vector<ConfigVersionChange> changes)
+{
+    if (changes.empty())
+        return;
+    ConfigVersionEntry e;
+    e.label = label;
+    e.printer_id = printer_id;
+    e.plate_index = plate_index;
+    e.changes = std::move(changes);
+    append(std::move(e));
+}
+
+void ConfigVersionStack::append(ConfigVersionEntry e)
+{
+    e.timestamp_utc_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    e.id = std::to_string(e.timestamp_utc_ms);
     m_stack.push_back(std::move(e));
     while (m_stack.size() > kMaxEntries)
         m_stack.pop_front();
@@ -112,13 +148,6 @@ bool ConfigVersionStack::peek(ConfigVersionEntry* out) const
 {
     if (m_stack.empty() || !out) return false;
     *out = m_stack.back();
-    return true;
-}
-
-bool ConfigVersionStack::restore_previous(DynamicPrintConfig* out_config, ConfigVersionEntry* meta)
-{
-    if (!pop(meta) || !out_config) return false;
-    *out_config = meta->config;
     return true;
 }
 
