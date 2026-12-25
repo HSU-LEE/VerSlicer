@@ -5,14 +5,20 @@
 const n = (s) => Number(String(s).replace(',', '.'));
 const has = (text, re) => re.test(text);
 
-const OFF = /(꺼|끄|빼|없애|없이|제거|지워|지우|필요\s*없|하지\s*마|말고|안\s*(써|넣|해|할)|\boff\b|\bno\b|\bnot\b|without|disable|remove|delete|cancel|don'?t|turn off)/i;
+const OFF = /(취소|(?:넣|쓰|켜|세우|두르)지\s*(?:마|말|않)|꺼|끄|빼|없애|없이|제거|지워|지우|필요\s*없|하지\s*마|말고|안\s*(써|넣|해|할)|\boff\b|\bno\b|\bnot\b|without|disable|remove|delete|cancel|don'?t|turn off)/i;
 /** Is this thing to be switched off? Only the part of the sentence that names it counts. */
-const isOff = (text, name) => OFF.test(text.split(/,|(?<=[끄켜빼넣하]고)\s|\s(?:but|and)\s/i).find((part) => name.test(part)) ?? text);
+const isOff = (text, name) => {
+  const part = text.split(/,|(?<=[끄켜빼넣하치우]고)\s|(?<=말고|없이|대신)\s|\s(?:but|and|instead of)\s/i).find((p) => name.test(p)) ?? text;
+  if (NOT_OFF.test(part)) return false;
+  return OFF.test(part);
+};
+/** "Do not switch it off", "don't forget it": two refusals make a wish. */
+const NOT_OFF = /(빼|없애|끄|지우|제거하|취소하)지\s*(마|말|않)|(don'?t|do not|never)\s+(turn\s+(it\s+|them\s+)?off|disable|remove|delete|forget|skip)|without removing/i;
 
 /** "Don't slice", "자르지 마": the thing named is not to be done. Taken out before looking for actions. */
 const REFUSED = [
   /\b(?:don'?t|do not|never|without|not)\s+(?:\w+\s+){0,2}?(?:slic\w*|delet\w*|remov\w*|cut\w*|rotat\w*|turn\w*(?!\s+o)|scal\w*|resiz\w*|arrang\w*|mov\w*|copy\w*|duplicat\w*|repair\w*|center\w*)[^,.;]*?(?=[,.;]|\s(?:but|and|just|only)\s|$)/gi,
-  /(?:[^\s,.]+\s+){0,1}[^\s,.]*(?:슬라이스|썰|자르|잘라|삭제|지우|돌리|회전|기울이|키우|줄이|복사|복제|배치|정렬|눕히|수리)\s*(?:하)?지\s*(?:는\s*)?(?:마세요|마라|마|말고|말아\s*줘|말아|말)/g,
+  /(?:[^\s,.]+\s+){0,1}[^\s,.]*(?:슬라이스|썰|자르|잘라|삭제|지우|돌리|회전|기울이|키우|줄이|복사|복제|배치|정렬|눕히|수리)\s*(?:하)?지\s*(?:는\s*)?(?:마세요|마라|마|말고|말아\s*줘|말아|말|않고|않게|않은|않아도)/g,
 ];
 
 const PURPOSE_WORDS = [
@@ -99,17 +105,19 @@ export function understand(raw) {
     actions.push({ type: 'rotate', axis, degrees: n(m[1]) });
     rest = rest.replace(m[0], ' ');
   }
-  if (/(크기|키워|키우|크게|작게|줄여|줄이|축소|확대|scale|resize|bigger|larger|smaller|shrink|enlarge|배로)/i.test(rest) && !/삼각형|triangle/i.test(rest)) {
+  // "Halve the speed" is not about the model: a sentence that names a setting never resizes it.
+  const setting = /(속도|시간|온도|팬|쿨링|냉각|층|레이어|채우기|인필|채움|벽|서포트|지지대|브림|스커트|간격|두께|무게|재료|필라멘트|노즐|베드|리트랙션|밀도|유량|speed|time|fan|cooling|layer|infill|wall|support|brim|skirt|temperature|\bgap|thick|weight|material|filament|nozzle|\bbed\b|retract|density|flow|accelerat)/i;
+  if (!setting.test(rest) && /(크기|키워|키우|크게|작게|줄여|줄이|축소|확대|scale|resize|bigger|larger|smaller|shrink|enlarge|배로)/i.test(rest) && !/삼각형|triangle/i.test(rest)) {
     if ((m = /(to\s+)?(\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로|percent)\s*(으?로)?/i.exec(rest))) {
       // "20% bigger" adds to the size, "to 50%" and "120%" name the new one.
-      const v = n(m[2]) / 100, by = v < 1 && !m[1] && !m[3];
-      const less = by && /(줄여|줄이|축소|작게|smaller|scale (it )?down|reduce|shrink)/i.test(rest), more = by && /(키워|키우|확대|크게|bigger|larger|scale (it )?up|enlarge)/i.test(rest);
+      const v = n(m[2]) / 100, named = m[1] || m[3], less = !named && v < 1 && /(줄여|줄이|축소|작게|smaller|scale (it )?down|reduce|shrink)/i.test(rest);
+      const more = !named && (/(더\s*(크게|키)|bigger|larger|enlarge)/i.test(rest) || (v < 1 && /(키워|키우|확대|크게|scale (it )?up)/i.test(rest)));
       actions.push({ type: 'scale', factor: Number((less ? 1 - v : more ? 1 + v : v).toFixed(4)) });
     }
     else if ((m = /(\d+(?:\.\d+)?)\s*(?:배|x\b|times)/i.exec(rest))) actions.push({ type: 'scale', factor: n(m[1]) });
     else if (/(두\s*배|twice|double)/i.test(rest)) actions.push({ type: 'scale', factor: 2 });
     else if (/(절반|반으로|half)/i.test(rest)) actions.push({ type: 'scale', factor: 0.5 });
-    else if ((m = /(\d+(?:\.\d+)?)\s*(mm|cm|미리|센티)/i.exec(rest))) actions.push({ type: 'height', mm: n(m[1]) * (/cm|센티/i.test(m[2]) ? 10 : 1), axis: /(가로|너비|폭|width)/i.test(rest) ? 'x' : /(세로|깊이|depth)/i.test(rest) ? 'y' : 'z' });
+    else if ((m = /(\d+(?:\.\d+)?)\s*(mm|cm|미리|센티)/i.exec(rest))) actions.push({ type: 'height', mm: n(m[1]) * (/cm|센티/i.test(m[2]) ? 10 : 1), ...(/(더|만큼)\s*(크|키|작|줄|높|낮)|(bigger|larger|taller|smaller|shorter|more) *$|by\s+\d/i.test(rest) ? { by: /(작|줄|낮|smaller|shorter|reduce|shrink)/i.test(rest) ? -1 : 1 } : {}), axis: /(가로|너비|폭|width)/i.test(rest) ? 'x' : /(세로|깊이|depth)/i.test(rest) ? 'y' : 'z' });
     if (actions.some((x) => x.type === 'scale' && !(x.factor > 0.005 && x.factor <= 100))) return { kind: 'none' };
     if (actions.some((x) => x.type === 'scale' || x.type === 'height')) rest = rest.replace(/(크기|키워|키우|크게|작게|줄여|줄이|축소|확대|scale|resize|bigger|larger|smaller|shrink|enlarge|half|절반|반으로)/gi, ' ');
   }

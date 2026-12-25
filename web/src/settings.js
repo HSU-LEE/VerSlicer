@@ -1,5 +1,5 @@
 // The "all settings" drawer: every option of the desktop tabs, searchable by name, symptom or key.
-import { $, S, esc, first } from './state.js';
+import { $, S, esc, first, patch } from './state.js';
 import { L, lang, t, tr } from './i18n.js';
 import { SEARCH_WORDS } from './understand.js';
 import { sameValue } from './words.js';
@@ -99,14 +99,14 @@ export function renderSettings() {
   if (!S.showAll) list = list.slice(0, LIMIT);
   $('#hits').textContent = total > list.length ? t('hitsMore', { n: total, m: list.length }) : t('hits', { n: total });
   let last = '';
-  $('#opts').innerHTML = list.map((r) => {
+  patch($('#opts'), list.map((r) => {
     const ch = changed(r), d = S.defs[r.key], g = `${r.scope === 'print' ? r.page : L(CATS.find((c) => c[0] === r.scope)[1])}, ${r.group || r.page}`;
     const head = g === last ? '' : `<h3>${esc(g)}</h3>`;
     last = g;
     const tip = tr(d.tooltip ?? ''), wide = d.multiline || d.code;
     return `${head}<div class="opt${ch ? ' is-changed' : ''}${wide ? ' is-wide' : ''}"><div><label for="o-${r.key}">${esc(r.label)}</label>${tip ? `<button type="button" class="why" data-why="${r.key}" aria-expanded="false" aria-label="${esc(r.label)} ${t('explain')}">?</button>` : ''}${ch ? `<br><button type="button" class="btn-text" data-reset="${r.key}" data-scope="${r.scope}">${t('reset', { v: esc(show(r.key, S.base[r.scope][r.key])) })}</button>` : `<small>${r.key}</small>`}</div>${field(r)}</div>`;
   }).join('') + (total > list.length ? `<button type="button" class="btn more-rows" data-showall>${t('hits', { n: total })}</button>` : '')
-    || `<div class="no-hit"><p>${t('noHit')}</p>${q ? `<button type="button" class="btn" data-askq>${t('askInstead', { q: esc(q) })}</button>` : ''}</div>`;
+    || `<div class="no-hit"><p>${t('noHit')}</p>${q ? `<button type="button" class="btn" data-askq>${t('askInstead', { q: esc(q) })}</button>` : ''}</div>`);
   const dirty = changedRows().length;
   $('#setFoot').innerHTML = dirty ? `<button type="button" class="btn" data-resetall>${t('resetAll')}</button><button type="button" class="btn" data-savepreset>${t('savePreset')}</button>` : '';
   $('#setFoot').hidden = !dirty;

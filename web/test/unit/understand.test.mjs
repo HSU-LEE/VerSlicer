@@ -78,3 +78,28 @@ test('on and off belong to the word they stand with', () => {
   assert.deepEqual([en.enable_support, en.brim_type], [true, 'no_brim']);
   for (const s of ['첫 층 0.3mm로', 'first layer 0.3']) assert.deepEqual(set(s), { initial_layer_print_height: 0.3 }, s);
 });
+
+test('a sentence about a setting never resizes the model', () => {
+  const acts = (s) => (understand(s).actions ?? []).map((a) => a.type);
+  for (const s of ['출력 속도를 50%로 줄여줘', '팬 속도 30%로 줄여줘', '온도를 10% 줄여줘', '출력 시간을 절반으로 줄여줘', '벽 두께를 2mm로 줄여줘', 'reduce the print speed by 50%', 'half the infill, smaller layer height', '재료를 20% 줄여줘'])
+    assert.ok(!acts(s).some((a) => a === 'scale' || a === 'height'), `${s}: ${acts(s)}`);
+  const one = (s) => { const { type, ...rest } = understand(s).actions[0]; return rest; };
+  assert.deepEqual(one('100% bigger'), { factor: 2 });
+  assert.deepEqual(one('150% bigger'), { factor: 2.5 });
+  assert.deepEqual(one('10mm 더 크게 해줘'), { mm: 10, by: 1, axis: 'z' });
+  assert.deepEqual(one('5mm smaller'), { mm: 5, by: -1, axis: 'z' });
+  assert.deepEqual(one('높이를 50mm로 줄여줘'), { mm: 50, axis: 'z' });
+});
+
+test('refusals and double refusals', () => {
+  const plan = (s) => { const p = understand(s); return { acts: (p.actions ?? []).map((a) => a.type), set: Object.fromEntries((p.changes ?? []).map((c) => [c.key, c.to])) }; };
+  assert.ok(!plan('자르지 않고 출력해줘').acts.includes('cut'));
+  const support = (s) => plan(s).set.enable_support, brim = (s) => plan(s).set.brim_type;
+  assert.deepEqual([support('서포트 말고 브림 넣어줘'), brim('서포트 말고 브림 넣어줘')], [false, 'outer_only']);
+  assert.deepEqual([support('브림 말고 서포트 넣어줘'), brim('브림 말고 서포트 넣어줘')], [true, 'no_brim']);
+  assert.deepEqual([support('서포트 없이 브림만 넣어줘'), brim('서포트 없이 브림만 넣어줘')], [false, 'outer_only']);
+  assert.equal(support('크기 바꾸지 말고 서포트만 넣어줘'), true);
+  for (const s of ['서포트 취소해줘', '서포트 넣지 마', '서포트 쓰지 말아줘']) assert.equal(support(s), false, s);
+  for (const s of ['서포트 빼지 마', "don't turn off supports", "don't forget to add supports", '서포트 끄지 말고 그대로']) assert.notEqual(support(s), false, s);
+  assert.equal(plan("don't disable ironing").set.ironing_type, 'top');
+});

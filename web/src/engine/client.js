@@ -20,7 +20,7 @@ export class Engine extends EventTarget {
     this.#worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.#worker.onmessage = ({ data }) => this.#receive(data);
     this.#worker.onerror = (e) => this.#failAll(new EngineError(e.message || 'worker failed', 'crashed'));
-    const { module, version } = await this.send('start', { base: this.#base, wasmModule: this.#module, wasmSize: this.#size, release: this.#version });
+    const { module, version } = await this.send('start', { base: this.#base, wasmModule: this.#module, wasmSize: this.#size, release: this.#version }).catch((e) => { this.stop(); throw e; }); // one that did not start never answers
     if (module) this.#module = module;
     this.started = true;
     return version;

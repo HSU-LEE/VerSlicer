@@ -29,6 +29,30 @@ export const S = {
   feedback: null, theme: document.documentElement.dataset.theme,
 };
 
+/** Puts new HTML into a box without touching the field somebody is typing in. */
+export function patch(box, html) {
+  const now = document.activeElement;
+  if (!box.contains(now) || now === box) { box.innerHTML = html; return; }
+  const next = document.createElement('div');
+  next.innerHTML = html;
+  const same = (a, b) => a.length === b.length && [...a].every((x, i) => x.nodeName === b[i].nodeName);
+  const sync = (old, fresh) => {
+    if (old.nodeType !== 1 || !old.contains(now)) { if (!old.isEqualNode(fresh)) old.replaceWith(fresh); return; }
+    for (const { name, value } of [...fresh.attributes]) if (name !== 'value' && old.getAttribute(name) !== value) old.setAttribute(name, value);
+    if (old === now) {
+      if (old.nodeName === 'BUTTON') old.innerHTML = fresh.innerHTML;
+      else if ('value' in old && old.dataset.sent === old.value) { old.value = fresh.value; old.dataset.sent = old.value; } // done typing: show what was really set
+      return;
+    }
+    if (!same(old.childNodes, fresh.childNodes)) { old.replaceWith(fresh); return; }
+    const pairs = [...old.childNodes].map((o, i) => [o, fresh.childNodes[i]]);
+    for (const [o, f] of pairs) sync(o, f);
+  };
+  if (!same(box.childNodes, next.childNodes)) { box.innerHTML = html; return; }
+  const pairs = [...box.childNodes].map((o, i) => [o, next.childNodes[i]]);
+  for (const [o, f] of pairs) sync(o, f);
+}
+
 export const hasModel = () => S.objects.some((o) => o.instances.some((i) => i.plate === S.plate));
 export const first = (v) => (Array.isArray(v) ? v[0] : v);
 export const nozzle = () => S.es?.printer.nozzles?.[0] ?? 0.4;

@@ -1,5 +1,5 @@
 // Everything the page shows, drawn from the shared state. No engine calls here.
-import { $, $$, S, esc, first, hasModel, icon, isMac, nozzle, phone } from './state.js';
+import { $, $$, S, esc, first, hasModel, icon, isMac, nozzle, patch, phone } from './state.js';
 import { L, TEXT, WARNINGS, lang, t, tr, trMessage } from './i18n.js';
 import { BRIMS, PURPOSES, SPOKEN, SUPPORTS, brimWord, layerWord, num, ownKeys, purposeNote, purposeOptions, ro, sameValue, supportWord } from './words.js';
 import { changedRows, labelOf, renderSettings, show } from './settings.js';
@@ -82,14 +82,14 @@ export function filamentRows(query) {
 export const popContent = {
   printer() {
     const cur = S.printers.find((p) => p.model === S.printer?.model && p.vendor === S.printer?.vendor);
-    const plates = S.defs.curr_bed_type, showPlates = S.printerReady && plates && (S.es.printer.bbl || String(S.cfg.printer.support_multi_bed_types) === '1');
+    const plates = S.defs.curr_bed_type, showPlates = S.printerReady && plates && S.es.printer.multi_beds;
     return `${S.printerReady && cur ? `<div class="pop-row">${cur.variants.length > 1 ? `<div class="seg seg-wrap" role="group">${cur.variants.map((v) => `<button type="button" data-variant="${esc(v.preset)}" aria-pressed="${v.preset === S.printer.preset}">${esc(t('nozzle', { n: v.nozzle }))}</button>`).join('')}</div>` : ''}${showPlates ? `<label class="line">${t('plateType')}<select id="bedType">${plates.values.map((v, i) => `<option value="${esc(v)}" ${v === S.es.bed_type ? 'selected' : ''}>${esc(tr(plates.labels[i]))}</option>`).join('')}</select></label>` : ''}</div>` : ''}
       <div class="search">${icon('search')}<label class="sr" for="pq">${t('findPrinter')}</label><input id="pq" type="search" autocomplete="off" placeholder="${t('findPrinter')}"></div><ul id="popList">${printerRows('')}</ul>`;
   },
   filament() {
     const n = S.es.filaments.length;
     return `<div class="pop-row">${n > 1 ? `<div class="seg seg-wrap" role="group">${S.es.filaments.map((_, i) => `<button type="button" data-slot="${i}" aria-pressed="${i === S.slot}"><i class="swatch" style="background:${esc(S.es.colors[i].slice(0, 7))}"></i>${i + 1}</button>`).join('')}</div>` : ''}
-      <div class="line"><label>${t('color')} <input type="color" id="filamentColor" value="${esc(S.es.colors[S.slot].slice(0, 7))}"></label><span><button type="button" class="btn-text" data-addfilament>${t('addFilament')}</button>${n > 1 ? ` <button type="button" class="btn-text" data-dropfilament>${t('removeFilament')}</button>` : ''}</span></div></div>
+      <div class="line"><label>${t('color')} <input type="color" id="filamentColor" value="${esc(S.es.colors[S.slot].slice(0, 7))}"></label><span>${n < S.es.printer.max_filaments ? `<button type="button" class="btn-text" data-addfilament>${t('addFilament')}</button>` : ''}${n > 1 ? ` <button type="button" class="btn-text" data-dropfilament>${t('removeFilament')}</button>` : ''}</span></div></div>
       <div class="search">${icon('search')}<label class="sr" for="fq">${t('findFilament')}</label><input id="fq" type="search" autocomplete="off" placeholder="${t('findFilament')}"></div><ul id="popList">${filamentRows('')}</ul>`;
   },
   purpose: () => `<ul>${Object.entries(PURPOSES).map(([id, p]) => `<li><button type="button" data-purpose="${id}" aria-pressed="${S.purpose === id}">${L(p.name)}<small>${p.note ? L(p.note) : esc(purposeNote(S.purposes[id]?.options ?? {}, lang.index))}</small></button></li>`).join('')}</ul>`,
@@ -106,8 +106,8 @@ const tree = ['트리 서포트 세우기', 'Add tree supports'];
 export const SPOT = {
   too_big: { text: ['플레이트보다 커서 이대로는 출력할 수 없습니다.', 'It is larger than the plate and cannot print as it is.'], fix: ['플레이트에 맞게 줄이기', 'Scale it to fit'], act: { type: 'fit' }, at: 'top' },
   steep_overhangs: { text: ['아래가 비어 있는 면이 있습니다. 받쳐 주지 않으면 처지거나 실패합니다.', 'Some surfaces hang over empty space. Without support they sag or fail.'], fix: tree, set: { enable_support: true, support_type: 'tree(auto)' }, alt: { fix: ['다르게 눕히기', 'Turn it over'], act: { type: 'orient' } }, done: ['떠 있는 면은 서포트가 받칩니다.', 'Supports will hold the overhangs.'], handled: (c) => String(c.enable_support) === '1', at: 'overhang' },
-  small_base: { text: ['바닥에 닿는 부분이 좁아 출력 중에 떨어질 수 있습니다.', 'Only a small part touches the plate, so it can come loose.'], fix: ['5 mm 브림 두르기', 'Add a 5 mm brim'], set: { brim_type: 'outer_only', brim_width: 5 }, done: ['브림이 바닥을 잡아 줍니다.', 'A brim will hold the base down.'], handled: (c) => brimWord(c).id !== 'none', at: 'base' },
-  may_tip_over: { text: ['키가 크고 바닥이 좁아 출력 중에 흔들릴 수 있습니다.', 'It is tall on a narrow base and may wobble while printing.'], fix: ['5 mm 브림 두르기', 'Add a 5 mm brim'], set: { brim_type: 'outer_only', brim_width: 5 }, done: ['브림이 흔들림을 줄여 줍니다.', 'A brim steadies it.'], handled: (c) => brimWord(c).id !== 'none', at: 'base' },
+  small_base: { text: ['바닥에 닿는 부분이 좁아 출력 중에 떨어질 수 있습니다.', 'Only a small part touches the plate, so it can come loose.'], fix: ['5 mm 브림 두르기', 'Add a 5 mm brim'], set: { brim_type: 'outer_only', brim_width: 5 }, done: ['브림이 바닥을 잡아 줍니다.', 'A brim will hold the base down.'], handled: (c) => !['none', 'auto'].includes(brimWord(c).id), at: 'base' },
+  may_tip_over: { text: ['키가 크고 바닥이 좁아 출력 중에 흔들릴 수 있습니다.', 'It is tall on a narrow base and may wobble while printing.'], fix: ['5 mm 브림 두르기', 'Add a 5 mm brim'], set: { brim_type: 'outer_only', brim_width: 5 }, done: ['브림이 흔들림을 줄여 줍니다.', 'A brim steadies it.'], handled: (c) => !['none', 'auto'].includes(brimWord(c).id), at: 'base' },
   thin_parts: { text: ['얇은 부분이 있어 부러지기 쉽습니다.', 'It has thin parts that can snap.'], fix: ['벽을 4겹으로', 'Use 4 walls'], set: { wall_loops: 4 }, done: ['벽을 늘려 얇은 곳을 보강했습니다.', 'More walls strengthen the thin parts.'], handled: (c) => num(c.wall_loops) >= 4, at: 'top' },
   tiny_details: { text: ['작은 모델이라 세부가 뭉개질 수 있습니다.', 'It is small, so fine details can blur.'], fix: ['층을 더 얇게', 'Use finer layers'], set: () => ({ layer_height: Number((nozzle() * 0.3).toFixed(2)) }), done: ['얇은 층으로 세부를 살립니다.', 'Finer layers keep the details.'], handled: (c) => num(c.layer_height) <= nozzle() * 0.35, at: 'top' },
   open_mesh: { text: ['모델 표면에 구멍이 있습니다. 속이 비거나 벽이 빠질 수 있습니다.', 'The surface has holes. Walls or infill may go missing.'], fix: ['구멍 메우기', 'Repair it'], act: { type: 'repair' }, at: 'top' },
@@ -185,20 +185,32 @@ function errorCard() {
   return `<div class="alert" role="alert"><strong>${t('errT')}</strong>${text}${e.key && S.defs[e.key] ? ` <button type="button" class="btn-text" data-goto="${esc(e.key)}">${t('showSetting')}</button>` : ''}</div>${fixes.map(([id, label]) => `<button type="button" class="btn" data-errfix="${id}">${label}</button>`).join('')}`;
 }
 
+const size = (area) => { const span = (k) => { const v = area.map((p) => p[k]); return Math.round(Math.max(...v) - Math.min(...v)); }; return { w: span(0), d: span(1) }; };
+/** Is there a result, and of the plate on show? */
+export const hasResult = () => Boolean(S.result) && S.result.plate === S.plate;
 export function footer() {
-  const ready = S.printerReady && hasModel(), fresh = S.result && !S.stale;
+  const ready = S.printerReady && hasModel(), fresh = hasResult() && !S.stale;
   let run = '', note = '', alert = '';
   if (S.phase === 'slicing') {
-    run = `<div class="run"><div class="run-row"><span>${esc(tr(S.progress.text)) || t('slice')}</span><button type="button" class="btn-text" data-cancel>${t('cancel')}</button></div><div class="bead" role="progressbar" aria-valuenow="${S.progress.percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${t('slice')}"><i style="width:${S.progress.percent}%"></i></div></div>`;
+    const bars = $$('.run'); // moving on: the Cancel button must not be swapped under somebody's finger
+    if (bars.length === 2) {
+      for (const b of bars) {
+        $('span', b).textContent = tr(S.progress.text) || t('slice');
+        $('.bead', b).setAttribute('aria-valuenow', S.progress.percent);
+        $('.bead i', b).style.width = `${S.progress.percent}%`;
+      }
+      return;
+    }
+    run =`<div class="run"><div class="run-row"><span>${esc(tr(S.progress.text)) || t('slice')}</span><button type="button" class="btn-text" data-cancel>${t('cancel')}</button></div><div class="bead" role="progressbar" aria-valuenow="${S.progress.percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${t('slice')}"><i style="width:${S.progress.percent}%"></i></div></div>`;
   } else {
     if (S.phase === 'error') alert = errorCard();
     else if (S.wantSlice) note = t('queued');
     else if (!S.printerReady && !S.busy) note = t('needPrinter');
     else if (!hasModel()) note = t('needModel');
+    else if (!hasResult()) note = t('before');
     else if (S.stale) note = t('stale');
-    else if (!S.result) note = t('before');
     run = fresh ? `<button type="button" class="btn btn-go" data-export ${S.result.outside ? 'disabled' : ''}>${t(S.es.printer.bbl ? 'outBbl' : 'outGcode')}</button>`
-      : `<button type="button" class="btn btn-go" data-slice ${(ready || (hasModel() && !S.engineReady)) && !S.wantSlice && !S.busy ? '' : 'disabled'}>${t(S.result ? 'reslice' : 'slice')}</button>`;
+      : `<button type="button" class="btn btn-go" data-slice ${(ready || (hasModel() && !S.engineReady)) && !S.wantSlice && !S.busy ? '' : 'disabled'}>${t(hasResult() ? 'reslice' : 'slice')}</button>`;
   }
   $('#foot').innerHTML = `${alert}${note ? `<p class="estimate">${note}</p>` : ''}${run}`;
   $('#dock').innerHTML = `${alert}${S.phase === 'slicing' ? '' : `<button type="button" class="mini" data-open="assistant">${icon('chat')}${t('aiTitle')}</button><button type="button" class="mini" data-open="settings">${icon('sliders')}${L(['설정', 'Settings'])}</button>`}${run}`;
@@ -240,7 +252,7 @@ export function objects() {
   const here = S.objects.filter((o) => o.instances.some((i) => i.plate === S.plate)), sel = S.selected?.[0]?.object, many = S.es?.filaments.length > 1;
   const slots = (now, attr, inherit) => (many ? `<select ${attr} aria-label="${t('pFilament')}">${inherit ? `<option value="0" ${now ? '' : 'selected'}>${t('forAll')}</option>` : ''}${S.es.filaments.map((_, i) => `<option value="${i + 1}" ${now === i + 1 ? 'selected' : ''}>${t('filamentNo', { n: i + 1 })}</option>`).join('')}</select>` : '');
   const kinds = [['part', 'part'], ['modifier', 'pModifier'], ['negative', 'pNegative'], ['support_blocker', 'pBlocker'], ['support_enforcer', 'pEnforcer']];
-  $('#objList').innerHTML = `${here.map((o) => {
+  patch($('#objList'), `${here.map((o) => {
     const on = o.id === sel, copies = o.instances.filter((i) => i.plate === S.plate).length;
     return `<section class="obj${on ? ' is-on' : ''}"><div class="obj-head"><button type="button" class="obj-name" data-pickobj="${o.id}" aria-expanded="${on}">${esc(o.name)}${copies > 1 ? ` × ${copies}` : ''}</button>${slots(o.extruder, `data-objslot="${o.id}"`)}</div>${on ? `
       <label class="line">${t('rename')}<input data-rename="${o.id}" value="${esc(o.name)}" autocomplete="off"></label>
@@ -251,7 +263,7 @@ export function objects() {
       ${S.plates.length > 1 ? `<label class="line">${t('moveTo')}<select data-toplate="${o.id}">${S.plates.map((_, i) => `<option value="${i}" ${i === S.plate ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>` : ''}` : ''}</section>`;
   }).join('')}
     <section class="obj-more"><h3>${t('shapes')}</h3><div class="obj-tools">${['cube', 'cylinder', 'sphere', 'cone'].map((k) => `<button type="button" class="btn" data-shape="${k}">${t(k)}</button>`).join('')}</div>
-    <h3>${t('moveTo')}</h3><div class="obj-tools"><button type="button" class="btn" data-addplate>${t('addPlate')}</button>${S.plates.length > 1 ? `<button type="button" class="btn" data-delplate>${t('delPlate')}</button>` : ''}</div></section>`;
+    <h3>${t('moveTo')}</h3><div class="obj-tools"><button type="button" class="btn" data-addplate>${t('addPlate')}</button>${S.plates.length > 1 ? `<button type="button" class="btn" data-delplate>${t('delPlate')}</button>` : ''}</div></section>`);
 }
 
 const TOOLS = [['move', 'tMove', 'M'], ['rotate', 'tRotate', 'R'], ['scale', 'tScale', 'S'], ['flat', 'tFlat', 'F'], ['cut', 'tCut', 'C'], ['paint', 'tPaint', 'P'], ['arrange', 'tArrange', 'A'], ['objects', 'tObjects', 'O'], ['trash', 'tDelete', isMac ? '⌫' : 'Del']];
@@ -265,7 +277,7 @@ export function tools(box) {
   const size = box ? box.max.map((m, i) => m - box.min[i]) : [0, 0, 0], mid = box ? box.max.map((m, i) => (m + box.min[i]) / 2) : [0, 0, 0];
   const three = (attr, values, count = 3) => ['X', 'Y', 'Z'].slice(0, count).map((a, i) => `<label class="axis">${a}<input inputmode="decimal" ${attr}="${i}" value="${values[i]}"></label>`).join('');
   const f = (v) => Number(v.toFixed(2));
-  $('#toolPanel').innerHTML = {
+  const panel = $('#toolPanel'), html = {
     move: () => `<strong>${t('posMm')}</strong><div class="axes">${three('data-pos', mid.map(f), 2)}</div><div class="obj-tools"><button type="button" class="btn" data-act="center">${t('center')}</button></div>`,
     rotate: () => `<strong>${t('rotDeg')}</strong><div class="axes">${three('data-rot', [0, 0, 0])}</div><div class="obj-tools">${['X', 'Y', 'Z'].map((a, i) => `<button type="button" class="btn" data-turn="${i}">${a} 90°</button>`).join('')}<button type="button" class="btn" data-act="orient">${t('autoFlat')}</button></div>`,
     scale: () => `<strong>${t('sizeMm')}</strong><div class="axes">${three('data-size', size.map(f))}</div><label class="tick"><input type="checkbox" id="keepRatio" ${S.keepRatio ? 'checked' : ''}><span>${t('keepRatio')}</span></label><div class="obj-tools"><label class="axis">%<input inputmode="decimal" data-percent value="100"></label><button type="button" class="btn" data-act="fit">${t('fitBed')}</button><button type="button" class="btn" data-act="mirror">${t('mirror')}</button></div>`,
@@ -278,6 +290,7 @@ export function tools(box) {
         <label class="line">${t('brush')}<input type="range" id="brush" min="0.4" max="12" step="0.2" value="${p.radius}"></label><label class="tick"><input type="checkbox" id="brushFill" ${p.shape === 'fill' ? 'checked' : ''}><span>${t('brushFill')}</span></label><button type="button" class="btn" data-act="clearpaint">${t('paintClear')}</button>`;
     },
   }[S.tool]();
+  if (panel.dataset.tool === S.tool) patch(panel, html); else { panel.innerHTML = html; panel.dataset.tool = S.tool; }
 }
 
 // ---- whole page ---------------------------------------------------------------------------------
@@ -305,7 +318,7 @@ export function render(stageInfo) {
   $('.all-settings').hidden = S.panel === 'settings' || !S.printerReady;
   $('#undo').disabled = !S.es?.undo || S.phase === 'slicing';
   $('#redo').disabled = !S.es?.redo || S.phase === 'slicing';
-  for (const b of $$('[data-view]')) { b.setAttribute('aria-pressed', b.dataset.view === S.view); b.disabled = b.dataset.view === 'preview' && !S.result; }
+  for (const b of $$('[data-view]')) { b.setAttribute('aria-pressed', b.dataset.view === S.view); b.disabled = b.dataset.view === 'preview' && !hasResult(); }
   $('#fileName').textContent = has ? S.fileName : '';
   const sel = stageInfo?.box, count = S.objects.reduce((a, o) => a + o.instances.filter((i) => i.plate === S.plate).length, 0);
   const title = S.selected?.length === 1 ? S.objects.find((o) => o.id === S.selected[0].object)?.name : S.selected?.length ? t('sel', { n: S.selected.length }) : count === 1 ? S.objects.find((o) => o.instances.some((i) => i.plate === S.plate))?.name : t('ofModels', { n: count });
@@ -319,7 +332,7 @@ export function render(stageInfo) {
         : S.noWebgl ? `<strong>${t('noglT')}</strong><span>${t('noglD')}</span>` : '';
   note.hidden = !note.innerHTML;
   note.classList.toggle('is-low', !$('#drop').hidden);
-  $('#view').setAttribute('aria-label', has ? `${title}` : S.es ? t('plate', { w: 0, d: 0 }) : t('stage'));
+  $('#view').setAttribute('aria-label', has ? `${title}` : S.es ? t('plate', size(S.es.printer.area)) : t('stage'));
   const plates = $('#plates');
   plates.hidden = S.plates.length < 2 || S.view === 'preview';
   plates.innerHTML = S.plates.map((n, i) => `<button type="button" data-plate="${i}" aria-pressed="${i === S.plate}" title="${esc(n || t('plateN', { n: i + 1 }))}">${i + 1}</button>`).join('');

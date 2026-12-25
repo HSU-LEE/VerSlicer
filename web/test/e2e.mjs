@@ -399,6 +399,7 @@ const tests = {
     const other = await state(page, () => [...document.querySelectorAll('#pop [data-process]')].find((b) => b.getAttribute('aria-pressed') !== 'true').dataset.process);
     await page.locator(`#pop [data-process="${other}"]`).click();
     await page.waitForFunction((n) => window.verslicer.state.es.print === n, other);
+    await page.waitForFunction(() => window.verslicer.state.cfg.print.wall_loops === '4' && window.verslicer.state.cfg.print.enable_support === '1', undefined, { timeout: 10_000 }).catch(() => {}); // the preset comes first, then what was changed by hand
     assert.deepEqual(await state(page, () => [window.verslicer.state.cfg.print.enable_support, window.verslicer.state.cfg.print.wall_loops]), ['1', '4']);
     step('another layer height keeps the other settings');
     await page.context().close();
@@ -511,6 +512,113 @@ const tests = {
     await old.context().close();
   },
 
+  // What a second review found.
+  async again() {
+    const page = await visit({ locale: 'en-US', serviceWorkers: 'block' });
+    await choose(page, 'Bambu Lab A1 mini');
+    // a project with its own filament survives cancel, and its unknown printer does not take over
+    const project = await page.evaluate(async () => {
+      const { engine, state } = window.verslicer, pick = (a) => state.presets.filament.find((f) => f.compatible && f.alias === a).name;
+      await engine.call('snapshot');
+      await engine.call('set_filament_count', { count: 2 });
+      await engine.call('select_filament', { slot: 1, name: pick('Bambu PETG HF') });
+      await engine.call('set_options', { scope: 'filament', values: { nozzle_temperature: 262 }, index: 0 });
+      await engine.call('save_preset', { scope: 'filament', name: 'Only here', slot: 1 });
+      const { object } = await engine.call('add_shape', { kind: 'cube', size: 20 });
+      await engine.call('set_object_options', { object, values: { extruder: 2 } });
+      const known = [...await engine.send('exportFile', { command: 'export_3mf', path: '/work/x.3mf', args: { gcode: false } })];
+      await engine.call('set_options', { scope: 'printer', values: { printer_model: 'Workshop CoreXY' } });
+      const foreign = [...await engine.send('exportFile', { command: 'export_3mf', path: '/work/x.3mf', args: { gcode: false } })];
+      return { known, foreign };
+    });
+    await page.context().close();
+    const reader = await visit({ locale: 'en-US', serviceWorkers: 'block' });
+    await choose(reader, 'Bambu Lab A1 mini');
+    const open = async (bytes) => { await reader.locator('#file').setInputFiles({ name: 'theirs.3mf', mimeType: 'model/3mf', buffer: Buffer.from(bytes) }); await reader.locator('#infoBody [value=yes]').click(); await idle(reader); };
+    await open(project.known);
+    const spools = () => reader.evaluate(async () => (await window.verslicer.engine.call('state')).filaments);
+    const theirs = await spools();
+    assert.match(theirs[1], /^Only here/);
+    await reader.locator('#foot [data-slice]').click();
+    await reader.waitForFunction(() => window.verslicer.state.progress.percent > 0 || window.verslicer.state.phase !== 'slicing');
+    await reader.evaluate(() => document.querySelector('#foot [data-cancel]')?.click());
+    await idle(reader);
+    assert.deepEqual(await spools(), theirs);
+    await kept(reader).catch(() => {});
+    await reader.reload();
+    await reader.locator('[data-recent]').click();
+    await idle(reader);
+    assert.deepEqual(await spools(), theirs);
+    step('a project’s own filament survives cancel and reload');
+    await open(project.foreign);
+    await shows(reader, '#toast', /printer is not known/);
+    await samePrinter(reader, 'Bambu Lab A1 mini 0.4 nozzle');
+    step('a project for an unknown printer brings only its models');
+    await reader.context().close();
+
+    // files: placed models stay, what does not fit is said
+    const p = await visit({ locale: 'en-US', serviceWorkers: 'block' });
+    await choose(p, 'Bambu Lab A1 mini');
+    await add(p, cube('mine.stl'));
+    await p.evaluate(async () => { const o = window.verslicer.state.objects[0]; await window.verslicer.engine.call('transform', { object: o.id, instance: o.instances[0].id, offset: [30, 140, 10] }); });
+    await p.locator('#file').setInputFiles([cube('a.stl', 100), cube('b.stl', 100)]);
+    await p.waitForFunction(() => window.verslicer.state.objects.length === 3 && !window.verslicer.state.busy);
+    await shows(p, '#toast', /beside the plate/);
+    assert.deepEqual(await state(p, () => window.verslicer.state.objects[0].instances[0].offset.map(Math.round)), [30, 140, 10]);
+    await p.keyboard.press('Escape');
+    step('new files leave placed models alone and never hide each other');
+
+    // typing from field to field
+    await p.keyboard.press('/');
+    await p.locator('#q').fill('wall_speed');
+    await p.locator('#o-outer_wall_speed').click();
+    await p.keyboard.press('Control+a');
+    await p.keyboard.type('110');
+    await p.locator('#o-inner_wall_speed').click();
+    await p.keyboard.press('Control+a');
+    await p.keyboard.type('123', { delay: 130 });
+    await p.keyboard.press('Tab');
+    await p.waitForFunction(() => String([window.verslicer.state.cfg.print.inner_wall_speed].flat()[0]) === '123');
+    assert.equal(await state(p, () => String([window.verslicer.state.cfg.print.outer_wall_speed].flat()[0])), '110');
+    await p.keyboard.press('Escape');
+    await state(p, () => { const o = window.verslicer.state.objects[0]; window.verslicer.state.selected = [{ object: o.id, instance: o.instances[0].id }]; window.verslicer.stage.select(window.verslicer.state.selected, true); });
+    await p.locator('body').click({ position: { x: 700, y: 20 } });
+    await p.locator('[data-tool=scale]').click();
+    await p.locator('#keepRatio').uncheck();
+    await p.locator('[data-size="0"]').click();
+    await p.keyboard.press('Control+a');
+    await p.keyboard.type('30');
+    await p.keyboard.press('Tab');
+    await p.waitForTimeout(600);
+    await p.keyboard.press('Backspace');
+    await p.keyboard.type('25');
+    await p.keyboard.press('Tab');
+    await p.waitForFunction(() => { const i = window.verslicer.state.objects[0].instances[0]; return Math.round(i.max[0] - i.min[0]) === 30 && Math.round(i.max[1] - i.min[1]) === 25; });
+    assert.equal(await state(p, () => window.verslicer.state.objects.length), 3);
+    step('numbers can be typed from field to field');
+
+    // engine lost while offline, then "Try again"
+    await kept(p).catch(() => {});
+    await p.route('**/engine/verslicer.js*', (r) => r.abort());
+    await p.locator('#toast').evaluate((e) => { e.hidden = true; });
+    await state(p, () => { const e = window.verslicer.engine, call = e.call.bind(e); e.call = (name, args) => (name === 'arrange' ? Promise.reject(Object.assign(new Error('Aborted()'), { code: 'crashed' })) : call(name, args)); });
+    await p.locator('[data-tool=arrange]').click();
+    await p.locator('[data-retry]').waitFor();
+    await state(p, () => { delete window.verslicer.engine.call; });
+    await p.unroute('**/engine/verslicer.js*');
+    await p.locator('[data-retry]').click();
+    await p.waitForFunction(() => !window.verslicer.state.busy && !window.verslicer.state.engineError);
+    assert.equal((await p.evaluate(() => window.verslicer.engine.call('objects'))).objects.length, 3);
+    step('"Try again" brings the job back into the new engine');
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => document.activeElement.blur());
+    await p.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ㄱ', code: 'KeyR', bubbles: true })));
+    assert.equal(await state(p, () => window.verslicer.state.tool), 'rotate');
+    step('shortcuts work with the Korean input source');
+    await p.context().close();
+  },
+
   async phone() {
     const page = await visit({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await page.locator('.word[data-word=printer]').tap();
@@ -531,6 +639,34 @@ const tests = {
     await page.waitForTimeout(300);
     await shot(page, '16-phone-settings');
     step('phone: choose, slice, preview, settings');
+    await page.locator('#settings [data-close]').first().tap();
+    for (const width of [360, 375, 412]) for (const language of ['ko', 'en']) {
+      await page.setViewportSize({ width, height: 780 });
+      if (await page.evaluate(() => document.documentElement.lang) !== language) await page.locator('#lang').tap();
+      await page.waitForTimeout(100);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} px, ${language}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#dock [data-view=prepare], [data-view=prepare]').first().tap();
+    await page.locator('[data-tool=paint]').tap();
+    await page.waitForTimeout(300);
+    await shot(page, '17-phone-paint');
+    const [x, y] = await page.evaluate(() => { const i = window.verslicer.state.objects[0].instances[0], [a, b] = window.verslicer.stage.project([(i.min[0] + i.max[0]) / 2, (i.min[1] + i.max[1]) / 2, i.max[2] * 0.6]), r = document.querySelector('#view').getBoundingClientRect(); return [r.left + a, r.top + b]; });
+    assert.equal(await page.evaluate(([a, b]) => document.elementFromPoint(a, b)?.id, [x, y]), 'view', 'the model is not covered');
+    // two fingers zoom, one paints
+    const touch = await page.context().newCDPSession(page), at = (n) => [{ x: x - n, y, id: 1 }, { x: x + n, y, id: 2 }];
+    const far = () => page.evaluate(() => { const s = window.verslicer.stage; return s.camera.position.distanceTo(s.orbit.target); });
+    const before = await far();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(10).slice(0, 1) });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(10) });
+    for (const n of [20, 40, 60]) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(n) });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(500);
+    assert.ok(await far() < before * 0.8, 'pinching zooms');
+    assert.ok(!await page.evaluate(() => window.verslicer.state.objects[0].volumes[0].painted.support), 'pinching does not paint');
+    await page.touchscreen.tap(x, y);
+    await page.waitForFunction(() => window.verslicer.state.objects[0].volumes[0].painted.support);
+    step('phone: fits narrow screens, paints with one finger, zooms with two');
     await page.context().close();
   },
 };

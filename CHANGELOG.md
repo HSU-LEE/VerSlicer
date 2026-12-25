@@ -19,6 +19,8 @@
 - The VFA calibration test is back in the menu.
 - 749 lost translations recovered.
 - RH3D and Wanhao printer profiles can slice again.
+- Binary STL files with round sizes and empty normals are no longer refused as damaged.
+- Slicing no longer crashes with a smooth timelapse when only one of several filaments is used (printers other than Bambu Lab).
 - A project with more filaments than its printer has nozzles keeps all of them. Before, printers without a filament changer lost every filament after the first.
 
 ## 3.2.2

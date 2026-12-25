@@ -314,14 +314,24 @@ export class Stage extends EventTarget {
   }
   #pointer() {
     let down = null, painting = false;
+    const fingers = new Set();
+    const lift = (e) => fingers.delete(e.pointerId);
+    for (const type of ['pointerup', 'pointercancel']) this.canvas.addEventListener(type, lift, { capture: true });
+    // A second finger means zoom, not paint. The orbit control missed the first one: tell it again.
+    const pinch = (e, first) => { painting = false; this.orbit.enabled = true; this.dispatchEvent(new Event('paintcancel')); this.canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: first.pointerId, pointerType: 'touch', clientX: first.clientX, clientY: first.clientY, button: 0, buttons: 1, isPrimary: true })); };
+    let first = null;
     this.canvas.addEventListener('pointerdown', (e) => {
-      down = [e.clientX, e.clientY];
-      if (this.tool === 'paint' && e.button === 0 && !this.#busy()) {
+      if (!e.isTrusted) return; // our own, for the orbit control
+      if (e.pointerType === 'touch') fingers.add(e.pointerId);
+      if (painting && fingers.size > 1) { pinch(e, first); return; }
+      down = fingers.size > 1 ? null : [e.clientX, e.clientY];
+      first = e;
+      if (this.tool === 'paint' && e.button === 0 && fingers.size < 2 && !this.#busy()) {
         const hit = this.#pick(e, true);
         if (hit) { painting = true; this.orbit.enabled = false; this.canvas.setPointerCapture(e.pointerId); this.dispatchEvent(new Event('paintstart')); this.#stroke(hit); }
       }
     }, { capture: true });
-    this.canvas.addEventListener('pointermove', (e) => { if (painting) { const hit = this.#pick(e, true); if (hit) this.#stroke(hit); } });
+    this.canvas.addEventListener('pointermove', (e) => { if (painting) { first = e; const hit = this.#pick(e, true); if (hit) this.#stroke(hit); } });
     const finish = () => { if (painting) { painting = false; this.orbit.enabled = true; this.dispatchEvent(new Event('paintend')); } };
     this.canvas.addEventListener('pointercancel', finish);
     this.canvas.addEventListener('pointerup', (e) => {

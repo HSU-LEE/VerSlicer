@@ -1,5 +1,6 @@
 // Defects found in review, each as the shortest way to hit it. Every one printed or lost something wrong.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,21 @@ async function start(preset, vendor = 'BBL') {
   const filament = (alias) => call('presets').filament.find((f) => f.compatible && f.alias === alias).name;
   const header = (key) => new RegExp(`^; ${key} = (.*)$`, 'm').exec(m.FS.readFile('/work/plate.gcode', { encoding: 'utf8' }))?.[1];
   return { m, call, filament, header };
+}
+// 3MF files are ZIP archives: python reads and writes them, node has no such tool of its own.
+const python = (script, input) => { const r = spawnSync('python3', ['-I', '-c', script], { input, maxBuffer: 1 << 28 }); assert.equal(r.status, 0, String(r.stderr)); return r.stdout; };
+const unzip = async (bytes, name) => python(`import sys,io,zipfile;sys.stdout.buffer.write(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read(${JSON.stringify(name)}))`, bytes).toString();
+async function rezip(bytes, edits, added) {
+  const files = { ...added };
+  for (const [name, edit] of Object.entries(edits)) files[name] = edit(await unzip(bytes, name));
+  return new Uint8Array(python(`import sys,io,json,zipfile
+new=json.loads(${JSON.stringify(JSON.stringify(files))})
+old=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()));out=io.BytesIO()
+with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
+  for n in old.namelist():
+    if n not in new: z.writestr(n,old.read(n))
+  for n,t in new.items(): z.writestr(n,t)
+sys.stdout.buffer.write(out.getvalue())`, bytes));
 }
 const cube = (e, size, extruder, at) => {
   const { object } = e.call('add_shape', { kind: 'cube', size });
@@ -131,11 +147,123 @@ const wanted = process.argv[2], cases = {
     assert.throws(() => e.call('set_object_options', { object, values: { layer_height: 0 } }), /invalid value/);
     slice(e);
   },
+  async 'every brand heats its own plate and uses its own profile'() {
+    for (const [printer, vendor, bed] of [['Prusa MK4S 0.4 nozzle', 'Prusa', 60], ['Voron 2.4 350 0.4 nozzle', 'Voron', 55], ['Snapmaker U1 (0.4 nozzle)', 'Snapmaker', 55], ['Creality Ender-3 V3 0.4 nozzle', 'Creality', 55], ['Anycubic Kobra X 0.4 nozzle', 'Anycubic', null]]) {
+      const e = await start(printer, vendor);
+      assert.notEqual(e.call('state').print, 'Default Setting', printer);
+      cube(e, 10, 1);
+      slice(e);
+      if (bed) assert.equal(e.header('hot_plate_temp_initial_layer') && Number(first(e.header('hot_plate_temp_initial_layer').split(','))), bed, printer);
+      const heat = Math.max(...[...e.m.FS.readFile('/work/plate.gcode', { encoding: 'utf8' }).split('EXECUTABLE_BLOCK_START').at(-1).matchAll(/^(?:M1[49]0 .*?S|.*\bBED=)(\d+)/gm)].map((m) => Number(m[1])));
+      if (bed) assert.equal(heat, bed, `${printer} heats to ${heat}`);
+    }
+  },
+  async 'the prime tower has room for its cone and keeps off small excluded areas'() {
+    for (const [printer, vendor] of [['Sovol SV06 0.4 nozzle', 'Sovol'], ['Elegoo Neptune 3 Pro 0.4 nozzle', 'Elegoo'], ['Qidi X-Max 4 0.4 nozzle', 'Qidi'], ['Snapmaker A250 Dual (0.4 nozzle)', 'Snapmaker']]) {
+      const e = await start(printer, vendor);
+      e.call('set_filament_count', { count: 2 });
+      e.call('set_options', { scope: 'print', values: { enable_prime_tower: true } });
+      for (const extruder of [1, 2]) { const object = cube(e, 20, extruder), [o] = e.call('objects').objects.filter((x) => x.id === object); e.call('transform', { object, instance: o.instances[0].id, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, 30, 1] }); }
+      e.call('arrange');
+      const r = slice(e);
+      assert.ok(r.wipe_tower && !r.outside, printer);
+      assert.deepEqual(r.warnings.filter((w) => /tower|conflict/.test(w.text)), [], printer);
+    }
+  },
+  async 'never more filaments than tools'() {
+    const e = await start('Snapmaker U1 (0.4 nozzle)', 'Snapmaker');
+    assert.equal(e.call('state').printer.max_filaments, 4);
+    e.call('set_filament_count', { count: 5 });
+    assert.equal(e.call('state').filaments.length, 4);
+  },
+  async 'a smooth timelapse with one filament does not stop the engine'() {
+    const e = await start('Creality Ender-3 V3 0.4 nozzle', 'Creality');
+    e.call('set_filament_count', { count: 2 });
+    e.call('set_options', { scope: 'print', values: { enable_prime_tower: true, timelapse_type: '1' } });
+    cube(e, 15, 1);
+    slice(e);
+  },
+  async 'a print one nozzle cannot reach is not offered'() {
+    const e = await start('Bambu Lab H2D 0.4 nozzle');
+    const object = cube(e, 20), [o] = e.call('objects').objects;
+    e.call('transform', { object, instance: o.instances[0].id, matrix: [17, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 175, 160, 10, 1] });
+    const r = slice(e);
+    assert.ok(r.outside);
+    assert.ok(r.warnings.some((w) => w.text === 'nozzle_cannot_reach'));
+  },
+  async 'the print file names its printer and filaments'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle');
+    cube(e, 15, 1);
+    slice(e);
+    e.call('export_3mf', { path: '/work/out.gcode.3mf', gcode: true });
+    const info = await unzip(e.m.FS.readFile('/work/out.gcode.3mf'), 'Metadata/slice_info.config');
+    assert.match(info, /printer_model_id" value="C12"/);
+    assert.match(info, /tray_info_idx="GFA00"/);
+  },
+  async 'a project keeps its own filaments, purge volumes, pauses and plate settings'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle');
+    e.call('set_filament_count', { count: 2 });
+    e.call('select_filament', { slot: 1, name: e.filament('Bambu PETG HF') });
+    e.call('set_options', { scope: 'filament', values: { nozzle_temperature: 262 }, index: 0 });
+    e.call('save_preset', { scope: 'filament', name: 'Only here', slot: 1 });
+    e.call('set_options', { scope: 'project', values: { flush_volumes_matrix: '0,111,222,0', flush_multiplier: '0.5', curr_bed_type: 'Textured PEI Plate' } });
+    cube(e, 15, 1); e.call('add_plate'); cube(e, 25, 2);
+    e.call('export_3mf', { path: '/work/own.3mf', gcode: false });
+    // As another program writes it: plate 1 on another plate type with a pause, plate 2 by object and as a vase.
+    const file = await rezip(e.m.FS.readFile('/work/own.3mf'), {
+      'Metadata/model_settings.config': (t) => { let n = 0; return t.replace(/<plate>\s*<metadata key="plater_id"[^>]*>/g, (m) => m + (n++ ? '<metadata key="spiral_mode" value="true"/><metadata key="print_sequence" value="by object"/>' : '<metadata key="bed_type" value="High Temp Plate"/>')); },
+    }, { 'Metadata/custom_gcode_per_layer.xml': '<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer><plate><plate_info id="1"/><layer top_z="10.2" type="1" extruder="1" color="" extra="magnet" gcode="M400 U1"/><mode value="MultiAsSingle"/></plate></custom_gcodes_per_layer>' });
+    const f = await start('Bambu Lab P1S 0.4 nozzle'); // where "Only here" is unknown
+    let bytes = file;
+    for (let trip = 0; trip < 3; trip++) {
+      f.m.FS.writeFile('/work/own.3mf', bytes);
+      const info = f.call('load_file', { path: '/work/own.3mf', name: 'own.3mf', as_project: true, replace: true, restore: trip > 0 });
+      assert.equal(info.pauses, 1, `trip ${trip}`);
+      assert.equal(f.call('state').filaments[1], 'Only here(own.3mf)');
+      assert.deepEqual(f.call('config', { scope: 'project' }).flush_volumes_matrix.map(Number), [0, 111, 222, 0]);
+      f.call('export_3mf', { path: '/work/own.3mf', gcode: false });
+      bytes = f.m.FS.readFile('/work/own.3mf');
+    }
+    f.call('set_plate', { plate: 0 });
+    slice(f);
+    assert.equal(f.header('curr_bed_type'), 'High Temp Plate');
+    assert.match(f.m.FS.readFile('/work/plate.gcode', { encoding: 'utf8' }), /^M400 U1/m);
+    f.call('set_plate', { plate: 1 });
+    slice(f);
+    assert.deepEqual([f.header('spiral_mode'), f.header('print_sequence')], ['1', 'by object']);
+    f.call('set_options', { scope: 'print', values: { spiral_mode: false } });
+    slice(f);
+    assert.equal(f.header('spiral_mode'), '0', 'what the visitor sets wins');
+    assert.match(f.header('nozzle_temperature'), /,262$/);
+  },
+  async 'only new models are arranged, and what does not fit stands beside the plate'() {
+    const e = await start('Bambu Lab A1 mini 0.4 nozzle');
+    const placed = cube(e, 20, 1, [30, 140]), big = [cube(e, 100), cube(e, 100)];
+    const r = e.call('arrange', { only: big }), at = (id) => e.call('objects').objects.find((o) => o.id === id).instances[0];
+    assert.deepEqual(at(placed).offset.map(Math.round), [30, 140, 10]);
+    assert.equal(r.left_out, 1);
+    assert.equal(big.filter((id) => at(id).min[0] >= 180).length, 1);
+    // one after the other, as files are opened
+    const f = await start('Bambu Lab A1 mini 0.4 nozzle'), left = [];
+    for (const size of [100, 100, 100]) left.push(f.call('arrange', { only: [cube(f, size)] }).left_out);
+    assert.deepEqual(left, [0, 1, 1]);
+  },
+  async 'binary STL files are recognised by their size'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle'), corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+    for (const size of [10, 12, 20, 40, 60]) {
+      const b = Buffer.alloc(84 + 50 * faces.length);
+      b.writeUInt32LE(faces.length, 80);
+      faces.forEach((t, i) => t.forEach((c, k) => corners[c].forEach((v, j) => b.writeFloatLE(v * size, 84 + 50 * i + 12 + 12 * k + 4 * j))));
+      e.m.FS.writeFile('/work/b.stl', b);
+      assert.equal(e.call('load_file', { path: '/work/b.stl', name: 'b.stl' }).ids.length, 1, `${size} mm`);
+    }
+  },
 };
 const first = (v) => (Array.isArray(v) ? v[0] : v);
 let failed = 0;
-for (const [name, run] of Object.entries(cases)) {
-  if (wanted && !name.includes(wanted)) continue;
+const shard = /^(\d+)\/(\d+)$/.exec(wanted ?? ''); // "2/3": the second third
+for (const [i, [name, run]] of Object.entries(cases).entries()) {
+  if (shard ? i % shard[2] !== shard[1] - 1 : wanted && !name.includes(wanted)) continue;
   try { await run(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${String(e.message).slice(0, 400)}`); }
 }
 console.log(failed ? `${failed} failed` : 'REGRESSIONS OK');
