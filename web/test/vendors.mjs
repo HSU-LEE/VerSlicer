@@ -1,9 +1,10 @@
 // Slices a small part with every printer variant of every vendor, so that no bundled profile is broken on the web:
-// it slices, stays on the plate, and heats nozzle and bed before the first line.
+// it slices, stays on the plate, heats nozzle and bed before the first line, and the preview shows every layer.
 //   node test/vendors.mjs [first] [last] [name]     counts vendors
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSegments } from '../src/toolpaths.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const engineDir = process.env.VS_ENGINE_DIR ?? path.join(root, 'engine');
@@ -52,6 +53,8 @@ for (const id of ids) {
           else if (/^G1 X.*E\d*\.?\d+/.test(line) && !hot.has(tool)) throw new Error(`prints with tool ${tool}, which is cold`);
         }
       }
+      const shown = buildSegments(m.toolpaths()).zs.length, layers = Number(/^; total layer number: (\d+)/m.exec(gcode)[1]);
+      if (shown !== layers) throw new Error(`the preview shows ${shown} of ${layers} layers`);
       if (s.print === 'Default Setting') throw new Error('no print profile fits this nozzle: see NO_PROFILE in scripts/build-data.mjs');
       good++;
     } catch (e) {

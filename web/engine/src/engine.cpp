@@ -210,7 +210,7 @@ public:
         const size_t          n     = moves.size();
         std::vector<float>    pos(n * 3), width(n), height(n), feed(n), fan(n), temp(n), flow(n), time(n);
         std::vector<uint8_t>  type(n), role(n), extruder(n);
-        std::vector<uint32_t> line(n);
+        std::vector<uint32_t> line(n), layer(n);
         for (size_t i = 0; i < n; ++i) {
             const auto& m = moves[i];
             pos[3 * i] = m.position.x(); pos[3 * i + 1] = m.position.y(); pos[3 * i + 2] = m.position.z();
@@ -219,7 +219,7 @@ public:
             fan[i] = m.fan_speed; temp[i] = m.temperature; flow[i] = feed[i] * m.mm3_per_mm;
             time[i] = m.time[0];
             type[i] = uint8_t(m.type); role[i] = uint8_t(m.extrusion_role); extruder[i] = m.extruder_id;
-            line[i] = m.gcode_id;
+            line[i] = m.gcode_id; layer[i] = m.layer_id;
         }
         em::val out = em::val::object();
         auto put = [&out](const char* key, const char* ctor, const auto& v) {
@@ -231,6 +231,7 @@ public:
         put("flow", "Float32Array", flow);     put("time", "Float32Array", time);
         put("type", "Uint8Array", type);       put("role", "Uint8Array", role);
         put("extruder", "Uint8Array", extruder); put("line", "Uint32Array", line);
+        put("layer", "Uint32Array", layer);
         return out;
     }
 

@@ -10,6 +10,7 @@ import { SYMPTOMS, understand } from './understand.js';
 import { prefs, store } from './store.js';
 import { explain, indexSettings, isVector, labelOf, search } from './settings.js';
 import * as ai from './ai.js';
+import { buildSegments } from './toolpaths.js';
 import * as view from './view.js';
 
 const BASE = new URL('./', document.baseURI).href;
@@ -1219,7 +1220,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 /** The page without WebGL: same calls, nothing drawn. */
 function blindStage() {
   const target = new EventTarget(), quiet = () => undefined;
-  return new Proxy(target, { get: (o, k) => (k === 'thumbnail' ? () => null : k === 'hasMesh' ? () => true : k === 'setPaths' ? (m) => { const z = new Set(); for (let i = 1; i < m.type.length; i++) if (m.type[i] === 10) z.add(m.pos[3 * i + 2].toFixed(3)); return { layerCount: z.size, paint: quiet, travel: {}, heightOf: () => 0 }; } : ['paths', 'box', 'geometry'].includes(k) ? undefined : k in o ? (typeof o[k] === 'function' ? o[k].bind(o) : o[k]) : quiet), set: () => true });
+  return new Proxy(target, { get: (o, k) => (k === 'thumbnail' ? () => null : k === 'hasMesh' ? () => true : k === 'setPaths' ? (m) => { const { zs } = buildSegments(m); return { layerCount: zs.length, paint: quiet, travel: {}, heightOf: (l) => zs[l] ?? 0 }; } : ['paths', 'box', 'geometry'].includes(k) ? undefined : k in o ? (typeof o[k] === 'function' ? o[k].bind(o) : o[k]) : quiet), set: () => true });
 }
 function placePins() {
   const list = view.pinnedSpots();
