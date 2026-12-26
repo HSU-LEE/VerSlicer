@@ -1,0 +1,136 @@
+// What the preview shows now and every change of it. Legend, sliders, windows and the 3D drawing read `now` and S.preview and
+// draw on the event 'preview' { what: 'result' | 'layers' | 'step' | 'type' | 'visible' | 'fold' | 'gcode' | 'stats' }. No DOM.
+import { S } from '../state.js';
+import { emit, on } from '../core/bus.js';
+import { fresh } from '../core/slicing.js';
+import { Paths, readGcode } from './data.js';
+
+const P = Object.assign(S.preview, {
+  low: 0, high: 0,           // layers shown, from 0
+  hidden: new Set(), options: new Set(['seams']),
+  marker: false,             // the nozzle appears when the moves slider leaves its end for the first time
+  unfolded: false, profile: false, // position window
+  stats: false,              // "All Plates" is chosen in the plate list
+});
+export const now = {
+  result: null, plate: 0, paths: null, // null while there is no true result
+  zs: [], ends: [],          // heights of the layers and time at their end: the sliders keep them when a result gets old
+  steps: { first: 0, ends: [] },
+};
+let oneValue = 0; // the layer of the one-layer mode, kept while it is off
+
+export const lastLayer = () => Math.max(0, now.zs.length - 1);
+export const lastStep = () => Math.max(0, now.steps.ends.length - 1);
+/** The last move that is drawn, or -1. */
+export const currentMove = () => now.steps.ends[P.step] ?? -1;
+export const atEnd = () => P.step >= lastStep();
+/** A seam has no values of its own: other views show the move before it (GCodeViewer.cpp:325). */
+export const shownMove = () => { const i = currentMove(); return i > 0 && P.type !== 'FeatureType' && now.paths?.moves.type[i] === 3 ? i - 1 : i; };
+const tell = (what) => emit('preview', { what });
+
+/** Counts the steps again. to: 'end' (or the start, when it was there), or null: stay on the same move. */
+function count(to) {
+  const move = currentMove(), start = P.step === 0 && now.steps.ends.length > 1;
+  now.steps = now.paths ? now.paths.steps(P.low, P.high, P) : { first: 0, ends: [] };
+  const { ends } = now.steps;
+  if (to === 'end') P.step = start ? 0 : lastStep();
+  else { let k = 0; while (k < ends.length - 1 && ends[k] < move) k++; P.step = k; }
+  if (now.paths && !atEnd()) P.marker = true;
+}
+export function setLayers(low, high) {
+  const max = lastLayer(), h = Math.max(0, Math.min(max, high)), l = P.one ? h : Math.max(0, Math.min(h, low));
+  if (l === P.low && h === P.high) return;
+  Object.assign(P, { low: l, high: h });
+  if (P.one) oneValue = h;
+  count('end');
+  tell('layers');
+}
+/** Moves the active thumb; the other one is pushed along. */
+export function moveActive(layer) {
+  const to = Math.max(0, Math.min(lastLayer(), layer));
+  if (P.one || P.active === 'high') setLayers(Math.min(P.low, to), to); else setLayers(to, Math.max(P.high, to));
+}
+export const activeLayer = () => (P.one || P.active === 'high' ? P.high : P.low);
+export function setActive(thumb) { if (P.active !== thumb) { P.active = thumb; tell('layers'); } }
+export function setStep(step) {
+  const to = Math.max(0, Math.min(lastStep(), step));
+  if (to === P.step) return;
+  P.step = to;
+  if (!atEnd()) P.marker = true;
+  tell('step');
+}
+/** One step on or back, over the edge of the layer (05 §12). */
+export function stepBy(by) {
+  if (by < 0 && P.step === 0 && P.high > 0) { moveTop(P.high - 1); P.step = lastStep(); tell('step'); } else if (by > 0 && atEnd() && P.high < lastLayer()) { moveTop(P.high + 1); P.step = 0; P.marker = true; tell('step'); } else setStep(P.step + by);
+}
+const moveTop = (to) => setLayers(Math.min(P.low, to), to);
+
+export function setType(id) {
+  if (id === 'FeatureType') P.hidden.clear(); // GCodeViewer.cpp reset_visible
+  P.folded = false;
+  P.type = id;
+  count(atEnd() ? 'end' : null);
+  tell('type');
+}
+/** kind: 'hidden' with the id of a role, 'options' with the id of an option. */
+export function toggle(kind, id) {
+  const end = atEnd();
+  if (!P[kind].delete(id)) P[kind].add(id);
+  count(null);
+  if (kind === 'options' && end) P.step = lastStep(); // roles keep the place, as in the program
+  if (now.paths && !atEnd()) P.marker = true;
+  tell('visible');
+}
+export function fold(on = !P.folded) { P.folded = on; tell('fold'); }
+export function unfold(key, on = !P[key]) { P[key] = on; tell('step'); }
+
+/** IMSlider.cpp:441: back to the layer of last time, first to the middle; a chosen upper layer stays. */
+export function switchOneLayer(on = !P.one) {
+  if (on === P.one) return;
+  const max = lastLayer();
+  P.one = on;
+  if (on) {
+    if (P.high === max) P.high = oneValue && oneValue <= max ? oneValue : Math.floor(max / 2);
+    P.low = oneValue = P.high;
+  } else { oneValue = P.high; P.low = 0; P.high = max; }
+  count('end');
+  tell('layers');
+}
+
+/** The G-code text of what is shown, read once: { bytes, lines, speed, … }, or null while it is read. */
+async function read(paths, result) {
+  const breath = () => new Promise((r) => setTimeout(r)), gcode = await readGcode(await result.gcode(), paths.moves, breath);
+  if (paths !== now.paths) return;
+  paths.gcode = gcode;
+  paths.ranges.clear();
+  tell('gcode');
+}
+function open(result) {
+  const before = { low: now.zs[P.low], high: now.zs[P.high], top: now.zs.at(-1), atLow: P.low === 0, atHigh: P.high >= lastLayer(), was: now.zs.length > 0 };
+  const paths = new Paths(result, S.es?.colors ?? []);
+  Object.assign(now, { result, plate: S.plate, paths, zs: [...paths.zs], ends: paths.ends });
+  const many = paths.filaments.length > 1;
+  if (many) P.type = 'ColorPrint'; else if (P.type === 'ColorPrint') P.type = 'FeatureType';
+  // GUI_Preview.cpp:541: all layers when the height is another one, else each thumb keeps its height.
+  const at = (z) => { const k = now.zs.findIndex((v) => Math.abs(v - z) < 1e-4); return k < 0 ? null : k; }, all = !before.was || Math.abs(before.top - now.zs.at(-1)) > 1e-4;
+  P.low = all || before.atLow ? 0 : at(before.low) ?? 0;
+  P.high = all || before.atHigh ? lastLayer() : at(before.high) ?? lastLayer();
+  if (all) P.one = false;
+  if (P.one) P.low = P.high;
+  P.marker = false;
+  now.steps = { first: 0, ends: [] };
+  P.step = 0;
+  count('end');
+  tell('result');
+  read(paths, result).catch((e) => console.warn('G-code', e));
+}
+/** Shows the result of the current plate; one that is no longer true disappears, as in the program. */
+export function refresh() {
+  if (S.tab !== 'preview') { if (now.result?.stale) close(); return; } // what is built stays for coming back
+  const result = fresh();
+  if (!result?.moves.type) { if (now.paths) close(); return; }
+  if (result !== now.result || now.plate !== S.plate) open(result);
+}
+function close() { Object.assign(now, { result: null, paths: null }); tell('result'); }
+
+for (const name of ['job', 'result', 'plate', 'tab', 'state']) on(name, refresh);

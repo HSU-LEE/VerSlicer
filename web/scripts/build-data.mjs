@@ -1,9 +1,14 @@
 // Generates web/public/data from the desktop sources, so both apps share one truth:
 //   layout.json          settings pages/groups, read from src/slic3r/GUI/Tab.cpp
-//   ko.json              Korean strings the page uses, from the desktop catalogue
-//   printers.json        every printer model with its nozzle variants
+//   settings.json        the desktop's settings pages in full, from web/spec (control, mode, rules, icons)
+//   placeholders.json    names for the custom G-code editor
+//   ko.json en.json      Korean strings of the program, and the English ones it shows in another wording than its source
+//   icons.json           the icons of resources/images that src/ names, with their _dark, _hover … files
+//   tips.json            tips of the day
+//   printers.json        every printer model with its nozzle variants, bed and hotend files
 //   profiles/<v>.json    one vendor's profile files, fetched only when a printer needs them
-//   covers/<n>.webp|png  printer pictures
+//   covers/ beds/ handy/ fonts/   pictures, bed models, handy models; fetched when shown
+// "node scripts/build-data.mjs icons words" makes only these parts and leaves the rest.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,7 +81,8 @@ function parsePages(body, axesExpand = true) {
   return pages.filter((p) => p.groups.length);
 }
 
-async function buildLayout() {
+/** The settings pages of Tab.cpp: { print, filament, printer: [{ title, groups: [{ title, rows: [{ label, keys }] }] }] } */
+export async function readLayout() {
   const src = await read('src/slic3r/GUI/Tab.cpp');
   const print = parsePages(functionBody(src, 'void TabPrint::build()'));
   const filament = [
@@ -94,10 +100,13 @@ async function buildLayout() {
   for (const [scope, pages] of Object.entries(layout)) {
     const count = pages.flatMap((p) => p.groups.flatMap((g) => g.rows.flatMap((r) => r.keys))).length;
     if (count < 40) throw new Error(`Only ${count} ${scope} settings found: the Tab.cpp parser needs updating`);
-    console.log(`layout: ${scope} ${pages.length} pages, ${count} settings`);
   }
-  await write('layout.json', layout);
   return layout;
+}
+async function buildLayout() {
+  const layout = await readLayout();
+  for (const [scope, pages] of Object.entries(layout)) console.log(`layout: ${scope} ${pages.length} pages`);
+  await write('layout.json', layout);
 }
 
 // ---- translations ------------------------------------------------------------------------------
@@ -111,30 +120,88 @@ function parsePo(text) {
       return m ? [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => JSON.parse(`"${x[1]}"`)).join('') : null;
     };
     const id = field('msgid'), str = field('msgstr') ?? field('msgstr\\[0\\]');
-    if (id && str) map.set(id, str);
+    const context = field('msgctxt'); // as in a .mo file: "Camera\u0004Left"
+    if (id && str) map.set(context ? `${context}\u0004${id}` : id, str);
   }
   return map;
 }
 
-async function buildKorean() {
-  const po = parsePo(await read('localization/i18n/ko/OrcaSlicer_ko.po'));
-  // Only strings that can reach the page: setting texts, tab titles, engine messages.
-  const sources = await Promise.all([
-    'src/libslic3r/PrintConfig.cpp', 'src/libslic3r/Print.cpp', 'src/libslic3r/PrintObject.cpp', 'src/libslic3r/GCode.cpp',
-    'src/libslic3r/PrintApply.cpp', 'src/libslic3r/ExtrusionEntity.cpp', 'src/libslic3r/PrintConfig.hpp', 'src/libslic3r/Preset.cpp',
-    'src/libslic3r/Model.cpp', 'src/libslic3r/Format/bbs_3mf.cpp', 'src/libslic3r/GCode/WipeTower2.cpp', 'src/libslic3r/GCode/WipeTower.cpp', 'src/libslic3r/Support/TreeSupport.cpp',
-    'src/libslic3r/Support/SupportMaterial.cpp', 'src/libslic3r/PlaceholderParser.cpp', 'src/libslic3r/Config.cpp', 'src/libslic3r/Flow.cpp',
-    'src/slic3r/GUI/Tab.cpp', 'src/slic3r/GUI/Assistant/AssistantPurposeProfiles.cpp', 'src/slic3r/GUI/Assistant/AssistantWeakSpots.cpp',
-  ].map((p) => read(p)));
-  const used = new Set();
-  for (const src of sources)
-    for (const m of src.matchAll(/(?:"(?:[^"\\\n]|\\.)*"\s*)+/g)) {
-      try { used.add([...m[0].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => JSON.parse(`"${x[1].replace(/\\x[0-9a-fA-F]{2}/g, '')}"`)).join('')); } catch { /* C escape JSON lacks */ }
-    }
-  const ko = {};
-  for (const [id, str] of po) if (used.has(id)) ko[id] = str;
-  console.log(`ko: ${Object.keys(ko).length} of ${po.size} catalogue entries`);
-  await write('ko.json', ko);
+/** Every C++ string literal of a source text, neighbours joined as the compiler does. */
+function* literals(src) {
+  for (const m of src.replace(/\\\r?\n/g, '').matchAll(/(?:"(?:[^"\\\n]|\\.)*"\s*)+/g)) {
+    try { yield [...m[0].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => JSON.parse(`"${x[1].replace(/\\x[0-9a-fA-F]{2}/g, '')}"`)).join(''); } catch { /* C escape JSON lacks */ }
+  }
+}
+const sources = async (dir) => (await fs.readdir(path.join(repo, dir), { recursive: true })).filter((f) => /\.(cpp|hpp|mm)$/.test(f)).sort().map((f) => `${dir}/${f}`);
+
+/** The entries of a catalogue that the program uses. Its own English catalogue rewords some of the source texts. */
+export async function readWords(language, used) {
+  const words = {};
+  for (const [id, str] of parsePo(await read(`localization/i18n/${language}/OrcaSlicer_${language}.po`))) if (str !== id && (!used || used.has(id.split('\u0004').pop()))) words[id] = str;
+  return words;
+}
+async function buildWords() {
+  const files = [...await sources('src/slic3r'), ...await sources('src/libslic3r')], used = new Set();
+  for (const f of files) for (const text of literals((await read(f)).replace(/^\s*\/\/.*$/gm, ''))) used.add(text);
+  for (const { text } of await tips()) used.add(text);
+  // The web pages of the desktop (Home, wizard) bring their own texts. Entries nobody uses any more stay out.
+  for (const language of ['ko', 'en']) {
+    const words = await readWords(language, used);
+    console.log(`${language}: ${Object.keys(words).length} catalogue entries for ${files.length} source files`);
+    await write(`${language}.json`, words);
+  }
+}
+
+// ---- icons, tips, settings ---------------------------------------------------------------------
+
+async function buildIcons() {
+  const dir = path.join(repo, 'resources/images'), have = new Set(await fs.readdir(dir)), names = new Set(), src = path.resolve(here, '../src');
+  // Icons are found by their full name in quotes: write 'menu_obj_cube', never `menu_obj_${kind}`.
+  for (const f of await fs.readdir(src, { recursive: true })) if (f.endsWith('.js'))
+    for (const m of (await fs.readFile(path.join(src, f), 'utf8')).matchAll(/(['"`])([\w.-]+)\1/g)) names.add(m[2]);
+  for (const m of JSON.stringify(await spec('03-settings.json')).matchAll(/"icon":"([^"]+)"/g)) names.add(m[1]);
+  const icons = {}, pictures = [], variant = /^(.+?)(?:_(?:dark|hover|disabled|disable|focused|active))*\.svg$/, files = new Map(); // name -> its files
+  for (const f of have) if (f.endsWith('.svg')) for (const name of new Set([f.slice(0, -4), variant.exec(f)[1]])) files.set(name, [...files.get(name) ?? [], f.slice(0, -4)]);
+  for (const name of [...names].sort()) {
+    if (/\.png$/.test(name) && have.has(name)) { pictures.push(name); continue; }
+    for (const file of files.get(name) ?? []) icons[file] ??= (await fs.readFile(path.join(dir, `${file}.svg`), 'utf8')).replace(/<\?xml[^>]*>|<!DOCTYPE[^>]*>|<!--[\s\S]*?-->/g, '').replace(/>\s+</g, '><').trim();
+  }
+  for (const [name, svg] of Object.entries(icons)) if (svg.length > 100_000) delete icons[name]; // the program's logo with a picture inside: the word is found, not the icon
+  await write('icons.json', icons);
+  await copy(pictures.map((f) => [path.join(dir, f), `images/${f}`]));
+  console.log(`icons: ${Object.keys(icons).length}, ${(JSON.stringify(icons).length / 1024).toFixed(0)} KB, ${pictures.length} pictures`);
+}
+const copy = async (list) => { for (const [from, to] of list) { await fs.mkdir(path.dirname(path.join(out, to)), { recursive: true }); await fs.copyFile(from, path.join(out, to)); } };
+
+/** resources/data/hints.ini: [{ id, text, link?, settings?, plater?, … }]; text is English, as the catalogue knows it. */
+async function tips() {
+  const list = [];
+  for (const block of (await read('resources/data/hints.ini')).replace(/^#.*$/gm, '').split(/^\[hint:/m).slice(1)) {
+    const tip = { id: block.slice(0, block.indexOf(']')) };
+    for (const m of block.matchAll(/^(\w+) *= *(.*)$/gm)) tip[m[1]] = m[2].trim().replaceAll('\\n', '\n');
+    if (tip.text) list.push(tip);
+  }
+  return list;
+}
+
+const spec = async (name) => JSON.parse(await fs.readFile(path.resolve(here, '../spec', name), 'utf8'));
+/** The pages of the settings and what the engine does not tell about an option. */
+async function buildSettings() {
+  const KEEP = ['control', 'mode', 'show_when', 'enabled_when', 'value_icons', 'gui_type'], options = {};
+  for (const [key, o] of Object.entries(await spec('03-options.json'))) options[key] = Object.fromEntries(KEEP.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  const pages = await spec('03-settings.json');
+  await write('settings.json', { pages, options });
+  await write('placeholders.json', await spec('03-placeholders.json'));
+  await write('tips.json', await tips());
+  console.log(`settings: ${pages.length} pages, ${Object.keys(options).length} options`);
+}
+
+async function buildFiles() {
+  const images = path.join(repo, 'resources/images'), models = path.join(repo, 'resources/handy_models'), fonts = path.join(repo, 'resources/fonts');
+  await copy((await fs.readdir(images)).filter((f) => /^(big_)?bed_.*\.png$|^(bbl|orca)_bed_.*\.svg$/.test(f)).map((f) => [path.join(images, f), `beds/${f}`]));
+  await copy((await fs.readdir(models)).map((f) => [path.join(models, f), `handy/${f}`]));
+  await copy([[path.join(models, '3DBenchy.drc'), 'samples/benchy.drc'], [path.join(repo, 'resources/profiles/hotend.stl'), 'beds/hotend.stl']]);
+  await copy(['NanumGothic-Regular.ttf', 'NanumGothic-Bold.ttf', 'OFL.txt'].map((f) => [path.join(fonts, f), `fonts/${f}`])); // OFL.txt covers this font only
 }
 
 // ---- profiles ----------------------------------------------------------------------------------
@@ -175,6 +242,13 @@ async function buildProfiles() {
           await fs.copyFile(cover, path.join(out, entry.cover));
         }
       } catch { /* no picture */ }
+      // Files of the plate and the tool head in the 3D view. The path is under data/.
+      for (const [field, key] of [['bedModel', 'bed_model'], ['bedTexture', 'bed_texture'], ['hotend', 'hotend_model']]) {
+        const from = model[key] && path.join(root, id, model[key]);
+        if (!from || !await fs.access(from).then(() => true, () => false)) continue;
+        entry[field] = `beds/${id}/${model[key]}`;
+        await copy([[from, entry[field]]]);
+      }
       catalogue.push(entry);
     }
   }
@@ -182,9 +256,10 @@ async function buildProfiles() {
   await write('printers.json', catalogue);
 }
 
-await fs.rm(out, { recursive: true, force: true });
-await buildLayout();
-await buildKorean();
-await buildProfiles();
-await fs.mkdir(path.join(out, 'samples'), { recursive: true });
-await fs.copyFile(path.join(repo, 'resources/handy_models/3DBenchy.drc'), path.join(out, 'samples/benchy.drc'));
+const PARTS = { layout: buildLayout, settings: buildSettings, words: buildWords, icons: buildIcons, files: buildFiles, profiles: buildProfiles };
+async function main(wanted) {
+  for (const w of wanted) if (!PARTS[w]) throw new Error(`Unknown part "${w}": ${Object.keys(PARTS).join(', ')}`);
+  if (!wanted.length) await fs.rm(out, { recursive: true, force: true });
+  for (const [name, build] of Object.entries(PARTS)) if (!wanted.length || wanted.includes(name)) await build();
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main(process.argv.slice(2)); // not when a test imports it

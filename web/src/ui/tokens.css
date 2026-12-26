@@ -1,0 +1,117 @@
+/* Colours, sizes and fonts of the program: the only place where they are written down.
+   Light values are what Widgets/StateColor.cpp calls them, dark ones come from its table (spec/01-frame.md 7).
+   The theme is <html data-theme="light|dark">. */
+
+/* OFL.txt beside the files covers this font. HarmonyOS Sans is only named, never sent: its licence is not checked. */
+@font-face { font-family: "NanumGothic"; font-weight: 400; font-display: swap; src: local("NanumGothic"), url("/data/fonts/NanumGothic-Regular.ttf"); }
+@font-face { font-family: "NanumGothic"; font-weight: 700; font-display: swap; src: local("NanumGothic Bold"), local("NanumGothicBold"), url("/data/fonts/NanumGothic-Bold.ttf"); }
+/* the signs of units: those of NanumGothic are dots at this size */
+@font-face { font-family: "vs-signs"; src: local("Arial"), local("Helvetica"), local("Roboto"), local("Liberation Sans"), local("DejaVu Sans"); unicode-range: U+B0, U+B2-B3, U+2103; }
+
+:root {
+  color-scheme: light;
+  /* brand */
+  --vs-brand: #FF8F4A;            --vs-brand-hover: #FFB07A;
+  --vs-side-hover: #FF9F7A;       --vs-side-pressed: #FF8246;   /* Slice and Print, the same in dark */
+  --vs-on-brand: #FEFEFE;         --vs-on-switch: #FFFFFE;      --vs-secondary: #FF6F00;
+  --vs-alert: #E14747;            --vs-on-alert: #FFFFFD;       /* the same in dark */
+  --vs-danger: #D01B1B;           --vs-info: #1F8EEA;
+  --vs-modified: #F1754E;         --vs-focus-ring-confirm: #FFC89A;
+  --vs-link: #FF8F4A;             --vs-link-hover: #FFB07A;     /* the same in dark */
+  --vs-legacy-teal: #009687;      --vs-check-focus: #4DB6AC;    /* what is left of the old colour, D3 */
+  /* frame */
+  --vs-mac-titlebar: #222224;     --vs-bar: #3B4446;
+  --vs-bar-hover: #6B6B6B;        --vs-bar-text: #FEFEFE;       --vs-bar-title: #ACACAC;
+  --vs-side-disabled: #6B6B6B;    --vs-side-disabled-text: #ACACAC;
+  /* surfaces */
+  --vs-bg: #FFFFFF;               --vs-bg-sidetab: #FEFFFF;
+  --vs-bg-title-top: #F8F8F8;     --vs-bg-title-bottom: #F1F1F1;
+  --vs-bg-disabled: #F0F0F1;      --vs-bg-selected: #FFE0CC;    --vs-bg-focus: #FFF0E5;
+  --vs-segment: #E8E8E8;          --vs-switch-track: #D9D9D9;
+  --vs-spin-hover: #C0C0C0;       --vs-progress: #E9E9E9;
+  /* text */
+  --vs-text: #262E30;             --vs-text-soft: #323A3D;      --vs-text-label: #363636;
+  --vs-text-unit: #6B6B6A;        --vs-text-dim: #6B6A6A;       --vs-text-disabled: #6B6B6B;
+  --vs-text-tab: #6B6B6C;         --vs-text-table: #303A3C;
+  --vs-text-faint: #ACACAC;       --vs-text-off: #909090;       --vs-icon-line: #7C8282;
+  /* lines */
+  --vs-border: #DBDBDB;           --vs-panel-border: #CECECE;
+  --vs-separator: #EEEEEE;        --vs-dialog-line: #A6A9AA;    --vs-drop-line: #A6A9AA;
+  /* buttons */
+  --vs-btn: #DFDFDF;              --vs-btn-hover: #D4D4D4;
+  /* the chosen row of an open list; the program has #3A3F43 in light too, where its text cannot be read (D2) */
+  --vs-drop-checked: #FFE0CC;     --vs-drop-checked-border: #FFE0CC;
+  --vs-scroll: #C4C4C4;           --vs-drop-scroll: #D3D3D3;
+  /* menus and tooltips: the system's own on the desktop */
+  --vs-menu-bg: #FFFFFF;          --vs-menu-border: #CDC7C2;    --vs-menu-line: #E6E6E6;
+  --vs-menu-text: #2E3436;        --vs-menu-off: #929595;       --vs-menu-hover: #3584E4;    --vs-menu-on: #FFFFFF;
+  --vs-tooltip: #000000;          --vs-tooltip-text: #FFFFFF;
+  /* the 3D view and its panels */
+  --vs-im-bg: #FFFFFF;            --vs-im-text: #323A3D;        --vs-im-line: #EDEDED;
+  --vs-im-btn: #FFFFFF;           --vs-im-hover: #EEEEEE;       --vs-im-active: #ACACAC;     --vs-im-border: #B6B6BF;
+  --vs-im-input-hover: #EEEEEE;   --vs-im-track: #CFCFCF;       --vs-im-chosen: #BFE3D2;
+  --vs-toolbar-bg: rgba(255, 255, 255, .8);
+  --vs-tool-icon: #2B3436;        --vs-tool-off: #C8C8C8;       --vs-popup: #FAFAFA;
+  --vs-canvas: #E7E7E7;
+  --vs-legend: rgba(26, 26, 26, .8); --vs-tip: rgba(26, 26, 26, .8);
+  --vs-x: #FF3C5B;                --vs-y: #64C818;              --vs-z: #2F88E9;
+  --vs-note-text: #333333;        --vs-note-warn: #F59B16;      --vs-note-error: #E14747;
+  --vs-slider: #FFFFFF;           --vs-slider-groove: #CECECE;
+
+  /* sizes */
+  --vs-topbar-h: 30px;  --vs-tab-h: 36px;  --vs-tab-w: 136px;  --vs-tab-w-icon: 40px;
+  --vs-side-h: 24px;    --vs-side-r: 12px; --vs-side-group-gap: 15px; --vs-side-right: 38px;
+  --vs-title-h: 30px;   --vs-input-h: 31px; --vs-field-w: 120px;
+  --vs-r-window-btn: 12px; --vs-r-compact: 8px; --vs-r-choice: 4px; --vs-r-group: 3px; --vs-r-card: 6px;
+  --vs-dialog-gap: 10px;
+  --vs-row: calc(var(--vs-line) + 10px);  /* rows of lists */
+
+  /* text: Body_n and Head_n of Widgets/Label.cpp. Outside macOS the program asks for int(n * 4 / 5) points. */
+  --vs-font: "HarmonyOS Sans SC", system-ui, "NanumGothic", sans-serif;
+  --vs-fs-8: 8px;  --vs-fs-9: 9.333px; --vs-fs-10: 10.667px; --vs-fs-11: 10.667px; --vs-fs-12: 12px; --vs-fs-13: 13.333px;
+  --vs-fs-14: 14.667px; --vs-fs-15: 16px; --vs-fs-16: 16px; --vs-fs-18: 18.667px; --vs-fs-20: 21.333px; --vs-fs-24: 25.333px;
+  --vs-line: 18px;      /* one line of Body_14 */
+  --vs-body-8: 400 var(--vs-fs-8)/1.2 var(--vs-font);    --vs-body-9: 400 var(--vs-fs-9)/1.2 var(--vs-font);
+  --vs-body-10: 400 var(--vs-fs-10)/1.2 var(--vs-font);  --vs-head-10: 700 var(--vs-fs-10)/1.2 var(--vs-font);
+  --vs-body-11: 400 var(--vs-fs-11)/1.2 var(--vs-font);  --vs-head-11: 700 var(--vs-fs-11)/1.2 var(--vs-font);
+  --vs-body-12: 400 var(--vs-fs-12)/16px var(--vs-font); --vs-head-12: 700 var(--vs-fs-12)/16px var(--vs-font);
+  --vs-body-13: 400 var(--vs-fs-13)/17px var(--vs-font); --vs-head-13: 700 var(--vs-fs-13)/17px var(--vs-font);
+  --vs-body-14: 400 var(--vs-fs-14)/var(--vs-line) var(--vs-font); --vs-head-14: 700 var(--vs-fs-14)/var(--vs-line) var(--vs-font);
+  --vs-body-15: 400 var(--vs-fs-15)/1.25 var(--vs-font); --vs-head-15: 700 var(--vs-fs-15)/1.25 var(--vs-font);
+  --vs-body-16: 400 var(--vs-fs-16)/1.25 var(--vs-font); --vs-head-16: 700 var(--vs-fs-16)/1.25 var(--vs-font);
+  --vs-head-18: 700 var(--vs-fs-18)/1.25 var(--vs-font); --vs-head-20: 700 var(--vs-fs-20)/1.25 var(--vs-font);
+  --vs-head-24: 700 var(--vs-fs-24)/1.25 var(--vs-font);
+  --vs-im-font: 400 13px/18px var(--vs-font);
+  --vs-code: 400 13px/1.4 ui-monospace, "Noto Sans Mono", Menlo, Consolas, monospace;
+}
+:root:lang(ko) { --vs-font: "vs-signs", "NanumGothic", "HarmonyOS Sans SC", sans-serif; --vs-line: 20px; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --vs-brand: #E67A2E;            --vs-brand-hover: #E67A2E;    --vs-secondary: #D15B00;
+  --vs-danger: #BB2A3A;           --vs-info: #2778D2;           --vs-focus-ring-confirm: #E67A2E;
+  --vs-bar: #2D2D30;              --vs-bar-hover: #818183;      --vs-bar-title: #65656A;
+  --vs-side-disabled: #818183;    --vs-side-disabled-text: #65656A;
+  --vs-bg: #2D2D31;               --vs-bg-sidetab: #242428;
+  --vs-bg-title-top: #36363C;     --vs-bg-title-bottom: #36363B;
+  --vs-bg-disabled: #333337;      --vs-bg-selected: #3D2A1F;    --vs-bg-focus: #3A3028;
+  --vs-segment: #3E3E45;          --vs-switch-track: #2D2D32;
+  --vs-spin-hover: #54545A;       --vs-progress: #4A4A51;
+  --vs-text: #EFEFF0;             --vs-text-soft: #E5E5E4;      --vs-text-label: #B2B3B5;
+  --vs-text-unit: #818183;        --vs-text-dim: #909090;       --vs-text-disabled: #818183;
+  --vs-text-tab: #6B6B6C;         --vs-text-table: #E5E5E5;
+  --vs-text-faint: #65656A;       --vs-icon-line: #949494;
+  --vs-border: #4A4A51;           --vs-panel-border: #54545B;
+  --vs-separator: #4C4C55;        --vs-dialog-line: #2D2D29;
+  --vs-btn: #3E3E45;              --vs-btn-hover: #4D4D54;
+  --vs-drop-checked: #3A3F43;     --vs-drop-checked-border: #2B2F33;
+  --vs-scroll: #65656A;           --vs-drop-scroll: #65656A;
+  --vs-menu-bg: #2F2F2F;          --vs-menu-border: #1B1B1B;    --vs-menu-line: #2A2A2A;
+  --vs-menu-text: #EEEEEC;        --vs-menu-off: #919190;       --vs-menu-hover: #15539E;
+  --vs-im-bg: #2D2D31;            --vs-im-text: rgba(255, 255, 255, .88); --vs-im-line: #3D3D45;
+  --vs-im-btn: #3E3E45;           --vs-im-hover: #49494E;       --vs-im-active: #49494E;     --vs-im-border: #565662;
+  --vs-im-input-hover: #54545A;   --vs-im-track: #CFCFCF;       --vs-im-chosen: #224638;
+  --vs-toolbar-bg: #3C3C41;       --vs-tool-icon: #B6B6B6;      --vs-tool-off: #4C4C55;      --vs-popup: #393C42;
+  --vs-canvas: #54545A;           --vs-note-text: #E0E0E0;
+  --vs-slider: #414147;           --vs-slider-groove: #2D2D31;
+}

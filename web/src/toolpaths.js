@@ -32,7 +32,7 @@ export function buildSegments(moves) {
   const seg = {
     count, a: new Float32Array(count * 3), b: new Float32Array(count * 3), size: new Float32Array(count * 2),
     move: new Uint32Array(count), layer: new Uint32Array(count),
-    travel: new Float32Array(travels * 6), travelLayer: new Uint32Array(travels), travels,
+    travel: new Float32Array(travels * 6), travelLayer: new Uint32Array(travels), travelMove: new Uint32Array(travels), travels,
   };
   const zs = [];          // print height of each layer, in print order
   const firstOf = [];     // first segment of each layer
@@ -53,6 +53,7 @@ export function buildSegments(moves) {
       seg.layer[k++] = layer;
     } else if (type === MOVE.travel || type === MOVE.wipe) {
       seg.travel.set([p[3 * i - 3], p[3 * i - 2], p[3 * i - 1], p[3 * i], p[3 * i + 1], p[3 * i + 2]], 6 * t);
+      seg.travelMove[t] = i;
       seg.travelLayer[t++] = layer;
     }
   }

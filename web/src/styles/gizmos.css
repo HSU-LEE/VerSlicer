@@ -1,0 +1,88 @@
+/* gizmos/, role H. Classes start with vs-giz-; colours and sizes are tokens of ui/tokens.css. */
+.vs-giz-coords { display: block; padding: 10px 20px; }
+#gizmo-panel > .vs-im { border-radius: 3px; }
+.vs-giz-coords .vs-im-combo { border-radius: 2px; }
+.vs-giz-coords .vs-im-combo:not(:hover) .vs-im-arrow { background: none; }
+.vs-giz-coords .vs-im-arrow::before { width: 11px; height: 6px; margin-top: -4px; border-bottom-width: 1.5px; }
+.vs-giz-coords :is(.vs-im-number, .vs-im-axis, .vs-giz-name, .vs-giz-unit) { padding-top: 1px; }
+.vs-giz-table { display: grid; gap: 6px 8px; align-items: center; }
+.vs-giz-table > * { height: 21px; display: flex; align-items: center; white-space: nowrap; }
+.vs-giz-name > .vs-im-combo { flex: none; margin-left: -4px; }
+.vs-giz-cell { justify-content: center; }
+.vs-giz-typed { display: contents; }
+.vs-giz-typed .vs-im-number { cursor: text; }
+.vs-giz-coords > .vs-im-help { margin-top: 6px; }
+.vs-giz-coords > .vs-im-line { margin: 6px -10px 4px; }
+.vs-giz-coords > .vs-im-line ~ .vs-im-help { margin-top: 8px; }
+.vs-giz-coords .vs-im-icon[hidden] { display: none; }
+/* The value beside the pointer. */
+.vs-giz-tip { position: absolute; z-index: 5; left: 0; top: 0; padding: 7px 7px 8px; border: 1px solid rgba(110, 110, 110, .5); background: var(--vs-tip); color: #FFFFFF; font: var(--vs-im-font); line-height: 15px; white-space: pre; pointer-events: none; }
+/* The keys of a tool, under its panel. */
+.vs-giz-help { position: fixed; z-index: 60; display: grid; grid-template-columns: max-content max-content; gap: 7px 24px; padding: 11px 19px 12px; border-radius: 3px; background: rgba(26, 26, 26, .96); color: #FFFFFF; font: var(--vs-im-font); line-height: 14px; pointer-events: none; }
+.vs-giz-help > :nth-child(odd) { color: #ACACAC; }
+.vs-giz-later { display: inline-flex; }
+.vs-giz-cut { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 20px 12px; }
+.vs-giz-row, .vs-giz-side { display: flex; align-items: center; min-height: 21px; white-space: pre; }
+.vs-giz-cut .vs-im-combo { flex-direction: row-reverse; justify-content: space-between; padding: 0 0 0 4px; border-radius: 2px; }
+.vs-giz-cut .vs-im-arrow { margin: 0; background: none; }
+.vs-giz-cut .vs-im-combo:hover .vs-im-arrow { background: var(--vs-im-hover); }
+.vs-giz-cut .vs-im-arrow::before { width: 11px; height: 9px; border: 0; border-radius: 0; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.vs-giz-z { width: 22px; }
+.vs-giz-z ~ .vs-im-icon { margin-left: 13px; }
+.vs-giz-row:has(.vs-giz-left) { margin-top: 11px; }
+.vs-giz-left { width: 182px; }
+.vs-giz-side { gap: 11px; }
+.vs-giz-dot { width: 15px; height: 13px; margin-right: -8px; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.vs-giz-part { margin-right: -5px; }
+.vs-giz-row > .vs-im-help { margin-right: 12px; }
+.vs-giz-warnings:empty { display: none; }
+.vs-giz-cut .vs-im-number { padding-right: 0; }
+.vs-giz-brush { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.vs-giz-brush:not(.vs-on) { display: none; }
+.vs-giz-brush circle { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4 4; stroke-opacity: .25; }
+.vs-giz-inks { display: flex; flex-wrap: wrap; gap: 7px; max-width: 265px; }
+.vs-giz-ink { position: relative; padding: 0; text-align: center; width: 27px; height: 27px; border-radius: 6px; box-shadow: inset 0 0 0 3px var(--vs-im-bg), inset 0 0 0 4px #D9D9D9; font: var(--vs-im-font); }
+[data-theme="dark"] .vs-giz-ink { box-shadow: inset 0 0 0 3px var(--vs-im-bg), inset 0 0 0 4px #595959; }
+.vs-giz-ink[aria-pressed="true"], [data-theme="dark"] .vs-giz-ink[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #FF8F4A, inset 0 0 0 4px var(--vs-im-bg); }
+.vs-giz-color > .vs-giz-inks { margin: -3px 0 -1px; }
+.vs-giz-color > .vs-giz-fold { margin-bottom: 4px; }
+.vs-giz-fold > summary { height: 21px; padding-left: 22px; cursor: default; list-style: none; position: relative; }
+.vs-giz-fold > summary::-webkit-details-marker { display: none; }
+.vs-giz-fold > summary::before { content: ""; position: absolute; left: 8px; top: 5px; width: 8px; height: 8px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.vs-giz-fold[open] > summary::before { clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.vs-giz-fold > .vs-giz-inks { margin: 7px 0 12px; }
+.vs-giz-warning { margin: 3px 0 2px; min-width: 100%; width: max-content; box-sizing: border-box; color: #F1754E; line-height: 15px; }
+.vs-giz-warning p { margin: 0; width: 0; min-width: 100%; }
+.vs-giz-warning button { margin: 10px 0 0 33px; color: #FF8F4A; font: inherit; font-weight: 700; text-decoration: underline; white-space: nowrap; }
+.vs-giz-loose { row-gap: 11px; }
+.vs-giz-paint { grid-template-columns: var(--name) 105px max-content; gap: 10px 12px; padding: 13px 20px 11px; }
+.vs-giz-paint .vs-im-number { width: 40px; padding-right: 0; }
+.vs-giz-paint .vs-im-label { white-space: nowrap; position: relative; z-index: 1; pointer-events: auto; }
+.vs-giz-paint .vs-giz-size { margin: 12px 0 -1px; }
+.vs-giz-paint .vs-giz-size > :not(.vs-im-label) { translate: var(--back); }
+.vs-giz-paint > .vs-im-row:has(.vs-im-help) { margin: -2px 0; }
+.vs-giz-cut .vs-im-button { min-height: 21px; padding: 0 3px; }
+.vs-giz-cut > .vs-giz-after { margin-top: 1px; min-height: 13px; line-height: 13px; }
+.vs-giz-row:has(> .vs-im-help) { height: 22px; margin-top: 1px; }
+.vs-giz-row:has(> .vs-im-help) .vs-im-button { min-height: 23px; padding: 0 5px; }
+.vs-giz-size-text { font-variant-ligatures: none; }
+/* Fingers: bigger targets, and 16 px in fields so that iOS does not zoom in. */
+@media (pointer: coarse) {
+  #gizmo-panel .vs-im-number { height: 32px; font-size: 16px; }
+  #gizmo-panel :is(.vs-giz-paint, .vs-giz-cut) .vs-im-number { width: 54px !important; }
+  #gizmo-panel .vs-giz-z ~ .vs-im-icon { margin-left: 8px; }
+  #gizmo-panel .vs-giz-table > * { height: 32px; }
+  #gizmo-panel .vs-im-tool { width: 36px; height: 36px; }
+  #gizmo-panel .vs-im-tabs .vs-im-tool { width: auto; white-space: nowrap; }
+  #gizmo-panel .vs-im-check { min-height: 32px; }
+  #gizmo-panel :is(.vs-im-button, .vs-im-combo) { min-height: 32px; }
+  #gizmo-panel .vs-giz-ink { width: 34px; height: 34px; }
+  #gizmo-panel .vs-giz-row:has(> .vs-im-help) { height: auto; }
+}
+.vs-giz-arrow { display: flex; }
+.vs-giz-arrow > :last-child, .vs-im-icon:is(:hover, :focus-visible) .vs-giz-arrow > :first-child { display: none; }
+.vs-im-icon:is(:hover, :focus-visible) .vs-giz-arrow > :last-child { display: block; }
+.vs-giz-simplify { min-width: 300px; }
+.vs-giz-facts { display: grid; grid-template-columns: max-content minmax(0, 260px); gap: 4px 12px; }
+.vs-giz-facts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-giz-left { display: inline-block; min-width: 110px; }

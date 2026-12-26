@@ -1,0 +1,84 @@
+/* frame/, role C. Classes start with vs-frame-; colours and sizes are tokens of ui/tokens.css. */
+/* The program measures its tabs in widths of the letter m: a tenth more with the Latin font of the English interface. */
+:root:not(:lang(ko)) { --vs-tab-h: 39px; --vs-tab-w: 149px; }
+:root:not(:lang(ko)) :is(.vs-frame-side, .vs-frame-tabs) { --vs-frame-up: 1px; }
+/* Title 34 (the program's 32 with its black outline), tabs 36, page. */
+#app { display: grid; grid-template: "top" 34px "tabs" var(--vs-tab-h) "main" minmax(0, 1fr) "phone" auto / minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--vs-bg); }
+#app:has(> #topbar[data-form="mac"]) { grid-template-rows: 28px var(--vs-tab-h) minmax(0, 1fr) auto; }
+#topbar { grid-area: top; min-width: 0; background: var(--vs-bar); }
+#tabs { grid-area: tabs; display: flex; align-items: stretch; justify-content: space-between; min-width: 0; overflow: hidden; background: var(--vs-bar); }
+main { grid-area: main; display: grid; min-height: 0; min-width: 0; }
+main > section { min-height: 0; min-width: 0; }
+#phonebar { grid-area: phone; }
+#page-editor { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+#sidebar { width: 390px; overflow: hidden auto; }
+#stage { position: relative; background: var(--vs-canvas); min-width: 0; min-height: 0; overflow: hidden; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#view:focus-visible { outline: none; }
+#overlay { position: absolute; inset: 0; pointer-events: none; }
+#overlay > * { pointer-events: auto; }
+
+/* ---- title bar, BBLTopbar.cpp ---- */
+.vs-frame-bar { display: flex; align-items: center; height: 100%; padding: 0 115px 0 9px; border: 1px solid #000000; position: relative; }
+.vs-frame-tool { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 3px; color: #FFFFFF; font: var(--vs-body-13); white-space: nowrap; }
+.vs-frame-tool:has(span) { padding-right: 6px; }
+.vs-frame-tool:is(.vs-frame-open, :active) { background: var(--vs-brand); }
+@media (hover: hover) { .vs-frame-tool:hover { background: var(--vs-brand); } }
+.vs-frame-tool:disabled { background: none; color: #909393; }
+.vs-frame-tool:focus-visible { outline: 1px solid #FFFFFF; outline-offset: -1px; }
+.vs-frame-tool[data-tool="more"] { margin-left: 7px; }
+.vs-frame-split { flex: none; width: 1px; height: 22px; margin: 0 21px 0 10px; background: #B0B0AE; }
+.vs-frame-tool[data-tool="undo"], .vs-frame-tool[data-tool="redo"] { margin-left: 12px; }
+.vs-frame-tool[data-tool="calibration"] { margin: 0 25px 0 12px; }
+.vs-frame-tool[data-tool="full"] { position: absolute; right: 2px; }
+.vs-frame-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--vs-bar-title); font: var(--vs-body-13); }
+:root[data-theme="dark"] .vs-frame-split { background: #5B5B5B; }
+
+/* ---- the menu bar of a Mac ---- */
+.vs-frame-mac { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; height: 100%; padding: 0 8px; background: var(--vs-mac-titlebar); }
+.vs-frame-menus { display: flex; height: 100%; }
+.vs-frame-menus button { padding: 0 10px; color: #FFFFFF; font: 400 13px/18px var(--vs-font); white-space: nowrap; }
+.vs-frame-menus button:first-child { font-weight: 700; }
+.vs-frame-menus button.vs-frame-open { background: rgba(255, 255, 255, .22); border-radius: 4px; }
+.vs-frame-menus button:focus-visible { outline: 1px solid #FFFFFF; outline-offset: -3px; }
+.vs-frame-mac .vs-frame-title { padding: 0 12px; color: #FFFFFF; font: 700 13px/18px var(--vs-font); }
+
+/* ---- tabs, Notebook.cpp ---- */
+.vs-frame-tabs { display: flex; flex: 0 1 auto; min-width: 0; }
+.vs-frame-tabs button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: var(--vs-tab-w); height: var(--vs-tab-h); padding: 0 10px calc(2 * var(--vs-frame-up, 0px)); color: var(--vs-bar-text); font: var(--vs-body-14); white-space: pre; }
+.vs-frame-tabs .vs-frame-home { min-width: 0; width: 45px; padding-inline: 0 6px; }
+.vs-frame-tabs .vs-frame-short:not(.vs-frame-home) { min-width: 0; width: 45px; padding-inline: 0 6px; }
+.vs-frame-tabs .vs-frame-short span { display: none; }
+@media (hover: hover) { .vs-frame-tabs button:hover { background: var(--vs-bar-hover); } }
+.vs-frame-tabs button[aria-selected="true"] { background: var(--vs-brand); }
+.vs-frame-tabs button:focus-visible { outline: 2px solid #FFFFFF; outline-offset: -3px; }
+
+/* ---- Slice and Print, SideButton.cpp ---- */
+.vs-frame-side { flex: none; display: flex; align-items: center; gap: var(--vs-side-group-gap); padding: 0 var(--vs-side-right) var(--vs-frame-up, 0px) 0; --vs-side-text: var(--vs-bar-text); }
+:root[data-theme="dark"] :is(.vs-frame-side, .vs-frame-list) { --vs-side-text: #C1C1CC; }
+.vs-frame-pair { display: flex; gap: 2px; }
+.vs-frame-pair button { height: var(--vs-side-h); background: var(--vs-brand); color: var(--vs-side-text); font: var(--vs-body-14); white-space: nowrap; }
+.vs-frame-chevron { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding-left: 3px; border-radius: var(--vs-side-r) 0 0 var(--vs-side-r); }
+.vs-frame-do { padding: 0 23px 0 15px; border-radius: 0 var(--vs-side-r) var(--vs-side-r) 0; }
+@media (hover: hover) { .vs-frame-pair button:not(:disabled):hover { background: var(--vs-side-hover); } }
+.vs-frame-pair .vs-frame-chevron[aria-expanded="true"] { background: var(--vs-side-hover); }
+.vs-frame-pair button:not(:disabled):active { background: var(--vs-side-pressed); }
+.vs-frame-pair button:disabled { background: var(--vs-side-disabled); color: var(--vs-side-disabled-text); }
+:root[data-theme="dark"] .vs-frame-pair button:disabled { color: #C1C1CC; }
+.vs-frame-pair button:focus-visible { outline: 1px solid #FFFFFF; outline-offset: 1px; }
+.vs-frame-list { background: var(--vs-brand); --vs-side-text: var(--vs-bar-text); }
+.vs-frame-list button { display: block; width: 100%; height: 30px; padding: 0 23px 0 15px; background: var(--vs-brand); color: var(--vs-side-text); font: var(--vs-body-14); white-space: nowrap; }
+.vs-frame-list button:active { background: var(--vs-side-pressed); }
+@media (hover: hover) { .vs-frame-list button:hover { background: var(--vs-side-hover); } }
+.vs-frame-list button:focus-visible { background: var(--vs-side-hover); outline: 1px solid #FFFFFF; outline-offset: -2px; }
+
+/* ---- start picture, GUI_App.cpp:296 ---- */
+.vs-frame-splash { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--vs-bg); }
+.vs-frame-splash-window { position: relative; width: 360px; max-width: 100%; height: 260px; text-align: center; }
+.vs-frame-splash-logo { display: block; width: 108px; height: 108px; margin: 26px auto 8px; }
+.vs-frame-splash-name { color: var(--vs-brand); font: var(--vs-head-24); }
+.vs-frame-splash-status { position: absolute; left: 16px; right: 16px; top: 82%; color: var(--vs-text-dim); font: var(--vs-body-16); }
+.vs-frame-failed .vs-frame-splash-window { height: auto; min-height: 260px; }
+.vs-frame-failed .vs-frame-splash-status { position: static; margin: 16px 16px 20px; }
+
+.vs-frame-sheethead, .vs-frame-shade { display: none; }

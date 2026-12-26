@@ -7,9 +7,9 @@ name: Web app
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'src/libslic3r/**', 'src/slic3r/GUI/Assistant/**', 'src/slic3r/GUI/Tab.cpp', 'deps_src/**', 'resources/profiles/**', 'localization/i18n/ko/**', 'version.inc', '.github/workflows/web.yml']
+    paths: ['web/**', 'src/libslic3r/**', 'src/slic3r/GUI/Assistant/**', 'src/slic3r/GUI/Tab.cpp', 'deps_src/**', 'resources/profiles/**', 'localization/i18n/ko/**', 'localization/i18n/en/**', 'version.inc', '.github/workflows/web.yml']
   pull_request:
-    paths: ['web/**', 'src/libslic3r/**', 'src/slic3r/GUI/Assistant/**', 'src/slic3r/GUI/Tab.cpp', 'deps_src/**', 'resources/profiles/**', 'localization/i18n/ko/**', 'version.inc', '.github/workflows/web.yml']
+    paths: ['web/**', 'src/libslic3r/**', 'src/slic3r/GUI/Assistant/**', 'src/slic3r/GUI/Tab.cpp', 'deps_src/**', 'resources/profiles/**', 'localization/i18n/ko/**', 'localization/i18n/en/**', 'version.inc', '.github/workflows/web.yml']
   workflow_dispatch:
 
 permissions:

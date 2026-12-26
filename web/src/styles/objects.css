@@ -1,0 +1,18 @@
+/* objects/, role F. Classes start with vs-obj-; colours and sizes are tokens of ui/tokens.css. */
+.vs-obj-list { flex: 1 1 auto; min-height: 0; padding-bottom: 4px; }
+.vs-obj-search { flex: none; padding-left: 10px; font: var(--vs-body-12); }
+.vs-obj-found { width: 380px; height: 400px; overflow-y: auto; background: var(--vs-bg); border: 1px solid var(--vs-border); }
+.vs-obj-found > div { height: 30px; padding: 5px 20px; font: var(--vs-body-14); color: var(--vs-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.vs-obj-found > div:hover, .vs-obj-found > div[aria-selected="true"] { background: var(--vs-bg-selected); }
+.vs-obj-icon { display: grid; place-items: center; width: 24px; height: 20px; padding: 0; border: 0; background: none; }
+.vs-obj-filament { display: grid; place-items: center; width: 50px; height: 26px; padding: 0; border: 0; background: none; }
+.vs-obj-filament .vs-color { pointer-events: none; }
+.vs-obj-default { color: inherit; font: var(--vs-body-13); }
+.vs-obj-tip p { margin: 8px 20px 20px; color: var(--vs-text); }
+.vs-obj-copies label { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 0 8px; }
+.vs-menu .vs-color { font-size: 12px; }
+@media (max-width: 759px), (max-height: 489px) {
+  .vs-obj-list .vs-tree-row { min-height: 44px; }
+  .vs-obj-icon { width: 30px; height: 44px; }
+  .vs-obj-filament { height: 44px; }
+}

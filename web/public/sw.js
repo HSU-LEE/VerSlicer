@@ -13,7 +13,7 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-  const page = e.request.mode === 'navigate';
+  const page = e.request.mode === 'navigate' && e.request.destination === 'document'; // a frame navigates too, but is not the start page
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const key = page ? new Request(self.registration.scope) : e.request;

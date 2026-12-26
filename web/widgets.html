@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VerSlicer widgets</title>
+<!-- Every widget in every state, to look at beside the program. Not part of the site: the build takes index.html only.
+     node test/widgets.mjs serve  →  /widgets.html             light and dark side by side
+                                      /widgets.html?theme=dark  one of them; &lang=en; &ref with the fonts of the running program -->
+<script>
+  const ask = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = ask.get('theme') ?? 'light';
+  document.documentElement.lang = ask.get('lang') ?? 'ko';
+</script>
+<style>
+  body { overflow: auto; }
+  .both { display: grid; grid-template-columns: 1fr 1fr; height: 100vh; } .both iframe { width: 100%; height: 100%; border: 0; }
+  main { padding: 16px; overflow-x: clip; } main h2 { margin: 22px 0 8px; font: var(--vs-head-16); }
+  .set { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: end; } .one { display: grid; gap: 4px; justify-items: start; } .one > small { font: var(--vs-body-10); color: var(--vs-text-off); }
+  .canvas { padding: 0 16px 16px; background: var(--vs-canvas); display: flex; gap: 24px; align-items: start; }
+</style>
+</head>
+<body>
+<script type="module">
+import './src/styles/index.css';
+import * as ui from './src/ui/index.js';
+import { lang } from './src/i18n.js';
+import { define } from './src/core/actions-registry.js';
+const { el, im, icon } = ui;
+
+if (!ask.has('theme')) document.body.append(el('div', { class: 'both' }, ['light', 'dark'].map((theme) => el('iframe', { title: theme, src: `?theme=${theme}&${ask}` }))));
+else {
+  if (ask.has('ref')) { // what the program shows on this machine
+    for (const [weight, file] of [[400, 'Regular'], [700, 'Bold']]) document.fonts.add(await new FontFace('HarmonyOS Sans SC', `url(ref/fonts/HarmonyOS_Sans_SC_${file}.ttf)`, { weight }).load());
+    document.documentElement.style.setProperty('--vs-font', '"HarmonyOS Sans SC", "Noto Sans CJK KR", sans-serif');
+  }
+  lang.index = document.documentElement.lang === 'ko' ? 0 : 1;
+  lang.engine = await fetch(`data/${lang.index ? 'en' : 'ko'}.json`).then((r) => r.json()).catch(() => ({}));
+  await ui.loadIcons();
+  await build();
+  fake();
+  window.ui = ui;
+  document.body.dataset.ready = '';
+}
+
+/** States a picture cannot hold: every rule with :hover, :focus … also gets a class (.is-hover, .is-focus …). */
+function fake() {
+  const states = /:(hover|focus-visible|focus-within|focus|active)\b/g;
+  for (const sheet of document.styleSheets) for (const list of [sheet]) for (let i = list.cssRules.length - 1; i >= 0; i--) {
+    const rule = list.cssRules[i];
+    if (rule.selectorText?.match(states) && !rule.selectorText.includes('::-webkit')) list.insertRule(`${rule.selectorText.replace(states, '.is-$1')} { ${rule.style.cssText} }`, i + 1);
+  }
+}
+
+async function build() {
+  const log = (...a) => { (window.said ??= []).push(a); }, main = el('main'), ko = !lang.index, w = (k, e) => (ko ? k : e);
+  document.body.append(main);
+  const section = (name, ...ones) => main.append(el('h2', {}, name), el('div', { class: 'set' }, ones));
+  /** one('id', 'words', node, 'hover focus'): the id finds it in the test, the states are drawn on it. */
+  const one = (id, words, node, states = '', at = node) => { at.classList.add(...states.split(' ').filter(Boolean).map((s) => `is-${s}`)); return el('div', { class: 'one', data: { w: id } }, el('small', {}, words || id), node); };
+
+  const ok = w('확인', 'OK'), look = [['', ''], ['hover', 'hover'], ['pressed', 'hover active'], ['focus', 'focus']];
+  for (const type of ['choice', 'window', 'parameter', 'compact']) section(`button ${type}`, ['regular', 'confirm', 'alert'].flatMap((style) => [...look.map(([name, states]) => one(`button-${type}-${style}${name && `-${name}`}`, `${style} ${name}`, ui.button({ label: ok, type, style }), states)), one(`button-${type}-${style}-off`, `${style} off`, ui.button({ label: ok, type, style, disabled: true }))]));
+  section('button', one('button-icon', 'icon', ui.button({ label: w('내보내기', 'Export'), icon: 'save', type: 'choice' })), one('button-cut', 'cut text', ui.button({ label: 'A label that is far too long for its button', type: 'choice', className: 'narrow' })), one('button-expanded', 'expanded', el('div', { style: { width: 220 } }, ui.button({ label: w('+ 더 많은 색', '+ More Colors'), type: 'expanded' }))),
+    one('icon-button', 'iconButton', ui.iconButton({ icon: 'save', title: w('현재 프로세스 저장', 'Save current Process'), onClick: () => log('icon') })), one('icon-button-off', 'off', ui.iconButton({ icon: 'undo', name: 'undo', disabled: true })), one('link', 'link', ui.link({ label: 'wiki', href: 'https://www.orcaslicer.com/wiki/' })));
+  main.querySelector('.narrow').style.width = '150px';
+
+  const unit = w('mm 또는 %', 'mm or %');
+  section('textInput', one('text', '', ui.textInput({ value: '0.42', unit, label: 'width', onChange: (v) => log('text', v) })), one('text-hover', 'hover', ui.textInput({ value: '0.2', unit: 'mm' }), 'hover'), one('text-off', 'off', ui.textInput({ value: '0.2', unit: 'mm', disabled: true })), one('text-icon', 'icon', ui.textInput({ value: '128', icon: 'inputbox_x', unit: 'mm' })), one('text-hint', 'placeholder', ui.textInput({ placeholder: w('찾기...', 'Search...'), icon: 'search', width: 200 })), one('text-parse', 'numbers only', ui.textInput({ value: '1.5', parse: (s) => (Number.isFinite(Number(s)) && s !== '' ? Number(s) : undefined), onChange: (v) => log('number', v) })), one('text-wide', 'dialog', ui.textInput({ value: '0.20mm Standard @BBL X1C - Copy', width: 360, height: 24 })));
+  section('spinInput', one('spin', '', ui.spinInput({ value: 2, min: 0, max: 9, label: 'walls', onChange: (v) => log('spin', v) })), one('spin-unit', 'unit', ui.spinInput({ value: 10, unit: w('초', 's') })), one('spin-off', 'off', ui.spinInput({ value: 3, disabled: true })), one('area', 'textArea code', ui.textArea({ value: 'G28 ; home\nG1 X10 Y10', code: true, width: 220, height: 70, label: 'code' })));
+
+  const seams = [['nearest', w('근접', 'Nearest')], ['aligned', w('정렬', 'Aligned')], ['back', w('뒤쪽 정렬', 'Aligned back')], ['rear', w('뒷면', 'Back')], ['random', w('무작위', 'Random')]].map(([value, label]) => ({ value, label }));
+  const square = (c) => () => ui.colorField({ colors: [c], width: 16, height: 16 });
+  const filaments = [{ split: true, label: w('시스템 사전 설정', 'System presets') }, { label: 'Bambu', items: [{ value: 'pla', label: 'Bambu PLA Basic', icon: square('#FF8F4A') }, { value: 'petg', label: 'Bambu PETG HF', icon: square('#1F8EEA') }, { value: 'abs', label: 'Bambu ABS', icon: square('#FFFFFF') }] }, { label: 'Generic', items: [{ value: 'g', label: 'Generic PLA', title: 'A plain PLA' }] }, { value: 'x', label: 'Not for this printer', disabled: true }, { label: w('-- 필라멘트 추가/제거 --', '-- Add/Remove filaments --'), run: () => log('command') }];
+  section('comboBox', one('combo', '', ui.comboBox({ items: seams, value: 'aligned', label: 'seam', onChange: (v) => log('combo', v) })), one('combo-hover', 'hover', ui.comboBox({ items: seams, value: 'aligned' }), 'hover'), one('combo-focus', 'focus', ui.comboBox({ items: seams, value: 'back' }), 'focus'), one('combo-off', 'off', ui.comboBox({ items: seams, value: 'back', disabled: true })), one('combo-cut', 'cut text', ui.comboBox({ items: [{ value: 1, label: 'A name that does not fit' }], value: 1 })), one('combo-groups', 'groups', ui.comboBox({ items: filaments, value: 'pla', width: 318, label: 'filament', onChange: (v) => log('filament', v) })), one('combo-many', '366 rows', ui.comboBox({ items: Array.from({ length: 366 }, (_, i) => ({ value: i, label: `Printer ${i + 1}` })), value: 40, width: 200, onChange: (v) => log('many', v) })), one('combo-edit', 'editable', ui.comboBox({ items: [0.2, 0.4, 0.6].map((value) => ({ value, label: `${value}` })), value: 0.4, editable: true, label: 'nozzle', onChange: (v) => log('edit', v) })));
+
+  const states = [['', {}, ''], ['hover', {}, 'hover'], ['focus', {}, 'focus'], ['off', { disabled: true }, '']];
+  section('checkBox', [['off', {}], ['on', { checked: true }], ['half', { half: true }]].flatMap(([kind, o]) => states.map(([name, more, s]) => { const n = ui.checkBox({ ...o, ...more, name: kind }); return one(`check-${kind}${name && `-${name}`}`, `${kind} ${name}`, n, s, s === 'focus' ? n.input : n); })), one('check-label', 'label', ui.checkBox({ label: w('선택 기억하기.', 'Remember my choice.'), onChange: (v) => log('check', v) })), one('check-big', 'big', ui.checkBox({ label: w('공유 프로필 알림 표시', 'Show shared profiles'), big: true, checked: true })));
+  const kinds = [{ value: 'user', label: w('사용자 사전 설정', 'User Preset') }, { value: 'project', label: w('프로젝트 내부 사전 설정', 'Preset Inside Project') }];
+  section('radioGroup', one('radio', '', ui.radioGroup({ items: kinds, value: 'user', label: 'where', onChange: (v) => log('radio', v) })), one('radio-off', 'off', ui.radioGroup({ items: kinds, value: 'user', disabled: true })), one('radio-columns', 'columns', ui.radioGroup({ items: ['A', 'B', 'C', 'D'].map((v) => ({ value: v, label: v })), value: 'B', columns: 2 })));
+  const both = [w('전역', 'Global'), w('객체', 'Objects')];
+  section('switches', one('pill', 'switchButton', ui.switchButton({ labels: both, onChange: (v) => log('pill', v) })), one('pill-on', 'on', ui.switchButton({ labels: both, on: true })), one('pill-warn', 'warn', ui.switchButton({ labels: both, warn: 1 })), one('toggle', 'plain', ui.switchButton({ name: 'air', onChange: (v) => log('toggle', v) })), one('toggle-on', 'on', ui.switchButton({ on: true, name: 'air' })),
+    ['simple', 'advanced', 'expert'].map((value) => one(`mode-${value}`, value, ui.modeSwitch({ value, onChange: (v) => log('mode', v) }))), one('mode-off', 'off', ui.modeSwitch({ disabled: true })), one('segments', 'multiSwitch', ui.multiSwitch({ items: ['Auto', 'Custom', 'Same as Global'].map((label) => ({ value: label, label })), value: 'Auto', onChange: (v) => log('segments', v) })));
+
+  const pages = w('품질 강도 속도 서포트 다중재료 기타', 'Quality Strength Speed Support Multimaterial Others').split(' ').map((label, i) => ({ id: i, label: label === '다중재료' ? '다중 재료' : label, changed: i === 2 })), at = (width, node) => el('div', { style: { width } }, node);
+  section('boxes', one('title', 'titleBar', at(390, ui.titleBar({ icon: 'process', title: w('프로세스', 'Process'), left: ui.switchButton({ labels: both }) }, ui.modeSwitch(), ui.iconButton({ icon: 'table', name: 'table' }), ui.iconButton({ icon: 'compare', name: 'compare' })))), one('title-folds', 'titleBar, folds', at(390, ui.titleBar({ icon: 'printer', title: w('프린터', 'Printer'), onToggle: (v) => log('fold', v) }, ui.iconButton({ icon: 'settings', name: 'settings', onClick: () => log('settings') })))),
+    one('tabs', 'tabCtrl', at(390, ui.tabCtrl({ tabs: pages, value: 0, label: 'pages', onChange: (v) => log('tab', v) }))), one('tabs-narrow', 'tabCtrl, narrow', at(150, ui.tabCtrl({ tabs: pages, value: 4 }))), one('line', 'staticLine', at(300, ui.staticLine({ icon: 'param_layer_height', label: w('레이어 높이', 'Layer height'), bold: true }))), one('group', 'labeledBox', ui.labeledBox({ title: 'Printable space', style: { width: 200 } }, 'content')), one('card', 'staticBox', ui.staticBox({ badge: true, radius: 6, style: 'width:120px;height:60px', onClick: () => log('card') })), one('progress', 'progressBar', at(200, ui.progressBar({ value: 42 }))), one('progress-busy', 'progress unknown', at(200, ui.progressBar({ value: null }))),
+    one('side', 'sideTabs', ui.sideTabs({ tabs: [{ id: 'a', label: 'Status' }, { id: 'b', label: 'Storage' }, { id: 'c', label: 'Assistant(HMS)', dot: true }], value: 'a', onChange: (v) => log('side', v) })));
+  section('colorField', [['one', { colors: ['#FF8F4A'], text: '1' }], ['dark', { colors: ['#1F2B27'], text: '2' }], ['white', { colors: ['#FFFFFF'], text: '3' }], ['clear', { colors: ['#FFFFFF00'], text: '4' }], ['two', { colors: ['#FF3C5B', '#2F88E9'], text: '5' }], ['three', { colors: ['#FF3C5B', '#2F88E9', '#64C818'], text: '6' }], ['four', { colors: ['#FF3C5B', '#2F88E9', '#64C818', '#FFE000'], text: '7' }], ['gradient', { colors: ['#FF3C5B', '#2F88E9'], gradient: true, text: '12' }], ['wide', { colors: ['#FF8F4A'], text: '1', width: 44 }], ['plain', { text: w('기본값', 'default'), plain: true, width: 45 }]].map(([id, o]) => one(`color-${id}`, id, ui.colorField({ ...o, name: id }))));
+
+  const things = ko ? ['플레이트 1', '정육면체', '원기둥', '음각 부품', '외부'] : ['Plate 1', 'Cube', 'Cylinder', 'Negative', 'Outside'];
+  const nodes = [{ id: 'p1', label: things[0], rename: '', children: [{ id: 'o1', label: things[1], rename: true, children: [{ id: 'v1', label: things[2], icon: 'menu_add_part', rename: true }, { id: 'v2', label: things[3], icon: 'menu_add_negative', rename: true }] }, { id: 'o2', label: 'starter_cube.stl', rename: true }] }, { id: 'out', label: things[4] }];
+  const tree = ui.tree({ nodes, label: 'objects', multi: true, selected: ['o1'], columns: [{ id: 'print', width: 30, cell: (n) => (/^o\d/.test(n.id) ? ui.checkBox({ checked: true, name: 'printable' }) : null) }, { id: 'fila', width: 50, cell: (n) => (/^[ov]/.test(n.id) && n.id !== 'out' ? ui.colorField({ colors: ['#FF8F4A'], text: '1', width: 44, name: 'filament', onClick: () => log('fila', n.id) }) : null) }, { id: 'lock', width: 30, cell: (n) => (n.id === 'o1' ? icon('lock_normal', 16) : null) }], onSelect: (ids) => log('select', ids), onRename: (id, text) => { log('rename', id, text); return text !== ''; }, onMenu: (ids, where) => ui.openMenu(['-', { label: 'Delete', run: () => log('delete', ids) }], where) });
+  const grid = ui.grid({ label: 'table', columns: [{ id: 'name', title: 'Name', width: 140, sortable: true, cell: (r) => r.name }, { id: 'height', title: 'Layer height', width: 130, cell: (r) => ui.textInput({ value: r.height, width: 110, height: 24, label: 'height', onChange: (v) => log('cell', r.id, v) }) }, { id: 'support', title: 'Support', width: 80, align: 'center', cell: (r) => ui.checkBox({ checked: r.support, name: 'support' }) }], rows: [{ id: 1, name: 'Cube', height: '0.20', support: true }, { id: 2, name: 'Cylinder', height: '0.12', support: false }], onSort: (s) => log('sort', s), onCell: (...c) => log('at', c) });
+  section('tree and grid', one('tree', '', at(390, tree)), one('grid', '', grid));
+
+  define({ id: 'test.clone', label: () => w('선택한 것 복제', 'Clone selected'), keys: { mac: '⌘K', other: 'Ctrl+K' }, run: () => log('clone') });
+  define({ id: 'test.later', label: () => w('나중에', 'Later') });
+  define({ id: 'test.names', label: () => w('이름표 보기', 'Show Labels'), checked: () => Boolean(window.names), run: () => { window.names = !window.names; } });
+  const menu = () => ['-', { label: w('기본 모델 추가', 'Add Primitive'), items: [{ label: w('정육면체', 'Cube'), icon: 'menu_obj_cube', run: () => log('cube') }, { label: w('원기둥', 'Cylinder'), icon: 'menu_obj_cylinder' }, '-', { label: 'SVG', icon: 'menu_obj_svg' }] }, 'test.clone', 'test.later', '-', '-', 'test.names', '-'];
+  const place = ui.button({ label: w('오른쪽 클릭', 'Right click'), type: 'choice' });
+  ui.contextMenu(place, menu);
+  section('windows', one('menu', 'openMenu', ui.button({ label: 'openMenu', type: 'choice', onClick: async (e) => log('menu', await ui.openMenu(menu(), e.currentTarget)) })), one('context', 'contextMenu', place), one('ask', 'ask', ui.button({ label: 'ask', type: 'choice', onClick: async () => log('ask', await ui.ask({ title: w('VerSlicer - 저장', 'VerSlicer - Save'), text: w('이 프로젝트에 저장하지 않은 변경이 있습니다. 계속하기 전에 저장할까요?', 'This project has unsaved changes. Do you want to save before continuing?'), buttons: ['yes', 'no', 'cancel'], remember: 'save_project_choise' })) })), ...['info', 'warning', 'error', 'done'].map((kind) => one(`ask-${kind}`, kind, ui.button({ label: kind, type: 'choice', onClick: () => ui.ask({ icon: kind, title: 'VerSlicer', text: 'One\nTwo' }) }))),
+    one('dialog', 'openDialog', ui.button({ label: 'openDialog', type: 'choice', onClick: async () => { const where = ui.radioGroup({ items: kinds, value: 'user' }); const d = ui.openDialog({ title: w('사전 설정 저장', 'Save preset'), width: 400, buttons: ['ok', 'cancel'], body: el('div', { class: 'one' }, w('프로세스을(를) 다음으로 저장', 'Save Process as'), ui.textInput({ value: 'My preset', width: 360, height: 24, label: 'name' }), where, ui.comboBox({ items: seams, value: 'rear' }), ui.button({ label: 'ask', onClick: () => ui.ask({ text: 'inside', buttons: ['yes', 'no'] }) })) }); log('dialog', await d.closed); } })), one('about', 'about', ui.button({ label: 'about', type: 'choice', onClick: () => ui.about({ version: '3.2.2', build: '8b614735' }) })));
+
+  const rows = [['Alt+Left mouse button', 'Part selection'], ['Shift+Left mouse button', 'Fixed step drag']], pair = (value) => im.number({ value, width: 61, name: 'n', onChange: (v) => log('im', v) }), tool = (value, name) => ({ value, icon: name, title: value });
+  main.append(el('h2', {}, 'im'), el('div', { class: 'canvas' },
+    el('div', { data: { w: 'im-paint' } }, im.panel({ label: 'paint' }, im.text(w('도구 유형', 'Tool type')), im.tools({ items: [tool('circle', 'circle_paint'), tool('sphere', 'toolbar_modifier_sphere'), tool('fill', 'fill_paint'), tool('gap', 'gap_fill')], value: 'circle', onChange: (v) => log('tool', v) }), im.slider({ label: w('붓 크기', 'Brush size'), value: 1, min: 0.4, max: 8, onChange: (v) => log('brush', v) }), im.check({ label: w('강조된 오버행에만 칠하기', 'On highlighted overhangs only') }), im.separator(), im.slider({ label: w('오버행 영역 강조', 'Highlight overhangs'), max: 90 }), im.separator(), im.sectionView({ value: 0, onInput: (v) => log('section', v), onReset: () => log('reset') }), im.separator(), im.row(im.helpIcon(rows), im.button({ label: w('칠하기 모두 지우기', 'Erase all painting') })))),
+    el('div', { data: { w: 'im-scale' } }, im.panel({ label: 'scale', tight: true }, im.table([[im.combo({ items: [{ value: 'world', label: w('영역 좌표', 'World coordinates') }, { value: 'object', label: w('객체 좌표', 'Object coordinates') }], value: 'world', onChange: (v) => log('axes', v) }), im.axis('X'), im.axis('Y'), im.axis('Z')], [w('배율', 'Scale'), pair(100), pair(100), pair(100), '%', im.iconButton({ icon: 'toolbar_reset', title: 'Reset' })], [w('크기', 'Size'), pair(25.6), pair(25.6), pair(25.6), 'mm']]), im.separator(), im.check({ label: w('균일 배율', 'Uniform scale'), checked: true }), im.helpIcon(rows), im.row(im.button({ label: 'Apply', primary: true }), im.button({ label: 'Off', disabled: true }), im.tabs({ items: [{ value: 'a', label: 'One' }, { value: 'b', label: 'Two' }], value: 'a' }))))));
+}
+</script>
+</body>
+</html>

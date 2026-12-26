@@ -1,0 +1,256 @@
+/* settings/ and its dialogs, role E. Classes start with vs-set- and vs-dlg-; colours and sizes are tokens of ui/tokens.css.
+   Numbers are measured in the running program: the sidebar 390 wide, the windows 748. */
+
+/* ---- Row of the preset ---- */
+.vs-set-bar { display: flex; align-items: center; height: 31px; margin: 9px 13px 0 12px; }
+.vs-set-bar > .vs-set-preset { flex: 1 1 0; width: 0 !important; margin: 0 11px 0 7px; }
+.vs-set-undo { visibility: hidden; }
+.vs-set-undo.vs-set-on { visibility: visible; }
+.vs-set-save { margin-right: 20px; }
+.vs-set-delete { margin: 0 20px 0 -8px; }
+.vs-set-cycle { margin: 0 7px 0 20px; }
+.vs-set-bar-filament, .vs-set-bar-printer { margin: 9px 10px 0 12px; }
+.vs-set-bar-filament .vs-set-preset, .vs-set-bar-printer .vs-set-preset { margin-right: 11px; }
+.vs-set-dot { display: block; width: 16px; height: 16px; }
+
+/* ---- Tabs and the page under them ---- */
+.vs-set-pane { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.vs-set-tabs { flex: none; padding-top: 6px; }
+.vs-set-pane .vs-tabs { height: 31px; padding: 0 14px 0 10px; }
+.vs-set-pane .vs-input input { text-overflow: clip; }
+.vs-set-window .vs-tabs { justify-content: flex-start; gap: 17px; }
+.vs-set-kinds { flex: none; padding: 10px 10px 0; }
+.vs-set-kinds .vs-segments { display: grid; height: 20px; }
+.vs-set-kinds .vs-segments > button { font: var(--vs-body-12); line-height: 20px; }
+.vs-set-scroll { flex: 1 1 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--vs-bg); outline: none; }
+.vs-set-page { padding: 1px 0 20px; }
+.vs-set-group { padding: 0 5px; }
+.vs-set-group > .vs-line { height: 38px; padding-top: 2px; margin-bottom: 0; }
+.vs-set-group > .vs-line .vs-line-text { max-width: calc(100% - 40px); }
+.vs-set-group:not(:has(> .vs-line)) { padding-top: 11px; }
+
+/* A line: name, arrow, field. Its height is that of the text + 12, at least that of a field. */
+.vs-set-line { display: grid; grid-template-columns: 200px 16px minmax(0, max-content); align-items: center; min-height: 31px; padding-left: 24px; }
+.vs-set-narrow .vs-set-line { grid-template-columns: 150px 16px minmax(0, max-content); }
+.vs-set-label { padding: 6px 0; font: var(--vs-body-14); color: var(--vs-text-label); text-decoration: none; overflow-wrap: break-word; cursor: default; justify-self: start; max-width: 100%; }
+.vs-set-latin .vs-set-label { line-height: 19px; }
+/* the pages of a plate and of objects have stronger names than those of the job, as in the program */
+.vs-set-pane[data-tab="plate"] .vs-set-label:not(.vs-changed) { color: #000000; }
+:root[data-theme="dark"] .vs-set-pane:not([data-tab="print"], [data-tab="filament"], [data-tab="printer"]) .vs-set-label:not(.vs-changed) { color: #FAFAFA; }
+.vs-set-group > .vs-line.vs-set-latin { height: 37px; padding-top: 3px; }
+.vs-set-line:has(.vs-check):not(:has(.vs-input)) { min-height: 0; }
+.vs-set-label.vs-changed, .vs-set-row .vs-changed { color: var(--vs-modified); }
+a.vs-set-label { cursor: pointer; }
+a.vs-set-label:hover, a.vs-set-label:focus-visible { color: var(--vs-link); text-decoration: underline; text-underline-offset: 3px; -webkit-text-stroke: .35px currentColor; }
+.vs-set-lit { color: #FF8F4A !important; }
+.vs-set-reset { width: 16px; height: 16px; visibility: hidden; }
+.vs-set-reset.vs-set-on { visibility: visible; }
+.vs-set-line:not(.vs-set-latin) > .vs-input, .vs-set-line:not(.vs-set-latin) .vs-set-cell > .vs-input, .vs-set-line:not(.vs-set-latin) > .vs-set-pair { margin-bottom: 1px; } /* 31 of the 32 px of a line; the last one is the gap */
+.vs-set-line > .vs-check { height: 18px; }
+.vs-set-sub { font: var(--vs-body-14); color: var(--vs-text-disabled); }
+
+/* Several values: one below the other with their names at the right, frames drawn over each other */
+.vs-set-stack { grid-column: 2 / -1; padding-bottom: 4px; }
+.vs-set-row { display: flex; align-items: center; height: 28px; }
+.vs-set-row > .vs-input { align-self: flex-start; background: var(--vs-bg); }
+.vs-set-row > .vs-input:is(:hover, :focus-within) { z-index: 1; }
+.vs-set-row > .vs-set-sub { padding-left: 4px; }
+
+.vs-set-full, .vs-set-area { grid-template-columns: 200px 16px minmax(0, 1fr); }
+.vs-set-full > .vs-input { justify-self: stretch; margin-right: 20px; }
+.vs-set-area > .vs-area { width: 123px !important; padding: 0 1px; font: var(--vs-body-14); line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vs-set-full.vs-set-area > .vs-area { width: auto !important; margin-right: 20px; }
+
+/* No column for the name: a row with arrow and pencil, the box below it */
+.vs-set-block { padding: 0 5px 5px; }
+.vs-set-tools { display: flex; align-items: center; gap: 7px; height: 28px; margin-bottom: 5px; padding-left: 14px; }
+.vs-set-tools > .vs-set-reset { margin-right: 0; }
+.vs-set-block > .vs-area { padding: 0 1px; font: var(--vs-body-14); line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.vs-set-pair { display: inline-flex; gap: 2px; }
+.vs-set-color { display: block; width: 120px; height: 33px; padding: 4px; border: 1px solid var(--vs-border); border-radius: 4px; background: var(--vs-bg); }
+.vs-set-color:hover:not(:disabled) { border-color: var(--vs-brand); }
+.vs-set-swatch { display: block; height: 100%; }
+.vs-set-swatch.vs-set-none { background: repeating-conic-gradient(#4D4D4D 0 25%, #A0A0A0 0 50%) 0 0 / 16px 16px; }
+.vs-set-fits { display: inline-flex; align-items: center; }
+.vs-set-fits > .vs-check { width: 60px; }
+.vs-set-fits > .vs-check .vs-check-text { padding-left: 2px; }
+.vs-set-single { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---- The windows: the arrow comes after the field, several values stand side by side ---- */
+.vs-set-wide .vs-set-line { grid-template-columns: 198px minmax(0, max-content) 22px; }
+.vs-set-wide .vs-set-line > .vs-set-reset { margin-left: 6px; }
+.vs-set-wide .vs-set-label { padding-right: 6px; }
+.vs-set-wide .vs-set-line.vs-set-several { grid-template-columns: 198px minmax(0, 1fr); }
+.vs-set-wide .vs-set-full { grid-template-columns: 198px minmax(0, 1fr) 51px; }
+.vs-set-wide .vs-set-full > .vs-input, .vs-set-wide .vs-set-full > .vs-area { margin-right: 0; }
+.vs-set-wide .vs-set-area { grid-template-columns: 198px minmax(0, 1fr) 51px; }
+.vs-set-wide .vs-set-overrides { grid-template-columns: 20px 198px minmax(0, max-content) 22px; padding-left: 20px; }
+.vs-set-wide .vs-set-overrides > .vs-set-label { padding-left: 4px; }
+.vs-set-side { display: flex; flex-wrap: wrap; align-items: center; }
+.vs-set-cell { display: inline-flex; align-items: center; min-height: 31px; margin-right: 2px; }
+.vs-set-cell > .vs-set-sub { width: 100px; padding: 0 4px; line-height: 18px; }
+.vs-set-cell > .vs-set-reset { margin-left: 6px; }
+.vs-set-cell > .vs-check { width: 44px; }
+.vs-set-cell:not(:first-child):has(> .vs-check) .vs-set-sub { width: 100px; }
+.vs-set-cell[data-option$="_exhaust_fan_speed"] > .vs-set-sub { width: 116px; }
+.vs-dlg-settings .vs-dialog-body { max-height: calc(100dvh - 60px); }
+.vs-set-window { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; }
+
+/* ---- Search in preset ---- */
+.vs-set-search { width: 381px; height: 401px; display: flex; flex-direction: column; border: 1px solid var(--vs-border); background: var(--vs-bg); }
+.vs-set-search-box { flex: none; padding: 5px; height: 51px; }
+.vs-set-search-field { display: block; width: 100%; height: 31px; padding: 0 8px; border: 1px solid #FF8F4A; background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-14); outline: none; }
+.vs-set-hits { flex: 1 1 0; min-height: 0; margin: 0 5px 5px 10px; overflow: hidden auto; }
+.vs-set-hits::-webkit-scrollbar { width: 6px; }
+.vs-set-hit { height: 30px; padding: 0 8px 0 20px; line-height: 30px; font-size: var(--vs-fs-14); color: var(--vs-text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-set-hit:is(:hover, .vs-active) { background: var(--vs-bg-selected); }
+.vs-set-searching { visibility: hidden; }
+
+/* ---- Save preset ---- */
+.vs-dlg-save .vs-dialog-body { padding: 20px; padding-bottom: 9px; }
+.vs-dlg-save-label { font: var(--vs-body-14); color: var(--vs-text); margin-bottom: 11px; }
+.vs-dlg-save-row + .vs-dlg-save-row { margin-top: 16px; }
+.vs-dlg-note { font: var(--vs-body-14); color: var(--vs-secondary); white-space: pre-line; }
+.vs-dlg-note:not(:empty) { padding: 1px 0; }
+.vs-dlg-save .vs-radios { margin-top: 10px; }
+.vs-dlg-save .vs-radio { height: 32px; }
+
+/* ---- Transfer or discard changes ---- */
+.vs-dlg-unsaved .vs-dialog-body { padding: 20px 20px 9px; }
+.vs-dlg-unsaved-text { margin-bottom: 12px; font: var(--vs-body-13); color: var(--vs-text-soft); white-space: pre-line; }
+.vs-dlg-unsaved .vs-dialog-buttons .vs-link { margin-left: 12px; }
+.vs-dlg-changes { font: var(--vs-body-13); color: var(--vs-text-soft); }
+.vs-dlg-changes-head, .vs-dlg-changes-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px; }
+.vs-dlg-changes-head { height: 27px; align-items: center; text-align: center; background: var(--vs-separator); }
+.vs-dlg-changes-body { height: 374px; overflow: hidden auto; background: var(--vs-bg-title-top); }
+.vs-dlg-changes-page, .vs-dlg-changes-group, .vs-dlg-changes-row { height: 24px; line-height: 24px; }
+.vs-dlg-changes-page { padding-left: 23px; font-weight: 700; background: var(--vs-separator); }
+.vs-dlg-changes-group { padding-left: 37px; font-weight: 700; }
+.vs-dlg-changes-row > * { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.vs-dlg-changes-row > :first-child { padding-left: 51px; text-align: left; }
+
+/* ---- Compare presets ---- */
+.vs-dlg-diff-body { padding: 17px 10px 12px; min-height: 225px; }
+.vs-dlg-diff-title { margin: 0 10px 13px; font: var(--vs-head-13); }
+.vs-dlg-diff-pair { display: flex; align-items: center; gap: 6px; height: 36px; }
+.vs-dlg-diff-pair > .vs-combo { flex: 1 1 0; width: 0 !important; }
+.vs-dlg-diff-body > .vs-check { margin: 7px 0 0 4px; }
+.vs-dlg-diff { height: 400px; margin-top: 18px; border: 1px solid var(--vs-border); overflow: hidden auto; font: var(--vs-body-13); color: var(--vs-text-soft); outline-offset: -2px; }
+.vs-dlg-diff-head, .vs-dlg-diff-row { display: grid; grid-template-columns: minmax(0, 350fr) minmax(0, 150fr) minmax(0, 227fr); align-items: center; }
+.vs-dlg-diff-moving :is(.vs-dlg-diff-head, .vs-dlg-diff-row) { grid-template-columns: 90px minmax(0, 350fr) minmax(0, 150fr) minmax(0, 137fr); }
+.vs-dlg-diff-head { position: sticky; top: 0; z-index: 1; height: 25px; background: var(--vs-bg); border-bottom: 1px solid var(--vs-border); font-weight: 700; color: var(--vs-text-off); }
+.vs-dlg-diff-head > * { height: 100%; padding: 3px 7px; }
+.vs-dlg-diff-head > * + * { border-left: 1px solid var(--vs-border); }
+.vs-dlg-diff-moving .vs-dlg-diff-head > :first-child { text-align: center; }
+.vs-dlg-diff-row { height: 23px; }
+.vs-dlg-diff-row:hover { background: var(--vs-bg-selected); }
+.vs-dlg-diff-row > * { min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-dlg-diff-row > .vs-changed { color: var(--vs-modified); }
+.vs-dlg-diff-name, .vs-dlg-diff-tick { display: flex; align-items: center; gap: 2px; }
+.vs-dlg-diff-text { overflow: hidden; text-overflow: ellipsis; }
+.vs-dlg-diff-fold { flex: none; width: 12px; height: 12px; display: inline-grid; place-items: center; }
+.vs-dlg-diff-fold::before { content: ""; border: 5px solid transparent; border-top-color: currentColor; border-bottom-width: 0; }
+.vs-dlg-diff-fold.vs-closed::before { rotate: -90deg; }
+.vs-dlg-diff-tick { justify-content: flex-start; }
+.vs-dlg-diff-note { min-height: 0; padding: 6px 4px 0; font: var(--vs-body-13); color: var(--vs-secondary); }
+.vs-dlg-diff-note:empty { display: none; }
+.vs-dlg-diff-foot { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-top: 16px; padding-left: 4px; }
+
+/* ---- Edit Custom G-code ---- */
+.vs-dlg-code .vs-dialog-body { display: flex; flex-direction: column; padding: 0 10px; }
+.vs-dlg-code-top { flex: none; padding: 11px 0 9px; font: var(--vs-body-14); color: var(--vs-text-label); }
+.vs-dlg-code-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 231fr) 34px minmax(0, 699fr); align-items: center; }
+.vs-dlg-code-left { display: flex; flex-direction: column; gap: 20px; height: 100%; min-height: 0; padding: 10px 10px 10px; }
+.vs-dlg-code-search { flex: none; border-radius: 5px; }
+.vs-dlg-code-tree { flex: 1 1 0; min-height: 0; border: 1px solid var(--vs-border); overflow: hidden; }
+.vs-dlg-code-tree .vs-tree { height: 100%; font: var(--vs-code); font-size: 14px; }
+.vs-dlg-code-tree .vs-tree-row { height: 26px; }
+.vs-dlg-code-tree mark { background: #FF8F4A; color: inherit; }
+.vs-dlg-code-main > .vs-icon-button { justify-self: center; }
+.vs-dlg-code-main > .vs-dlg-code-text { padding: 0 1px; font: var(--vs-code); font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vs-dlg-code-about { flex: none; height: 62px; padding: 10px 0 0; overflow: auto; white-space: pre-line; font: var(--vs-body-14); color: var(--vs-text-label); }
+.vs-dlg-code-about p { margin-top: 6px; }
+
+/* ---- Bed shape ---- */
+.vs-dlg-bed-body { display: flex; gap: 10px; padding: 10px; height: 100%; }
+.vs-dlg-bed-left { flex: 0 0 314px; min-width: 0; }
+.vs-dlg-bed-left .vs-group { padding: 4px 3px; border-radius: 0; }
+.vs-dlg-bed-left .vs-group > legend { margin-left: -5px; font: var(--vs-body-14); }
+.vs-dlg-bed-settings { min-height: 69px; }
+.vs-dlg-bed-row { display: flex; align-items: center; min-height: 32px; padding-left: 4px; }
+.vs-dlg-bed-label { width: 100px; font: var(--vs-body-14); color: var(--vs-text-label); }
+.vs-dlg-bed-left .vs-dlg-bed-files { padding: 15px; margin-top: 2px; }
+.vs-dlg-bed-file { margin: 3px 0 15px; font: var(--vs-body-14); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-dlg-bed-files > * + .vs-button { margin-top: 2px; }
+.vs-dlg-bed-view { width: 320px; height: 344px; margin-top: 71px; }
+
+/* ---- Ramming ---- */
+.vs-dlg-ram-body { display: flex; gap: 20px; padding: 15px 15px 0; }
+.vs-dlg-ram-chart { display: block; touch-action: none; font: 13px var(--vs-font); fill: var(--vs-text-label); max-width: 100%; height: auto; }
+.vs-dlg-ram-field { fill: var(--vs-bg-title-bottom); stroke: var(--vs-border); }
+.vs-dlg-ram-line { fill: none; stroke: var(--vs-text-label); }
+.vs-dlg-ram-tag { fill: var(--vs-bg-title-bottom); fill-opacity: .8; stroke: var(--vs-border); }
+.vs-dlg-ram-point { fill: #FF8F4A; stroke: var(--vs-text-label); cursor: ns-resize; }
+.vs-dlg-ram-none { fill: var(--vs-secondary); }
+.vs-dlg-ram-hint { margin: 10px 0 0; padding-bottom: 12px; font: var(--vs-body-14); color: var(--vs-text-label); }
+.vs-dlg-ram-side { flex: 0 0 180px; }
+.vs-dlg-ram-side .vs-line { height: 20px; margin-bottom: 8px; }
+.vs-dlg-ram-row + .vs-line { margin-top: 12px; }
+.vs-dlg-ram-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; font: var(--vs-body-14); color: var(--vs-text-label); }
+
+/* ---- Compatible presets ---- */
+.vs-set-ticks { display: grid; height: 290px; overflow: auto; border: 1px solid var(--vs-border); }
+.vs-set-ticks .vs-check { height: 23px; padding: 0 4px; }
+
+/* ---- Phones: names above the fields when there is no room beside them (PLAN 7) ---- */
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  .vs-dlg-settings .vs-dialog-body { height: calc(100dvh - 44px) !important; max-height: none; }
+  .vs-set-pane .vs-tabs { height: 44px; } .vs-set-pane .vs-tab { height: 43px; }
+  .vs-set-label { padding: 10px 0; }
+  /* The sheet scrolls as a whole, so the page is as long as it is. */
+  .vs-side-pages, .vs-side-pages > .vs-set-pane, .vs-side-pages .vs-set-scroll { flex: none !important; overflow: visible; }
+  .vs-side-pages .vs-set-tabs { position: sticky; top: 0; z-index: 2; background: var(--vs-bg); }
+  .vs-set-group > .vs-line { height: 44px; }
+  .vs-set-bar { height: 44px; margin-top: 4px; }
+  .vs-set-search { width: calc(100vw - 24px); }
+  .vs-dlg-code .vs-dialog-body { height: calc(100dvh - 110px) !important; }
+  .vs-dlg-code-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 34px minmax(0, 1fr); }
+  .vs-dlg-bed-body, .vs-dlg-ram-body { flex-direction: column; height: auto; } .vs-dlg-bed-left { flex-basis: auto; } .vs-dlg-bed-view { margin: 0 auto; }
+  .vs-dlg-bed .vs-dialog-body, .vs-dlg-ram .vs-dialog-body { height: auto !important; max-height: calc(100dvh - 110px); overflow: auto; }
+  .vs-dlg-ram-side { flex-basis: auto; }
+  .vs-dlg-changes-body { height: 40dvh; } .vs-dlg-changes-head, .vs-dlg-changes-row { grid-template-columns: minmax(0, 1fr) 25% 25%; }
+  .vs-dlg-diff-pair > .vs-combo { min-width: 0; } .vs-dlg-diff { height: 45dvh; }
+}
+@media (max-width: 479.98px) {
+  .vs-set-line { padding-left: 16px; }
+  .vs-set-wide .vs-set-label { padding-right: 6px; }
+.vs-set-wide .vs-set-line.vs-set-several { grid-template-columns: minmax(0, 1fr); padding-bottom: 6px; }
+  .vs-set-wide .vs-set-side { padding-left: 4px; }
+  .vs-set-wide .vs-set-full { grid-template-columns: minmax(0, 1fr) 32px; }
+  .vs-set-wide .vs-set-full > .vs-set-label { grid-column: 1 / -1; }
+  .vs-set-wide .vs-set-overrides { grid-template-columns: 24px minmax(0, 1fr) 120px 22px; }
+}
+/* Under 400 px the field goes below its name; a check box stays beside it. */
+@media (max-width: 399.98px) {
+  .vs-set-line:not(.vs-set-overrides, .vs-set-wide *) { grid-template-columns: 20px minmax(0, 1fr); padding: 0 12px 6px 16px; }
+  .vs-set-line:not(.vs-set-overrides, .vs-set-wide *) > .vs-set-label { grid-column: 1 / -1; padding-bottom: 4px; }
+  .vs-set-line:has(> .vs-check):not(.vs-set-overrides, .vs-set-wide *) { grid-template-columns: minmax(0, 1fr) 20px 30px; padding-bottom: 0; }
+  .vs-set-line:has(> .vs-check):not(.vs-set-overrides) > .vs-set-label { grid-column: auto; padding-bottom: 10px; }
+  .vs-set-wide .vs-set-line:not(.vs-set-overrides, .vs-set-full, .vs-set-several) { grid-template-columns: minmax(0, max-content) 1fr; padding-bottom: 6px; }
+  .vs-set-wide .vs-set-line:not(.vs-set-overrides, .vs-set-full, .vs-set-several):not(:has(> .vs-check)) > .vs-set-label { grid-column: 1 / -1; padding-bottom: 4px; }
+  .vs-set-wide .vs-set-line:has(> .vs-check):not(.vs-set-overrides) { grid-template-columns: minmax(0, 1fr) 30px 22px; padding-bottom: 0; }
+}
+.vs-dlg-save .vs-button:disabled { background: var(--vs-brand); border-color: var(--vs-brand); color: var(--vs-on-brand); } /* the program does not grey it; the line under the name says what is wrong */
+.vs-list:has(.vs-list-icon > [data-icon^="param_"]) { --vs-row: 34px !important; } /* pictures of 24 px + 10 */
+
+/* An em of the Latin font is 11 px: the program's columns are a tenth wider with it (see sidebar.css). */
+@media (min-width: 760px) and (min-height: 490px) {
+  :root:lang(en) .vs-side-pages .vs-set-tabs { padding-top: 5px; }
+  :root:lang(en) .vs-side-pages .vs-set-line { grid-template-columns: 220px 16px minmax(0, max-content); padding-left: 26px; }
+  :root:lang(en) .vs-side-pages .vs-set-narrow .vs-set-line { grid-template-columns: 165px 16px minmax(0, max-content); }
+  :root:lang(en) .vs-side-pages :is(.vs-set-line, .vs-set-row) > :is(.vs-input, .vs-combo) { width: 132px !important; }
+  :root:lang(en) .vs-side-pages .vs-set-page { padding-top: 0; }
+  :root:lang(en) .vs-side-pages .vs-set-group > .vs-line { height: 37px; }
+  :root:lang(en) .vs-side-pages .vs-set-group ~ .vs-set-group > .vs-line { height: 36px; }
+}
