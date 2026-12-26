@@ -142,7 +142,7 @@ export class Beads extends THREE.Group {
   /** shown: what is visible, as in data.js; the colours of a range follow it. */
   paint(type, shown) {
     const { paths } = this, { moves } = paths, info = typeOf(type), put = (c, out, at) => { out[at] = c[0]; out[at + 1] = c[1]; out[at + 2] = c[2]; }, option = [rgb(OPTIONS[0].color), rgb(OPTIONS[1].color)], grey = rgb(GREY);
-    const filament = (i) => (paths.paused[moves.layer[i]] ? grey : paths.colors[moves.extruder[i]] ?? paths.colors[0] ?? grey);
+    const filament = (i) => (paths.paused[moves.layer[i]] ? grey : paths.filamentColor(i) ?? grey);
     let color, from;
     if (info.title) {
       const range = paths.range(type, shown);

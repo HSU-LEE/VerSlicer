@@ -60,3 +60,11 @@ test("the names of the commands are the desktop's", async () => {
   const unknown = all().filter((a) => typeof a.label !== 'function').map((a) => [a.label].flat()[0].replace(/…$/, '')).filter((label) => !desktop.has(label));
   assert.deepEqual(unknown, []);
 });
+
+test('several texts of the engine are translated line by line, one text of several lines as a whole', async () => {
+  const { lang, trLines } = await import('../../src/i18n.js'), before = lang.engine;
+  lang.engine = { '%1% is too close to others.': '%1%: 너무 가깝습니다.', 'Temperatures do not match.': '온도가 맞지 않습니다.', 'First line.\nSecond line.\n': '첫째 줄.\n둘째 줄.\n' };
+  assert.equal(trLines('Temperatures do not match.\ntwo is too close to others.\n'), '온도가 맞지 않습니다.\ntwo: 너무 가깝습니다.');
+  assert.equal(trLines('First line.\nSecond line.\n'), '첫째 줄.\n둘째 줄.');
+  lang.engine = before;
+});

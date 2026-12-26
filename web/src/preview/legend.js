@@ -45,7 +45,21 @@ export function filamentTable(rows, sum, colors, sums = rows.length > 1) {
     rows.map((r) => el('div', { class: 'vs-pv-row' }, el('i', { style: { background: hex(colors[r.extruder]) } }), el('span', {}, String(r.extruder + 1)), cells(r))),
     sums && [el('hr'), el('div', { class: 'vs-pv-row vs-pv-sum' }, el('span', {}, tr('Total')), cells(sum))]);
 }
-const range = (id, paths) => [title(tr(typeOf(id).title)), el('div', { class: 'vs-pv-rows' }, (typeOf(id).gcode && !paths.gcode ? [] : paths.range(id, P).rows()).map(([v, color]) => el('div', { class: 'vs-pv-row' }, el('i', { style: { background: color } }), el('span', {}, v.toFixed(typeOf(id).digits)))))];
+const range = (id, paths) => [title(tr(typeOf(id).title)), el('div', { class: 'vs-pv-rows' }, paths.range(id, P).rows().map(([v, color]) => el('div', { class: 'vs-pv-row' }, el('i', { style: { background: color } }), el('span', {}, v.toFixed(typeOf(id).digits)))))];
+
+/** Pauses and other G-code on the layer slider: at which layer, and after how long. */
+function ownGcode({ ends }) {
+  if (!now.ticks.length) return null;
+  const name = { pause: 'Pause', template: 'Template', tool_change: 'Tool Change', custom: 'Custom' };
+  return el('div', { class: 'vs-pv-own' }, el('div', { class: 'vs-pv-head' }, ['Custom G-code', 'Layer', 'Time'].map((x) => bold(tr(x)))),
+    now.ticks.map((t) => [tr(name[t.type] ?? 'Unknown'), String(t.layer + 1), shortTime(t.layer ? ends[t.layer - 1] : 0)].map((x) => el('span', {}, x))));
+}
+/** What a G-code file says about itself. */
+function fileSettings({ summary, filaments }) {
+  if (S.project.only !== 'gcode') return null;
+  const names = summary.filament_names ?? [], rows = [[tr('Printer'), summary.printer], [tr('Print settings'), summary.print], ...filaments.map((n) => [filaments.length > 1 ? `${tr('Filament')} ${n + 1}` : tr('Filament'), names[n]])].filter(([, v]) => v);
+  return [title(tr('Settings'), 'vs-pv-options'), el('div', { class: 'vs-pv-times' }, rows.map(([a, b]) => [el('span', {}, `${a}:`), el('span', {}, b)]))];
+}
 
 function times({ summary }, usage) {
   const types = P.type === 'FeatureType', rows = [], prepare = summary.prepare_time;
@@ -67,7 +81,7 @@ function content(paths) {
     out.push(range(P.type, paths));
     if (typeOf(P.type).speed) out.push(options, el('div', { class: 'vs-pv-rows' }, eyeRow({ cells: [tr('Travel')], on: P.options.has('travel'), name: 'travel', onClick: () => toggle('options', 'travel') })));
   }
-  out.push(times(paths, usage));
+  out.push(P.type === 'FeatureType' && fileSettings(paths), ownGcode(paths), times(paths, usage));
   if (P.type === 'ColorPrint') out.push(options, el('div', { class: 'vs-pv-rows' }, OPTIONS.filter((o) => paths.options.includes(o)).map((o) => optionRow(o))));
   return out;
 }
@@ -107,6 +121,8 @@ function draw() {
   const width = box.offsetWidth, focused = body.contains(document.activeElement) && document.activeElement.dataset.row, top = box.scrollTop;
   box.style.width = '';
   body.replaceChildren(bold(tr('Slicing results'), { class: 'vs-pv-name' }), ...(P.folded ? [] : content(paths)).flat(9).filter(Boolean));
+  const own = body.querySelector('.vs-pv-own'); // 20 px behind the longest word of the first column
+  if (own) { own.style.setProperty('--first', 'max-content'); const wide = Math.max(...[...own.querySelectorAll('b:first-child, span:nth-child(3n + 2)')].map((n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().width; })); own.style.setProperty('--first', `${Math.ceil(wide) + 20}px`); }
   // The totals stay in sight; in a low window only the rows above them scroll.
   const when = body.querySelector('.vs-pv-when');
   if (when) { const rest = [when]; while (rest.at(-1).nextElementSibling) rest.push(rest.at(-1).nextElementSibling); body.append(el('div', { class: 'vs-pv-foot' }, rest)); }
@@ -125,7 +141,7 @@ export function mount(host) {
   box = el('section', { class: 'vs-pv-dark vs-pv-legend', 'aria-label': tr('Slicing results'), hidden: true }, bar, body);
   host.append(box);
   if (narrow()) P.folded = true;
-  on('preview', ({ what }) => { if (what === 'result' || what === 'type' || what === 'visible' || what === 'fold' || what === 'stats' || (what === 'gcode' && typeOf(P.type).gcode)) draw(); });
+  on('preview', ({ what }) => { if (what === 'result' || what === 'type' || what === 'visible' || what === 'fold' || what === 'stats' || what === 'ticks') draw(); });
   on('tab', draw);
   on('prefs', ({ key }) => { if (key === 'use_inches') draw(); });
   addEventListener('resize', draw);

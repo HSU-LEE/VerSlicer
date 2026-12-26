@@ -1,21 +1,22 @@
-// STEP files: OpenCASCADE (occt-import-js) turns them into meshes. Loaded only when needed.
-import occtUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
+// STEP files: OpenCASCADE (occt-import-js) turns them into meshes, in a worker of its own so that the page goes on. Loaded only when needed.
+let worker = null, waiting = null; // waiting: { resolve, reject } of the one that is computed
 
-let occt = null;
-
-/** linear: how far the triangles may be from the surface, in mm; angle: in rad. The desktop's usual values. */
-export async function readStep(bytes, { linear = 0.003, angle = 0.5 } = {}) {
-  if (!occt) {
-    const { default: factory } = await import('occt-import-js');
-    occt = factory({ locateFile: () => occtUrl }).catch((e) => { occt = null; throw e; });
+function stop(error) { worker?.terminate(); worker = null; const w = waiting; waiting = null; w?.reject(error); }
+/** A new file, or the same with other values, takes the place of what is still computed. */
+function send(message) {
+  if (waiting) stop(Object.assign(new Error('canceled'), { code: 'canceled' }));
+  if (!worker) {
+    worker = new Worker(new URL('./engine/step-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: { result, error } }) => { const w = waiting; waiting = null; if (error === undefined) w?.resolve(result); else w?.reject(new Error(error)); };
+    worker.onerror = (e) => stop(Object.assign(new Error(e.message || 'page_changed'), { code: navigator.onLine ? 'page_changed' : 'offline' }));
   }
-  const result = (await occt).ReadStepFile(new Uint8Array(bytes), {
-    linearUnit: 'millimeter', linearDeflectionType: 'absolute_value', linearDeflection: linear, angularDeflection: angle,
-  });
-  if (!result.success || !result.meshes.length) throw new Error('no_model_in_file');
-  return result.meshes.map((m) => ({
-    name: m.name,
-    positions: Float32Array.from(m.attributes.position.array),
-    indices: Uint32Array.from(m.index.array),
-  }));
+  return new Promise((resolve, reject) => { waiting = { resolve, reject }; worker.postMessage(message); });
 }
+
+/** [{ name, positions, indices }], each a part of the one model. linear: how far the triangles may be from the surface, in mm; angle: in rad.
+ *  split: the solids of a compound are parts of their own (Step::mesh). The desktop's usual values. */
+export const readStep = (bytes, { linear = 0.003, angle = 0.5, split = false } = {}) => send({ bytes: new Uint8Array(bytes), linear, angle, split });
+/** How many triangles that would give; the next call stops this one. */
+export const countTriangles = (bytes, values) => send({ bytes: new Uint8Array(bytes), ...values, count: true });
+/** Nobody waits for the answer any more. */
+export const stopStep = () => { if (waiting) stop(Object.assign(new Error('canceled'), { code: 'canceled' })); };

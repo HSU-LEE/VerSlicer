@@ -20,6 +20,14 @@ export function shownTabs(printer, several = true) {
   return TABS.map(([id]) => id).filter((id) => (id !== 'multi' || (bambu && several)) && (id !== 'calibration' || bambu));
 }
 
+/** The page to begin with: Home, unless Preferences say otherwise or somebody comes with a model, a job or goes on after a reload. As in the
+ *  program, which goes to Prepare by itself when it is started with a file. */
+export function startTab({ search, hash } = location) {
+  let goOn = false;
+  try { goOn = Boolean(globalThis.sessionStorage.getItem('vs.goOn')); } catch { /* storage refused */ }
+  return goOn || pref('default_page') !== '0' || /[?&]model=/.test(search) || /[#&](model|job)=/.test(hash) ? 'prepare' : 'home';
+}
+
 /** tab: 'home', 'prepare', 'preview', 'device', 'multi', 'calibration', 'smart' */
 export function selectTab(tab) {
   if (tab === S.tab) return;

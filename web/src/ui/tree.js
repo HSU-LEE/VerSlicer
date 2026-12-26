@@ -1,7 +1,7 @@
 // The tree of the object list, of Compare presets, of the zip dialog …, and the table with cells.
-import { el, props, px, newId, focus } from './el.js';
+import { el, props, px, newId, focus, layers } from './el.js';
 import { iconNode } from './icons.js';
-import { byKeyboard, longPress, tooltip } from './popup.js';
+import { byKeyboard, longPress, popupOpen, tooltip } from './popup.js';
 
 /* A node: { id, label, icon or icons: [...], children: [...], open = true, bold, title, className, selectable = true, rename }
    rename: true, or the text to begin with when it differs from the label */
@@ -12,12 +12,13 @@ import { byKeyboard, longPress, tooltip } from './popup.js';
  *  multi, selected: [ids], canSelect(ids) → the ids that may stay selected (called before onSelect)
  *  onSelect(ids), onOpen(id, open), onActivate(id) double click or Enter, onRename(id, text) → false keeps the field,
  *  onMenu(ids, { x, y }, id or null), onKey(event, ids) → true when it was used, asked before the tree's own keys
+ *  canDrag(id), canDrop(id, onto), onDrop(id, onto): a row can be dragged onto another one; a finger drags only the selected row
  *  tree.nodes = [...]: draws again; what is open, selected, focused and scrolled stays
  *  tree.fill(nodes, columns): both at once, when the old cells could not draw the old rows any more
  *  tree.selected, tree.select(ids, { reveal, quiet = true }), tree.open(id, open), tree.edit(id), tree.current */
-export function tree({ nodes = [], columns = [], name, label, multi = false, selected = [], indent = 18, canSelect, onSelect, onOpen, onActivate, onRename, onMenu, onKey, className = '' } = {}) {
+export function tree({ nodes = [], columns = [], name, label, multi = false, selected = [], indent = 18, canSelect, onSelect, onOpen, onActivate, onRename, onMenu, onKey, canDrag, canDrop, onDrop, className = '' } = {}) {
   const id = newId('tree'), folded = new Map(), chosen = new Set(selected);
-  let list = nodes, rows = [], current = null, anchor = null, editing = null, clickTimer = 0, pressed = false, waiting = false;
+  let list = nodes, rows = [], current = null, anchor = null, editing = null, clickTimer = 0, pressed = false, waiting = false, dragged = false;
   const body = el('div', { class: 'vs-tree-body', role: 'rowgroup' });
   const head = columns.some((c) => c.title) || name ? el('div', { class: 'vs-tree-head', role: 'row' }) : null;
   const node = el('div', { class: `vs-tree ${className}`.trim(), id, role: 'treegrid', tabindex: '0', 'aria-label': label, 'aria-multiselectable': multi ? 'true' : undefined }, head, body);
@@ -47,7 +48,7 @@ export function tree({ nodes = [], columns = [], name, label, multi = false, sel
     mark();
   }
   function mark() {
-    for (const r of rows) { r.row.setAttribute('aria-selected', String(chosen.has(r.node.id))); r.row.classList.toggle('vs-current', r.node.id === current); }
+    for (const r of rows) { r.row.setAttribute('aria-selected', String(chosen.has(r.node.id))); r.row.classList.toggle('vs-current', r.node.id === current); r.row.classList.toggle('vs-tree-loose', Boolean(canDrag) && chosen.size === 1 && chosen.has(r.node.id) && canDrag(r.node.id)); }
     const i = place(current);
     if (i >= 0) node.setAttribute('aria-activedescendant', rows[i].row.id); else node.removeAttribute('aria-activedescendant');
   }
@@ -111,10 +112,42 @@ export function tree({ nodes = [], columns = [], name, label, multi = false, sel
     const up = () => { for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, up, true); setTimeout(release); }; // the click comes first
     for (const type of ['pointerup', 'pointercancel']) addEventListener(type, up, true);
   });
+  // Dragging a row onto another one; Esc or a place where it cannot go ends it.
+  if (canDrag) body.addEventListener('pointerdown', (e) => {
+    const at = (x, y) => rows.find((r) => r.row === document.elementFromPoint(x, y)?.closest?.('.vs-tree-row')), from = at(e.clientX, e.clientY), id = from?.node.id, finger = e.pointerType !== 'mouse';
+    if (!from || e.button || own(e) || editing || (finger ? !(chosen.size === 1 && chosen.has(id)) : chosen.size > 1 && chosen.has(id)) || !canDrag(id)) return;
+    let ghost = null, onto = null;
+    const aim = (next) => { onto?.row.classList.remove('vs-tree-onto'); onto = next; onto?.row.classList.add('vs-tree-onto'); };
+    const move = (m) => {
+      if (m.pointerId !== e.pointerId || popupOpen()) return; // a long press opened the menu
+      if (!ghost) {
+        if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6) return;
+        ghost = el('div', { class: 'vs-tree-ghost', 'aria-hidden': 'true' }, from.text.textContent);
+        layers().append(ghost);
+        node.classList.add('vs-tree-drags');
+        if (!chosen.has(id)) pick(id);
+      }
+      const box = node.getBoundingClientRect(), over = at(m.clientX, m.clientY);
+      if (m.clientY < box.top + 16) node.scrollTop -= 8; else if (m.clientY > box.bottom - 16) node.scrollTop += 8;
+      aim(over && over.node.id !== id && canDrop(id, over.node.id) ? over : null);
+      ghost.classList.toggle('vs-off', !onto);
+      ghost.style.translate = `${m.clientX + 12}px ${m.clientY + 8}px`;
+    };
+    const end = (m) => {
+      if (m.type === 'keydown' ? m.key !== 'Escape' : m.pointerId !== e.pointerId) return;
+      for (const [type, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['keydown', end]]) removeEventListener(type, fn, true);
+      const target = m.type === 'pointerup' && onto?.node.id;
+      if (m.type === 'keydown' && ghost) { m.preventDefault(); m.stopPropagation(); }
+      aim(null); ghost?.remove(); node.classList.remove('vs-tree-drags');
+      if (ghost) { dragged = true; setTimeout(() => { dragged = false; }); } // the click that follows means nothing
+      if (target !== false && target !== undefined) onDrop(id, target);
+    };
+    for (const [type, fn] of [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['keydown', end]]) addEventListener(type, fn, true);
+  });
   body.addEventListener('click', (e) => {
     const row = e.target.closest('.vs-tree-row'), target = rows.find((r) => r.row === row)?.node;
     release();
-    if (!target || own(e)) return;
+    if (!target || own(e) || dragged) return;
     if (e.target.classList.contains('vs-tree-fold') && e.target.classList.length > 1) { fold(target.id, !isOpen(target)); return; }
     const again = chosen.size === 1 && chosen.has(target.id) && e.target.classList.contains('vs-tree-label') && e.detail === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey;
     pick(target.id, e);

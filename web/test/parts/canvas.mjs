@@ -16,7 +16,7 @@ async function open(options = {}) {
     await calm();
     return got;
   }, [code, arg]);
-  await run('const k = S.printers.find((p) => p.model === "Bambu Lab P1S"); await (await load("core/presets.js")).choosePrinter(k.vendor, k.model);');
+  await run('const k = S.printers.find((p) => p.model === "Bambu Lab P1S"); await (await load("core/presets.js")).choosePrinter(k.vendor, k.model); (await load("core/bus.js")).emit("goto", { tab: "prepare" });');
   const box = await page.locator('#view').boundingBox(), at = async (point) => { const [x, y] = await run('return view.project(arg)', point); return [box.x + x, box.y + y]; };
   const icon = async (plate, name) => at(await run('return (await load("canvas/plates.js")).middleOf(...arg)', [plate, name]));
   const shot = (name) => folder && page.screenshot({ path: `${folder}/canvas-${name}.png` });
@@ -195,6 +195,15 @@ try {
   await page.getByRole('slider', { name: 'Explosion Ratio' }).fill('2');
   assert.match(await page.locator('.vs-cv-assinfo').innerText(), /Assembly Info[\s\S]*Volume:[\s\S]*Size:/);
   await shot('assembly');
+  await run('await run("edit.deselect")');
+  await page.mouse.click(...await at(await middle()), { button: 'right' });
+  assert.deepEqual((await page.locator('.vs-menu-item .vs-menu-text, .vs-menu-item').first().innerText()).split('\n')[0], 'Hide');
+  await page.locator('.vs-menu-item', { hasText: 'Hide' }).click();
+  const colour = () => run('const m = view.part(S.objects[0].id, S.objects[0].instances[0].id, S.objects[0].volumes[0].id); return m.material.uniforms.color.value.toArray()');
+  assert.deepEqual(await colour(), [0, 0, 0, 0.3], 'black glass');
+  await page.mouse.click(...await at(await middle()), { button: 'right' });
+  await page.locator('.vs-menu-item', { hasText: 'Show' }).click();
+  assert.equal((await colour())[3], 1);
   await page.getByRole('button', { name: 'Return' }).click();
   assert.equal(await tool('plate.add').isVisible(), true);
   assert.deepEqual(await run('return [...view.cam.target.toArray(), view.cam.zoom]'), place);

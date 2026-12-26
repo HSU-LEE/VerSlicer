@@ -4,6 +4,7 @@ import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { sameValue } from '../words.js';
 import { emit } from '../core/bus.js';
+import { chosenLayers, findRange, setRangeOptions } from '../core/actions.js';
 import { applyChanges, applyToTargets, fill, question, readTyped, resetEntry, setExtruders } from '../core/config-checks.js';
 import { corrections, isOn } from '../core/config-rules.js';
 import { resetOptions } from '../core/options.js';
@@ -47,22 +48,25 @@ export function presetSource(scope) {
 const objectOf = (id) => S.objects.find((o) => o.id === id);
 /** The chosen objects, or parts: [{ object, volume }] without copies counted twice. */
 export function chosen(tab) {
+  if (tab === 'layer') { const l = chosenLayers(); return l ? l.ranges.map((range) => ({ object: l.object, range })) : []; }
   const seen = new Set(), out = [];
   for (const s of S.selected) { const id = tab === 'part' ? `${s.object}:${s.volume}` : s.object; if ((tab === 'part' && !s.volume) || seen.has(id) || !objectOf(s.object)) continue; seen.add(id); out.push(tab === 'part' ? { object: s.object, volume: s.volume } : { object: s.object }); }
   return out;
 }
 /** Settings of objects or parts; what is not set there is the value of the level above. targets(): [{ object, volume }] */
 export function modelSource(tab, targets = () => chosen(tab)) {
-  const placeOf = ({ object, volume }) => `${object}:${volume ?? ''}`;
-  const configs = () => targets().map(({ object, volume }) => { const o = objectOf(object), v = volume && o?.volumes.find((x) => x.id === volume); return { own: withWaiting(placeOf({ object, volume }), (volume ? v?.config : o?.config) ?? {}), above: volume ? { ...S.cfg.print, ...o?.config } : S.cfg.print }; });
+  const placeOf = ({ object, volume, range }) => `${object}:${volume ?? range?.join('-') ?? ''}`;
+  const configs = () => targets().map(({ object, volume, range }) => { const o = objectOf(object), v = volume ? o?.volumes.find((x) => x.id === volume) : range ? o?.ranges[findRange(o.ranges, range)] : o; return { own: withWaiting(placeOf({ object, volume, range }), v?.config ?? {}), above: volume || range ? { ...S.cfg.print, ...o?.config } : S.cfg.print }; });
   const values = (key) => configs().map((c) => c.own[key] ?? c.above[key]);
+  const put = (values) => (tab === 'layer' ? setRangeOptions(`Change Option ${Object.keys(values)[0]}`, targets(), () => values) : applyToTargets(targets(), values));
   const source = {
     tab, scope: 'print', preset: false, places: () => targets().map(placeOf),
     cfg: () => { const c = configs()[0]; return c ? { ...c.above, ...c.own } : S.cfg.print; }, saved: () => configs()[0]?.above ?? S.cfg.print, has: (key) => key in S.cfg.print,
     value: (key) => (source.mixed(key) ? '' : partOf(key, values(key)[0])), mixed: (key) => { const all = values(key); return all.some((v) => !sameValue(v, all[0])); },
-    changed: (key) => configs().some((c) => key in c.own && !sameValue(c.own[key], c.above[key])) || source.mixed(key), own: (key) => configs().some((c) => key in c.own),
-    apply: (changes) => applyToTargets(targets(), Object.fromEntries(changes.map((c) => [c.key, c.to]))),
-    reset: (key) => applyToTargets(targets(), { [key]: null }),
+    changed: (key) => configs().some((c) => key in c.own && !sameValue(c.own[key], c.above[key])) || source.mixed(key),
+    own: (key) => configs().some((c) => key in c.own && !(tab === 'layer' && key === 'layer_height' && sameValue(c.own[key], c.above[key]))), // a height range always has one
+    apply: (changes) => put(Object.fromEntries(changes.map((c) => [c.key, c.to]))),
+    reset: (key) => put({ [key]: null }),
   };
   return source;
 }

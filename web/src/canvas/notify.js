@@ -1,14 +1,16 @@
 // Notifications over the canvas: one stack for everything (NotificationManager.cpp, SlicingProgressNotification.cpp; 04 §13, 07 §13).
 // core/ reports through the event 'notice'. What belongs to the plate (object info, models over the edge) is made here too.
 import { S } from '../state.js';
-import { t, tr, trCount, trMessage } from '../i18n.js';
+import { t, tr, trCount, trLines, trMessage } from '../i18n.js';
 import { orient, scaleToFit, select, simplify } from '../core/actions.js';
 import { emit, on } from '../core/bus.js';
+import { clearance } from '../core/clearance.js';
 import { undo } from '../core/history.js';
-import { arrangePlate, strays } from '../core/plates.js';
+import { arrangePlate, printsByObject, strays } from '../core/plates.js';
 import { pref } from '../core/prefs.js';
 import { run } from '../core/actions-registry.js';
-import { slicePreview } from '../core/slicing.js';
+import { fresh, hasPrintable, slicePreview } from '../core/slicing.js';
+import { verdict } from '../core/validation.js';
 import { labelOf } from '../settings.js';
 import { reveal } from '../settings/pages.js';
 import { el, icon } from '../ui/index.js';
@@ -20,7 +22,7 @@ const SECONDS = { regular: 10, info: 10, important: 20 }, HEAD = { warning: 'War
 let stack = null, bar = null;
 const shown = new Map(); // id → { notice, node, timer }
 
-/** { id, level: 'regular'|'info'|'important'|'warning'|'serious'|'error', text, link: { text, run }, links: [link], undo, seconds (0: stays), tab: 'prepare'|'preview'|'both', alert: words in red after the text, whole: never folded, warn: orange bar }
+/** { id, level: 'regular'|'info'|'important'|'warning'|'serious'|'error', text, link: { text, run }, links: [link], undo, seconds (0: stays), tab: 'prepare'|'preview'|'both', head: another word above the text, alert: words in red after the text, whole: never folded, warn: orange bar }
  *  The same id, or the same text, replaces the one that is there. Answers the id. */
 export function notify(notice) {
   const level = ORDER.includes(notice.level) ? notice.level : 'regular', id = notice.id ?? `${level}:${notice.text}`;
@@ -31,8 +33,8 @@ export function notify(notice) {
   // The check before slicing and the engine can say the same words: one box, the one that has a link.
   for (const [other, { notice: n }] of shown) if (n.level === level && n.text.trim() === notice.text.trim()) { if (n.link && !notice.link) return other; dismiss(other); }
   const block = level === 'error' || level === 'serious', links = [notice.link, ...(notice.links ?? []), notice.undo && { text: tr('Undo'), run: typeof notice.undo === 'function' ? notice.undo : undo }].filter(Boolean);
-  const words = el('div', { class: 'vs-cv-words' }, HEAD[level] ? `${tr(HEAD[level])}\n${notice.text.trim()}` : notice.text.trim(), notice.alert ? el('span', { class: 'vs-cv-alert' }, `\n${notice.alert.trim()}`) : null, links.map((l, i) => [i ? '  ' : notice.inline ? ' ' : '\n', el('button', { type: 'button', class: 'vs-cv-link', onclick: () => { if (l.run?.() !== false && !l.stay) dismiss(id); } }, l.text)]));
-  const close = el('button', { type: 'button', class: 'vs-cv-x', 'aria-label': tr('Close'), onclick: () => dismiss(id) }, block ? [icon('block_notification_close', 17), icon('block_notification_close', 17, { state: 'hover' })] : [icon('notification_close', 32), icon('notification_close', 32, { state: 'hover' })]);
+  const words = el('div', { class: 'vs-cv-words' }, HEAD[level] ? `${tr(notice.head ?? HEAD[level])}\n${notice.text.trim()}` : notice.text.trim(), notice.alert ? el('span', { class: 'vs-cv-alert' }, `\n${notice.alert.trim()}`) : null, links.map((l, i) => [i ? '  ' : notice.inline ? ' ' : '\n', el('button', { type: 'button', class: 'vs-cv-link', onclick: () => { if (l.run?.() !== false && !l.stay) dismiss(id); } }, l.text)]));
+  const close = el('button', { type: 'button', class: 'vs-cv-x', 'aria-label': tr('Close'), onclick: () => dismiss(id) }, block ? [icon('block_notification_close', 17), icon('block_notification_close', 17, { state: 'hover' })] : [icon('notification_close', 36), icon('notification_close', 36, { state: 'hover' })]);
   const node = el('div', { class: `vs-cv-note vs-cv-${level}${notice.warn ? ' vs-cv-warn' : ''}`, role: block ? 'alert' : 'status', data: { id } }, block ? icon('block_notification_error', 30) : null, words, close);
   const entry = { notice: { ...notice, level }, node, timer: 0 };
   node.addEventListener('pointerenter', () => { clearTimeout(entry.timer); node.classList.remove('vs-cv-out'); });
@@ -94,7 +96,7 @@ function progress(state) {
 function step() {
   if (bar?.state !== 'run') return;
   const { percent, text } = S.progress;
-  bar.words.textContent = text ? trMessage(text).replace(/\.*$/, '.') : `${tr('Slicing')}...`;
+  bar.words.textContent = text ? `${tr('Slicing')}${tr(' plate %1%:').replace('%1%', S.plate + 1)}${trMessage(text).replace(/\.*$/, '.')}` : `${tr('Slicing')}...`; // PartPlate::update_slice_context
   bar.line.setAttribute('aria-valuenow', Math.round(percent));
   bar.line.firstChild.style.width = `${percent}%`;
   bar.percent.textContent = `${Math.floor(percent)}%`;
@@ -158,6 +160,39 @@ function aboutPlate(changed) {
   for (const o of big) { told.add(o.id); notify({ id: `big:${o.id}`, level: 'info', seconds: 0, tab: 'prepare', text: tr('Processing model \'%1%\' with more than 1M triangles could be slow. It is highly recommended to simplify the model.').replace('%1%', o.name), link: { text: tr('Simplify model'), run: () => { jump(o.name); run('object.simplify'); } } }); }
 }
 const told = new Set();
+/** Printing by object: what the print head would run into, and the advice of the program (Plater::config_change_notification). */
+let collided = '', warned = '', advised = null, unprinted = null;
+function aboutOrder(changed) {
+  const found = S.printerReady && S.phase !== 'error' ? verdict() : null, wrong = found?.error, errors = (S.printerReady && clearance()?.errors) || [], words = errors.map((e) => e.text).join('\n') || (wrong ? trLines(wrong.text) : ''), closed = words === collided && !shown.has('validate') && !changed, on = S.printerReady && S.objects.length > 0 && printsByObject(), key = on ? S.plate : null;
+  const waits = !found && !errors.length && S.phase === 'idle' && S.printerReady && hasPrintable() && !fresh(); // the engine is being asked: what is there stays until it has answered
+  if (waits) { if (changed) collided = warned = ''; } else {
+    collided = words;
+    if (!words) dismiss('validate');
+    else if (!closed) notify({ id: 'validate', level: 'error', tab: 'prepare', text: words, whole: true, inline: true, links: errors.length ? [toModel(errors[0])] : leads(wrong) });
+    aboutWarning(found?.warning, changed);
+  }
+  if (!on) dismiss('by-object');
+  else if (advised !== key) notify({ id: 'by-object', level: 'info', seconds: 0, tab: 'prepare', text: tr('Print By Object: \nSuggest to use auto-arrange to avoid collisions when printing.') });
+  advised = key;
+}
+const toModel = ({ name, object, instance = S.objects.find((o) => o.id === object)?.instances[0]?.id }) => ({ text: `${tr('Jump to')} [${name}]`, stay: true, run: () => select([{ object, instance }]) });
+/** Where a complaint of the engine leads: to a model or to a setting. */
+const leads = ({ objects, key }) => (objects.length ? [toModel(objects[0])] : key && S.defs[key] ? [{ text: `${tr('Jump to')} [${labelOf(key)}]`, stay: true, run: () => { reveal(S.defs[key].scope, key); } }] : []);
+/** What the program warns of before slicing (Plater::priv::process_validation_warning). */
+function aboutWarning(warning, changed) {
+  const words = warning ? trLines(warning.text) : '', closed = words === warned && !shown.has('validate-warning') && !changed;
+  warned = words;
+  if (!words) dismiss('validate-warning'); else if (!closed) notify({ id: 'validate-warning', level: 'warning', head: 'WARNING:', seconds: 0, tab: 'prepare', text: words, inline: true, links: leads(warning) });
+}
+/** Models that stood completely beside the plate are not in the G-code: said once for each slice. */
+function aboutLeftOut() {
+  const r = fresh(), left = r?.summary.left_out ?? [];
+  if (!left.length) { dismiss('left-out'); unprinted = null; return; }
+  if (r === unprinted) return;
+  unprinted = r;
+  const names = [...new Set(left.map((l) => l.name))], plate = S.plate;
+  notify({ id: 'left-out', level: 'warning', seconds: 0, tab: 'preview', text: `${t('cvLeftOut')}\n${names.join('\n')}`, link: { text: `${tr('Jump to')} [${names[0]}]`, run: () => { emit('goto', { tab: 'prepare' }); return jump(names[0], plate); } } });
+}
 
 /** Why it could not be sliced, with a way out: where it is, and what would help. */
 function aboutError() {
@@ -167,7 +202,7 @@ function aboutError() {
   const text = {
     outside_bed: () => `${tr('Following objects are laid over the boundary of plate or exceeds the height limit:\n')}${names.join('\n')}\n${tr('Please solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.\n')}`,
     empty_plate: () => t('errEmpty'), out_of_memory: () => t('errMemory'), crashed: () => t('errCrash'), filament_missing: () => t('filamentMissing'), empty_first_layer: () => t('errEdge', { n: names.join(', ') }),
-  }[code]?.() ?? trMessage(message);
+  }[code]?.() ?? trLines(message);
   const copies = named.flatMap((o) => o.instances.filter((i) => i.plate === plate).map((i) => ({ object: o.id, instance: i.id }))), ids = [...new Set(named.map((o) => o.id))];
   const fixes = { outside_bed: [['fixArrange', () => arrangePlate(plate)], ['fitBed', () => scaleToFit(copies)]], out_of_memory: [['fixSimplify', () => simplify()]], empty_first_layer: [['autoFlat', () => orient(ids)]] }[code] ?? [];
   const links = names.map((n) => ({ text: `${tr('Jump to')} [${n}]`, run: () => { emit('goto', { tab: 'prepare' }); return jump(n, plate); } }));
@@ -182,8 +217,9 @@ export function mount(host) {
   // Warnings and errors of core/ about one action go by themselves; those about a state are taken away when it is over.
   on('notice', (n) => notify(/^(warning|error)$/.test(n.level) && !n.id && n.seconds === undefined ? { ...n, seconds: n.level === 'error' ? 40 : 20 } : n));
   on('job', () => dismiss('plate-info'));
+  on('project', () => { for (const id of [...shown.keys()]) dismiss(id); });
   for (const name of ['selection', 'job', 'tab', 'assembly']) on(name, aboutSelection);
-  for (const name of ['job', 'plate', 'printer', 'state']) on(name, () => aboutPlate(name === 'job'));
+  for (const name of ['job', 'plate', 'printer', 'state']) on(name, () => { aboutPlate(name === 'job'); aboutOrder(name === 'job'); aboutLeftOut(); });
   on('tab', () => { for (const n of shown.values()) hideForTab(n); });
   for (const name of ['tab', 'plate', 'result', 'job']) on(name, besideSlider);
   on('prefs', ({ key }) => { if (key === 'use_inches') aboutSelection(); });

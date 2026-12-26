@@ -20,7 +20,7 @@ Work can start with the default. Each is confined to one place in the code, so a
 | D2 | Selected row of an open drop-down is `#363636` on `#3A3F43` in light mode, almost unreadable (`Widgets/DropDown.cpp:44-47`). | `#FFE0CC` in light, `#3A3F43` in dark | It is a desktop defect; fix it there too. |
 | D3 | Old teal `#009687` is left in canvas panels, legend hover, checkboxes, tab bars (9.5). | Copy it, as token `--vs-legacy-teal` | It is what the program looks like today; one line changes it later. |
 | D4 | Desktop defects that give wrong results: temperature test presets for PA-CF, PET-CF, Custom are shifted by one (07 §6.4.1); mode switch flashes blue while pressed; nozzle/chamber temperature warnings never appear (03 §10); plate list not rebuilt when the count is equal (02 §14.3). | Do what was meant | A copied wrong temperature can spoil a print. |
-| D5 | Undo: on the desktop it covers models, plates and selection, **not** printer, filament and process settings. On the web it covers settings too. | As the desktop, from stage 3 on. Until then the web's undo stays. | "Identical". Three e2e assertions change (section 8). The assistant's changes keep their own "Undo last AI change". |
+| D5 | Undo: on the desktop it covers models, plates and selection, **not** printer, filament and process settings. On the web it covers settings too. | As the desktop (done in stage 3). | "Identical". The assistant's changes keep their own "Undo last AI change". |
 | D6 | Menu bar. The Mac program uses the system menu bar, which a page cannot fill. | macOS visitors: a strip in the title bar colour with `VerSlicer File Edit View Calibration Smart Print Help` and the project title. All others and phones: the program's own `BBLTopbar` (01 §2.2), with Smart Print added between View and Preferences. One menu model, two renderers. | Each visitor sees the program as it looks on that system. |
 | D7 | Smart Print is off after installation and works for Bambu printers only. Today's weak-spot search works for all. | As the program: off, with the "Enable Smart Print" question; Bambu only | |
 | D8 | HarmonyOS Sans: `resources/fonts/OFL.txt` covers **NanumGothic only**. | Serve NanumGothic (subset); for Latin `"HarmonyOS Sans SC", system-ui` without shipping the file, until the licence is checked | Publishing a font without a checked licence is a legal risk. |
@@ -40,218 +40,234 @@ Work can start with the default. Each is confined to one place in the code, so a
 
 ## 1. Gap table
 
-"Web today": what 08 describes. "St." = stage in section 4. "Module" = owner file in section 2.
+"Web today": what 08 describes, before stage 1. "St." = stage in section 4; behind it ✓ = done, ◐ = done as far as said in the list below, nothing = still to do. "Module" = owner file in section 2.
+
+**State after stages 2 to 4** (with rows 59, 60, 61, 107, 134, 138, 159 of stage 5). Still missing in rows with ◐:
+
+| # | Missing |
+|---|---|
+| 54 | the counts are stored; they do nothing until the grouping of filaments (E8, stage 6) |
+| 75 | "Explain with AI" (stage 7) |
+| 112 | assembly positions; the objects stand as on the plate (E11, stage 6) |
+| 122 | Text and SVG as parts (E14, stage 6) |
+| 127 | "Invalidate cut info", "Delete all connectors" and the question when a part of a cut piece is deleted (E11, stage 5) |
+| 146 | cut to parts; flip and the lower half are done in the page (E11, stage 5) |
+| 149, 151, 152 | gap fill, triangle, height range, remap, edge detection (E11, stage 5) |
+| 158 | by error, one part of several, live preview (E11, stage 5) |
+| 195 | account row and what needs the Smart Print assistant (stage 7) |
+
+Rows without a mark: 15, 16, 132, 153-156 (stage 6), 125, 126, 147, 148, 157 (stage 5), 36, 37, 184, 185, 187-192, 194, 196 (stage 7).
 
 ### 1.1 Window, title bar, tabs, slice and print buttons (01)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 1 | Vertical stack: title/top bar 30, tab strip 36, page; min 760 x 490 (01 §1) | bar 52, job column, drawers | new shell; below the minimum the phone layout | [web] | 1 | `frame/shell.js` |
-| 2 | Splash 360 x 260 with status texts (01 §1.3, 07 §10.1) | text in the page | engine loading screen, real download % in the status line | [web] | 1 | `frame/splash.js` |
-| 3 | Title `*Name`, "Untitled" | file name | same rules, also `document.title` | [web] | 1 | `frame/topbar.js` |
-| 4 | Top bar: File, drop-down, Save, Undo, Redo, Calibration, title, hover fill (01 §2.2) | own bar | D6; Undo/Redo/Calibration only on Prepare | [web] | 1 | `frame/topbar.js` |
-| 5 | Maximise | none | Fullscreen API | [web] | 4 | `frame/topbar.js` |
-| 6 | Minimise, close, quit | none | N1 | [no] | 1 | |
-| 7 | Tabs Home, Prepare, Preview, Device, Multi-device, Calibration; 136/40 x 36, colours (01 §5) | Prepare/Preview switch | tab strip; Bambu-only tabs come and go with the printer | [web] | 1 | `frame/tabs.js` |
-| 8 | Labels fold to icons from the last tab (01 §5.3) | none | same rule with ResizeObserver | [web] | 1 | `frame/tabs.js` |
-| 9 | Tab key Prepare/Preview; Preview starts slicing (01 §5.4) | Preview disabled without result | as desktop | [web] | 1 | `frame/tabs.js`, `core/slicing.js` |
-| 10 | Slice button with chevron and list (Slice all, Slice plate), enabled rules (01 §6) | one button | same geometry; list only changes the label | [web] | 1 | `frame/slicebar.js` |
-| 11 | Slice all | none | one plate after the other, results kept in the page (3.5) | [web] | 3 | `core/slicing.js` |
-| 12 | Print button list, 9 entries for Bambu, 2 for others; preselection and enabled rules (01 §6.3-6.5) | Export dialog | all entries; export entries work, the rest N2, N3 | [web]/[no] | 1 | `frame/slicebar.js` |
-| 13 | Export plate sliced file, G-code file | present | from the button and menu, desktop names | [web] | 1 | `core/files.js` |
-| 14 | Export all sliced file | none | E3 | [engine] | 3 | `core/files.js` |
+| 1 | Vertical stack: title/top bar 30, tab strip 36, page; min 760 x 490 (01 §1) | bar 52, job column, drawers | new shell; below the minimum the phone layout | [web] | 1 ✓ | `frame/shell.js` |
+| 2 | Splash 360 x 260 with status texts (01 §1.3, 07 §10.1) | text in the page | engine loading screen, real download % in the status line | [web] | 1 ✓ | `frame/splash.js` |
+| 3 | Title `*Name`, "Untitled" | file name | same rules, also `document.title` | [web] | 1 ✓ | `frame/topbar.js` |
+| 4 | Top bar: File, drop-down, Save, Undo, Redo, Calibration, title, hover fill (01 §2.2) | own bar | D6; Undo/Redo/Calibration only on Prepare | [web] | 1 ✓ | `frame/topbar.js` |
+| 5 | Maximise | none | Fullscreen API | [web] | 4 ✓ | `frame/topbar.js` |
+| 6 | Minimise, close, quit | none | N1 | [no] | 1 ✓ | |
+| 7 | Tabs Home, Prepare, Preview, Device, Multi-device, Calibration; 136/40 x 36, colours (01 §5) | Prepare/Preview switch | tab strip; Bambu-only tabs come and go with the printer | [web] | 1 ✓ | `frame/tabs.js` |
+| 8 | Labels fold to icons from the last tab (01 §5.3) | none | same rule with ResizeObserver | [web] | 1 ✓ | `frame/tabs.js` |
+| 9 | Tab key Prepare/Preview; Preview starts slicing (01 §5.4) | Preview disabled without result | as desktop | [web] | 1 ✓ | `frame/tabs.js`, `core/slicing.js` |
+| 10 | Slice button with chevron and list (Slice all, Slice plate), enabled rules (01 §6) | one button | same geometry; list only changes the label | [web] | 1 ✓ | `frame/slicebar.js` |
+| 11 | Slice all | none | one plate after the other, results kept in the page (3.5) | [web] | 3 ✓ | `core/slicing.js` |
+| 12 | Print button list, 9 entries for Bambu, 2 for others; preselection and enabled rules (01 §6.3-6.5) | Export dialog | all entries; export entries work, the rest N2, N3 | [web]/[no] | 1 ✓ | `frame/slicebar.js` |
+| 13 | Export plate sliced file, G-code file | present | from the button and menu, desktop names | [web] | 1 ✓ | `core/files.js` |
+| 14 | Export all sliced file | none | E3 | [engine] | 3 ✓ | `core/files.js` |
 | 15 | Hover panel "Filament-Saving / Convenience / Custom Mode" on two-nozzle printers (01 §6.7) | none | panel; Convenience always "(Sync with printer)" | [engine] E8 | 6 | `frame/slicebar.js` |
 | 16 | Filament grouping dialog before slicing (01 §6.6, 10.5 here) | none | drag between two boxes | [engine] E8 | 6 | `dialogs/filament-map.js` |
 | 17 | Window position and size restored | browser | N1 | [no] | - | |
-| 18 | Close check: project, presets, queue | `beforeunload` | generic browser question only | [no] text | 1 | `core/session.js` |
+| 18 | Close check: project, presets, queue | `beforeunload` | generic browser question only | [no] text | 1 ✓ | `core/session.js` |
 
 ### 1.2 Menus and shortcuts (01 §3-4, 04 §7, 04 §15, 05 §12)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 19 | Menu look: icons 16, separators, submenus, ticks, disabled, key column | popover list | `ui/menu.js` | [web] | 1 | `ui/menu.js` |
-| 20 | File: New Project, Open, Save, Save as | New job, Open, Save as 3MF | same names, dirty state, `.3mf` in place with a file handle where the browser has one | [web] | 1 | `frame/menus.js`, `core/files.js` |
-| 21 | New Window (greyed by default) | none | `window.open` | [web] | 4 | `frame/menus.js` |
-| 22 | Recent files, up to 18, newest first | one last job | stored copies in IndexedDB with picture and date | [web] | 4 | `core/recent.js` |
-| 23 | Import models | present | title, filter, order of questions (row 128) | [web] | 1 | `core/files.js` |
-| 24 | Import Zip Archive with "Archive preview" dialog (06 §14.7) | none | unzip in the page | [web] | 2 | `dialogs/zip.js` |
-| 25 | Import Configs, conflict and result dialogs (01 §10.4) | none | `.json` as user file; `.zip .orca_printer .orca_filament .orca_bundle` unzip in the page, then E13 | [engine] | 4 | `core/presets.js` |
-| 26 | Export all objects as one STL / STLs / one DRC / DRCs | one STL per object | E12 (several files as ZIP or downloads) | [engine], STLs [web] | 3 | `core/files.js` |
-| 27 | Export Generic 3MF | none | E3 flag | [engine] | 3 | `core/files.js` |
-| 28 | Export toolpaths as OBJ (visible range, `.obj` + `.mtl`) | none | in the page from the toolpaths | [web] | 3 | `preview/export-obj.js` |
-| 29 | Export Preset Bundle dialog, 5 kinds (10.1 here) | none | own presets are files in the page: zip them | [web] | 4 | `dialogs/export-configs.js` |
-| 30 | Preset Bundle dialog (10.2 here) | none | iframe; list own imported bundles; cloud parts N4 | [web]/[no] | 4 | `pages/preset-bundle.js` |
-| 31 | Edit: Undo, Redo, Select all, Deselect, Delete, Delete all, Clone (01 §3.5) | undo, redo, delete | menu + canvas keys; inside text fields the browser's own edit commands | [web]; Clone E5 | 2 | `frame/menus.js` |
-| 32 | Cut, Copy, Paste of objects, parts, height ranges | none | E5 | [engine] | 3 | `core/clipboard.js` |
-| 33 | Duplicate Current Plate | none | E4 | [engine] | 3 | `core/plates.js` |
-| 34 | View: 7 views, perspective/orthogonal, Auto Perspective, G-code window, navigator, gridlines, reset layout, labels, overhang, outline (01 §3.6) | iso, top, front, right | all, saved as preferences | [web] | 1 | `canvas/camera.js`, `frame/menus.js` |
-| 35 | Preferences menu entry | none | row 175 | [web] | 4 | `pages/preferences.js` |
+| 19 | Menu look: icons 16, separators, submenus, ticks, disabled, key column | popover list | `ui/menu.js` | [web] | 1 ✓ | `ui/menu.js` |
+| 20 | File: New Project, Open, Save, Save as | New job, Open, Save as 3MF | same names, dirty state, `.3mf` in place with a file handle where the browser has one | [web] | 1 ✓ | `frame/menus.js`, `core/files.js` |
+| 21 | New Window (greyed by default) | none | `window.open` | [web] | 4 ✓ | `frame/menus.js` |
+| 22 | Recent files, up to 18, newest first | one last job | stored copies in IndexedDB with picture and date | [web] | 4 ✓ | `core/recent.js` |
+| 23 | Import models | present | title, filter, order of questions (row 128) | [web] | 1 ✓ | `core/files.js` |
+| 24 | Import Zip Archive with "Archive preview" dialog (06 §14.7) | none | unzip in the page | [web] | 2 ✓ | `dialogs/zip.js` |
+| 25 | Import Configs, conflict and result dialogs (01 §10.4) | none | `.json` as user file; `.zip .orca_printer .orca_filament .orca_bundle` unzip in the page, then E13 | [engine] | 4 ✓ | `core/presets.js` |
+| 26 | Export all objects as one STL / STLs / one DRC / DRCs | one STL per object | E12 (several files as ZIP or downloads) | [engine], STLs [web] | 3 ✓ | `core/files.js` |
+| 27 | Export Generic 3MF | none | E3 flag | [engine] | 3 ✓ | `core/files.js` |
+| 28 | Export toolpaths as OBJ (visible range, `.obj` + `.mtl`) | none | in the page from the toolpaths | [web] | 3 ✓ | `preview/export-obj.js` |
+| 29 | Export Preset Bundle dialog, 5 kinds (10.1 here) | none | own presets are files in the page: zip them | [web] | 4 ✓ | `dialogs/export-configs.js` |
+| 30 | Preset Bundle dialog (10.2 here) | none | iframe; list own imported bundles; cloud parts N4 | [web]/[no] | 4 ✓ | `pages/preset-bundle.js` |
+| 31 | Edit: Undo, Redo, Select all, Deselect, Delete, Delete all, Clone (01 §3.5) | undo, redo, delete | menu + canvas keys; inside text fields the browser's own edit commands | [web]; Clone E5 | 2 ✓ | `frame/menus.js` |
+| 32 | Cut, Copy, Paste of objects, parts, height ranges | none | E5 | [engine] | 3 ✓ | `core/clipboard.js` |
+| 33 | Duplicate Current Plate | none | E4 | [engine] | 3 ✓ | `core/plates.js` |
+| 34 | View: 7 views, perspective/orthogonal, Auto Perspective, G-code window, navigator, gridlines, reset layout, labels, overhang, outline (01 §3.6) | iso, top, front, right | all, saved as preferences | [web] | 1 ✓ | `canvas/camera.js`, `frame/menus.js` |
+| 35 | Preferences menu entry | none | row 175 | [web] | 4 ✓ | `pages/preferences.js` |
 | 36 | Calibration menu, 9 tests + guide | none | entries in stage 1 (disabled outside Prepare), dialogs row 184 | [engine] | 7 | `calib/` |
 | 37 | Smart Print menu, 11 entries | none | rows 187-194; account and printer control N4, N5 | mixed | 7 | `smart/` |
-| 38 | Help: Shortcuts, Setup Wizard, Tip of the Day, Updates, About | shortcuts, about | rows 171-183 | [web] | 4 | `pages/` |
-| 39 | Help: Show Configuration Folder, Open Network Test | none | N6, N7 | [no] | 4 | |
-| 40 | Frame shortcuts C+O S I R G F, C+Shift+S, C+Shift+G, C+, / C+P | other keys, several collide | desktop table replaces ours; matched by `e.code` so that Korean input works | [web] | 1 | `frame/shortcuts.js` |
-| 41 | C+N, C+T, C+W, Ctrl+Tab, C+1…8, C+M | none | N8; menu entry and navigator do the same | [no] | 1 | |
-| 42 | Canvas keys (04 §7), 0-9 filament with 500 ms wait, arrows 10/1 mm, PgUp/PgDn 45° | M R S F C P A O | all, only while the canvas has the focus | [web] | 1-2 | `canvas/keys.js` |
-| 43 | Preview keys (05 §12) | arrows, Shift = 10 | step 5, L, C, Home, End, Shift+G | [web] | 1 | `preview/keys.js` |
-| 44 | Keyboard Shortcuts dialog, 5 pages (01 §4.3, 04 §15) | own list | desktop list, generated from one data file | [web] | 1 | `pages/shortcuts.js` |
+| 38 | Help: Shortcuts, Setup Wizard, Tip of the Day, Updates, About | shortcuts, about | rows 171-183 | [web] | 4 ✓ | `pages/` |
+| 39 | Help: Show Configuration Folder, Open Network Test | none | N6, N7 | [no] | 4 ✓ | |
+| 40 | Frame shortcuts C+O S I R G F, C+Shift+S, C+Shift+G, C+, / C+P | other keys, several collide | desktop table replaces ours; matched by `e.code` so that Korean input works | [web] | 1 ✓ | `frame/shortcuts.js` |
+| 41 | C+N, C+T, C+W, Ctrl+Tab, C+1…8, C+M | none | N8; menu entry and navigator do the same | [no] | 1 ✓ | |
+| 42 | Canvas keys (04 §7), 0-9 filament with 500 ms wait, arrows 10/1 mm, PgUp/PgDn 45° | M R S F C P A O | all, only while the canvas has the focus | [web] | 1-2 ✓ | `canvas/keys.js` |
+| 43 | Preview keys (05 §12) | arrows, Shift = 10 | step 5, L, C, Home, End, Shift+G | [web] | 1 ✓ | `preview/keys.js` |
+| 44 | Keyboard Shortcuts dialog, 5 pages (01 §4.3, 04 §15) | own list | desktop list, generated from one data file | [web] | 1 ✓ | `pages/shortcuts.js` |
 | 45 | 3Dconnexion settings | none | N9 | [no] | - | |
 
 ### 1.3 Sidebar (02)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 46 | Left dock 390, resizable, movable right or floating; collapse button, Shift+Tab, state kept | column 404 | dock left/right, resize, collapse, stored; floating as a draggable panel | [web] | 1; right/float 4 | `sidebar/sidebar.js` |
-| 47 | Printer title bar (icon, sync, settings), click collapses | none | same; sync N5; gear opens the wizard page 24 | [web]/[no] | 1 | `sidebar/printer.js` |
-| 48 | Printer card: cover, combo, pencil on hover, width rule | popover | same | [web] | 1 | `sidebar/printer.js` |
-| 49 | Printer list: groups Project, User, Bundle, System (one row per **model**), Unsupported, two command rows | search over all | same groups; only printers ticked in the wizard | [web] | 1; ticks 4 | `sidebar/printer.js` |
-| 50 | Create Printer/Nozzle dialog (10.3 here) | none | E13 | [engine] | 4 | `dialogs/create-printer.js` |
-| 51 | Nozzle card with diameter list and material | in popover | same; "Configuration incompatible" box | [web] | 1 | `sidebar/printer.js` |
-| 52 | Plate card, list per model, big preview after 400 ms | list | pictures `bed_*.png`, `not_support_bed_type` from the profile, last choice per printer | [web] | 1 | `sidebar/printer.js` |
-| 53 | Two-nozzle groups, Switch diameter question | none | same | [web] | 2 | `sidebar/nozzles.js` |
-| 54 | AMS count popup | none | stored; grouping effect E8 | [engine] | 6 | `sidebar/nozzles.js` |
-| 55 | Printer sync button and its messages | none | N5 | [no] | 1 | `sidebar/printer.js` |
-| 56 | Filament title bar: Flushing volumes, −, +, AMS sync, gear | add/remove in popover | same; AMS N5 | [web]/[no] | 1 | `sidebar/filaments.js` |
-| 57 | Filament rows in 2 columns, swatch with number, combo with vendor submenus, order rules, badge | popover | same | [web]; colour squares E13 | 1 | `sidebar/filaments.js` |
-| 58 | Added slot copies the last preset, fixed 16-colour cycle, choosing a preset takes its colour | engine palette of 8 | send `set_color` | [web]; colour E13 | 1 | `sidebar/filaments.js` |
-| 59 | Colour picker: system dialog; official Bambu picker with names | `input type=color` | official picker from `filaments_color_codes.json` | [web] + E13 `filament_id` | 2 | `dialogs/color-picker.js` |
-| 60 | Several colours / gradient per filament | none | E13 | [engine] | 5 | `sidebar/filaments.js` |
-| 61 | Up to 64 filaments | 16 | E13 | [engine] | 5 | engine |
-| 62 | Row menu Edit, Delete (any slot), Merge with | none | E6 | [web] / [engine] | 2 / 3 | `sidebar/filaments.js` |
-| 63 | Flushing volumes dialog | none | `WipingDialog.html` in an iframe; E13 defaults | [web] + [engine] | 2 | `dialogs/flush.js` |
-| 64 | Auto flush after changing: all / color / off | always | E13 switch | [engine] | 4 | engine |
-| 65 | Process title bar: Global/Objects switch, blinking arrow, mode icon, 3-stop slider, table, compare | none | same; Objects in stage 2 | [web] | 1 / 2 | `sidebar/process.js` |
-| 66 | Preset row: undo, combo, save, delete, search | in drawer | same | [web] | 1 | `settings/preset-bar.js` |
-| 67 | Search in preset (380 x 400, fuzzy, score > 90) | search by symptom | desktop search; symptoms stay with the assistant | [web] | 1 | `settings/search.js` |
-| 68 | Object search box, C+F, 410 x 450 list | none | same | [web] | 2 | `objects/search.js` |
+| 46 | Left dock 390, resizable, movable right or floating; collapse button, Shift+Tab, state kept | column 404 | dock left/right, resize, collapse, stored; floating as a draggable panel | [web] | 1; right/float 4 ✓ | `sidebar/sidebar.js` |
+| 47 | Printer title bar (icon, sync, settings), click collapses | none | same; sync N5; gear opens the wizard page 24 | [web]/[no] | 1 ✓ | `sidebar/printer.js` |
+| 48 | Printer card: cover, combo, pencil on hover, width rule | popover | same | [web] | 1 ✓ | `sidebar/printer.js` |
+| 49 | Printer list: groups Project, User, Bundle, System (one row per **model**), Unsupported, two command rows | search over all | same groups; only printers ticked in the wizard | [web] | 1; ticks 4 ✓ | `sidebar/printer.js` |
+| 50 | Create Printer/Nozzle dialog (10.3 here) | none | E13 | [engine] | 4 ✓ | `dialogs/create-printer.js` |
+| 51 | Nozzle card with diameter list and material | in popover | same; "Configuration incompatible" box | [web] | 1 ✓ | `sidebar/printer.js` |
+| 52 | Plate card, list per model, big preview after 400 ms | list | pictures `bed_*.png`, `not_support_bed_type` from the profile, last choice per printer | [web] | 1 ✓ | `sidebar/printer.js` |
+| 53 | Two-nozzle groups, Switch diameter question | none | same | [web] | 2 ✓ | `sidebar/nozzles.js` |
+| 54 | AMS count popup | none | stored; grouping effect E8 | [engine] | 6 ◐ | `sidebar/nozzles.js` |
+| 55 | Printer sync button and its messages | none | N5 | [no] | 1 ✓ | `sidebar/printer.js` |
+| 56 | Filament title bar: Flushing volumes, −, +, AMS sync, gear | add/remove in popover | same; AMS N5 | [web]/[no] | 1 ✓ | `sidebar/filaments.js` |
+| 57 | Filament rows in 2 columns, swatch with number, combo with vendor submenus, order rules, badge | popover | same | [web]; colour squares E13 | 1 ✓ | `sidebar/filaments.js` |
+| 58 | Added slot copies the last preset, fixed 16-colour cycle, choosing a preset takes its colour | engine palette of 8 | send `set_color` | [web]; colour E13 | 1 ✓ | `sidebar/filaments.js` |
+| 59 | Colour picker: system dialog; official Bambu picker with names | `input type=color` | official picker from `filaments_color_codes.json` | [web] + E13 `filament_id` | 2 ✓ | `dialogs/color-picker.js` |
+| 60 | Several colours / gradient per filament | none | E13 | [engine] | 5 ✓ | `sidebar/filaments.js` |
+| 61 | Up to 64 filaments | 16 | E13 | [engine] | 5 ✓ | engine |
+| 62 | Row menu Edit, Delete (any slot), Merge with | none | E6 | [web] / [engine] | 2 / 3 ✓ | `sidebar/filaments.js` |
+| 63 | Flushing volumes dialog | none | `WipingDialog.html` in an iframe; E13 defaults | [web] + [engine] | 2 ✓ | `dialogs/flush.js` |
+| 64 | Auto flush after changing: all / color / off | always | E13 switch | [engine] | 4 ✓ | engine |
+| 65 | Process title bar: Global/Objects switch, blinking arrow, mode icon, 3-stop slider, table, compare | none | same; Objects in stage 2 | [web] | 1 / 2 ✓ | `sidebar/process.js` |
+| 66 | Preset row: undo, combo, save, delete, search | in drawer | same | [web] | 1 ✓ | `settings/preset-bar.js` |
+| 67 | Search in preset (380 x 400, fuzzy, score > 90) | search by symptom | desktop search; symptoms stay with the assistant | [web] | 1 ✓ | `settings/search.js` |
+| 68 | Object search box, C+F, 410 x 450 list | none | same | [web] | 2 ✓ | `objects/search.js` |
 
 ### 1.4 Settings pages and preset dialogs (03)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 69 | Process tabs Quality, Strength, Speed, Support, Multimaterial, Others: every group, icon, order | 8 own groups | drawn from `03-settings.json` | [web] | 1 | `settings/pages.js` |
-| 70 | Simple / Advanced / Expert / Developer, start value Advanced | none | mode from `03-options.json` (the engine reports 10 developer options as expert) | [web] | 1 | `settings/pages.js` |
-| 71 | Show/enable rules (03 §9), silent corrections | none | port as data + functions | [web] | 1 | `core/config-rules.js` |
-| 72 | 40 or so warning questions (03 §10) | none | port | [web] | 2 | `core/config-checks.js` |
-| 73 | Label colours, one reset arrow, tab colour, `* ` mark | "Reset to…" | same. There is no "back to system" arrow (9.4) | [web] | 1 | `settings/field.js` |
-| 74 | Controls: unit inside, spin left, combo arrow left, icon choices, open combos, X/Y pairs, colour, code box | plain | same | [web] | 1 | `ui/`, `settings/field.js` |
-| 75 | Tooltip with key, default, range; wiki link; "Explain with AI" on right click | "?" | same | [web] | 1; AI 7 | `settings/field.js` |
-| 76 | Material settings window: 7 pages, overrides with check box, variant switch | group "Filament" | dialog 750 x 600, live changes | [web] | 2 | `settings/window.js` |
-| 77 | Printer settings window: 6 pages, one Extruder page per extruder | group "Printer" | same; `extruders_count` E13 | [web] + [engine] | 2 | `settings/window.js` |
-| 78 | Edit Custom G-code with placeholder tree (03 §11.1) | text box | from `03-placeholders.json` | [web] | 2 | `dialogs/gcode-editor.js` |
-| 79 | Save preset with live name check | name field | same; "Preset Inside Project", "Detach" E13 | [web] + [engine] | 1 / 4 | `dialogs/save-preset.js` |
-| 80 | Transfer or discard changes | "Stay / Discard" | table old/new; Transfer, Discard, Save | [web] | 1 | `dialogs/unsaved.js` |
-| 81 | Compare presets, transfer left to right | none | E13 `preset_values` | [engine] | 4 | `dialogs/compare.js` |
-| 82 | Delete preset, inherited-by refusal | delete | same texts | [web] | 1 | `core/presets.js` |
-| 83 | Bed shape dialog (rectangle, circle, STL outline) | none | same; texture and model files E13 | [web] + [engine] | 4 | `dialogs/bed-shape.js` |
-| 84 | Ramming dialog with chart | none | same | [web] | 4 | `dialogs/ramming.js` |
-| 85 | Compatible printers / process profiles, "All" + "Set…" | none | same | [web] | 4 | `settings/window.js` |
-| 86 | Temperature safety check on save/close | none | same | [web] | 2 | `core/config-checks.js` |
-| 87 | Per-printer memory of process, filaments, colours, plate | bed, filament | extend | [web] | 1 | `core/presets.js` |
-| 88 | Plate page: bed type, skirt start angle, sequence, spiral, filament order (03 §9.2) | none | E4 | [engine] | 3 | `settings/pages.js` |
-| 89 | Object, part, layer pages with "Frequent" (03 §9.3-9.5), `lock_normal`, mixed values | object settings | same; layer E9 | [web] / [engine] | 2 / 5 | `settings/pages.js` |
-| 90 | Post-processing scripts | shown | field can be edited and saved, never run: N10 | [no] to run | 1 | `settings/field.js` |
+| 69 | Process tabs Quality, Strength, Speed, Support, Multimaterial, Others: every group, icon, order | 8 own groups | drawn from `03-settings.json` | [web] | 1 ✓ | `settings/pages.js` |
+| 70 | Simple / Advanced / Expert / Developer, start value Advanced | none | mode from `03-options.json` (the engine reports 10 developer options as expert) | [web] | 1 ✓ | `settings/pages.js` |
+| 71 | Show/enable rules (03 §9), silent corrections | none | port as data + functions | [web] | 1 ✓ | `core/config-rules.js` |
+| 72 | 40 or so warning questions (03 §10) | none | port | [web] | 2 ✓ | `core/config-checks.js` |
+| 73 | Label colours, one reset arrow, tab colour, `* ` mark | "Reset to…" | same. There is no "back to system" arrow (9.4) | [web] | 1 ✓ | `settings/field.js` |
+| 74 | Controls: unit inside, spin left, combo arrow left, icon choices, open combos, X/Y pairs, colour, code box | plain | same | [web] | 1 ✓ | `ui/`, `settings/field.js` |
+| 75 | Tooltip with key, default, range; wiki link; "Explain with AI" on right click | "?" | same | [web] | 1; AI 7 ◐ | `settings/field.js` |
+| 76 | Material settings window: 7 pages, overrides with check box, variant switch | group "Filament" | dialog 750 x 600, live changes | [web] | 2 ✓ | `settings/window.js` |
+| 77 | Printer settings window: 6 pages, one Extruder page per extruder | group "Printer" | same; `extruders_count` E13 | [web] + [engine] | 2 ✓ | `settings/window.js` |
+| 78 | Edit Custom G-code with placeholder tree (03 §11.1) | text box | from `03-placeholders.json` | [web] | 2 ✓ | `dialogs/gcode-editor.js` |
+| 79 | Save preset with live name check | name field | same; "Preset Inside Project", "Detach" E13 | [web] + [engine] | 1 / 4 ✓ | `dialogs/save-preset.js` |
+| 80 | Transfer or discard changes | "Stay / Discard" | table old/new; Transfer, Discard, Save | [web] | 1 ✓ | `dialogs/unsaved.js` |
+| 81 | Compare presets, transfer left to right | none | E13 `preset_values` | [engine] | 4 ✓ | `dialogs/compare.js` |
+| 82 | Delete preset, inherited-by refusal | delete | same texts | [web] | 1 ✓ | `core/presets.js` |
+| 83 | Bed shape dialog (rectangle, circle, STL outline) | none | same; texture and model files E13 | [web] + [engine] | 4 ✓ | `dialogs/bed-shape.js` |
+| 84 | Ramming dialog with chart | none | same | [web] | 4 ✓ | `dialogs/ramming.js` |
+| 85 | Compatible printers / process profiles, "All" + "Set…" | none | same | [web] | 4 ✓ | `settings/window.js` |
+| 86 | Temperature safety check on save/close | none | same | [web] | 2 ✓ | `core/config-checks.js` |
+| 87 | Per-printer memory of process, filaments, colours, plate | bed, filament | extend | [web] | 1 ✓ | `core/presets.js` |
+| 88 | Plate page: bed type, skirt start angle, sequence, spiral, filament order (03 §9.2) | none | E4 | [engine] | 3 ✓ | `settings/pages.js` |
+| 89 | Object, part, layer pages with "Frequent" (03 §9.3-9.5), `lock_normal`, mixed values | object settings | same; layer E9 | [web] / [engine] | 2 / 5 ✓ | `settings/pages.js` |
+| 90 | Post-processing scripts | shown | field can be edited and saved, never run: N10 | [no] to run | 1 ✓ | `settings/field.js` |
 
 ### 1.5 3D view of Prepare (04)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 91 | Background, light, object colours, selected look with corner brackets, modifiers, unprintable, outside part darker (04 §2, §9.1) | own colours, blue glow | desktop shader values | [web] | 1 | `canvas/viewport.js`, `canvas/materials.js` |
-| 92 | All plates in one scene, columns ⌈√n⌉, step 1.2, up to 36 | one plate at a time | plate offsets added by the page | [web] | 1 | `canvas/plates.js` |
-| 93 | Plate: bed model, grid, excluded area, plate-type picture, axes | flat plate | same | [web] | 1 | `canvas/plates.js` |
-| 94 | Plate icons (close, orient, arrange, lock, settings, front), number, name, tooltips | numbered buttons | drawn on the bed plane, clickable; lock, front, keep objects E4 | [web] + [engine] | 1 / 3 | `canvas/plates.js` |
-| 95 | Plate Settings and Edit Plate Name dialogs | none | name [web]; rest E4 | mixed | 1 / 3 | `dialogs/plate-settings.js` |
-| 96 | Top toolbar, 9 items, shrink rule, tooltips after 500 ms (04 §3) | side tools | same | [web]; layer height E9 | 1 | `canvas/toolbar.js` |
-| 97 | Arrange panel (6 rows), over all plates, locked plates | arrange | panel stage 1 with spacing, rotate; rest E7 | [web] / [engine] | 1 / 3 | `canvas/arrange-panel.js` |
-| 98 | Auto orient selected / all / plate | best side down | same | [web] | 1 | `core/actions.js` |
-| 99 | Add / remove instance | one more | shifted by 5 % of the bed | [web] | 1 | `core/actions.js` |
-| 100 | Gizmo bar, 14 tools, enabled rules, keys (04 §4) | 7 tools | all icons in stage 1; tools of later stages disabled | mixed | 1 | `canvas/gizmobar.js` |
-| 101 | Mouse, wheel, touchpad style, selection rectangle, Alt = part, double click, sinking (04 §6) | click, orbit | same with its preferences | [web] | 1 | `canvas/input.js` |
-| 102 | Navigation cube, 26 zones, animation | none | same | [web] | 1 | `canvas/navcube.js` |
-| 103 | Bottom-left buttons: menu, assistant, voice, fit | zoom buttons | same | [web] | 1 | `canvas/corner.js` |
-| 104 | Canvas menu: navigator, zoom button, overhangs, outline, perspective, axes, gridlines, labels | none | same | [web] | 1 | `canvas/corner.js` |
-| 105 | Labels on objects, overhang view, outline | overhang only | same | [web] | 1 | `canvas/overlays.js` |
-| 106 | Prime tower visible and draggable | not shown | E4 (engine always places it by itself, 9.16) | [engine] | 3 | `canvas/plates.js` |
-| 107 | By-object clearance outline, height limit | none | outline [web]; exact test E11 | mixed | 5 | `canvas/overlays.js` |
-| 108 | Notifications: look, order, fading, texts (04 §13, 07 §13) | toast, cards | one stack for everything | [web] | 1 | `canvas/notify.js` |
-| 109 | Slicing progress notification with daily tip (10.4 here) | progress in the foot | same | [web] | 1 | `canvas/notify.js` |
-| 110 | Object info box with size, volume, triangles, errors, (Repair) | part of the foot | same | [web] | 1 | `canvas/notify.js` |
-| 111 | Context menus: empty, plate, object, part, text, SVG, instance, several (04 §11, 06 §9) | none | section 1.6 | mixed | 2 | `objects/menus.js` |
-| 112 | Assembly view: return, filament strip, control bar, explosion, info (04 §12) | none | view [web]; positions E11 | mixed | 6 | `canvas/assembly.js` |
+| 91 | Background, light, object colours, selected look with corner brackets, modifiers, unprintable, outside part darker (04 §2, §9.1) | own colours, blue glow | desktop shader values | [web] | 1 ✓ | `canvas/viewport.js`, `canvas/materials.js` |
+| 92 | All plates in one scene, columns ⌈√n⌉, step 1.2, up to 36 | one plate at a time | plate offsets added by the page | [web] | 1 ✓ | `canvas/plates.js` |
+| 93 | Plate: bed model, grid, excluded area, plate-type picture, axes | flat plate | same | [web] | 1 ✓ | `canvas/plates.js` |
+| 94 | Plate icons (close, orient, arrange, lock, settings, front), number, name, tooltips | numbered buttons | drawn on the bed plane, clickable; lock, front, keep objects E4 | [web] + [engine] | 1 / 3 ✓ | `canvas/plates.js` |
+| 95 | Plate Settings and Edit Plate Name dialogs | none | name [web]; rest E4 | mixed | 1 / 3 ✓ | `dialogs/plate-settings.js` |
+| 96 | Top toolbar, 9 items, shrink rule, tooltips after 500 ms (04 §3) | side tools | same | [web]; layer height E9 | 1 ✓ | `canvas/toolbar.js` |
+| 97 | Arrange panel (6 rows), over all plates, locked plates | arrange | panel stage 1 with spacing, rotate; rest E7 | [web] / [engine] | 1 / 3 ✓ | `canvas/arrange-panel.js` |
+| 98 | Auto orient selected / all / plate | best side down | same | [web] | 1 ✓ | `core/actions.js` |
+| 99 | Add / remove instance | one more | shifted by 5 % of the bed | [web] | 1 ✓ | `core/actions.js` |
+| 100 | Gizmo bar, 14 tools, enabled rules, keys (04 §4) | 7 tools | all icons in stage 1; tools of later stages disabled | mixed | 1 ✓ | `canvas/gizmobar.js` |
+| 101 | Mouse, wheel, touchpad style, selection rectangle, Alt = part, double click, sinking (04 §6) | click, orbit | same with its preferences | [web] | 1 ✓ | `canvas/input.js` |
+| 102 | Navigation cube, 26 zones, animation | none | same | [web] | 1 ✓ | `canvas/navcube.js` |
+| 103 | Bottom-left buttons: menu, assistant, voice, fit | zoom buttons | same | [web] | 1 ✓ | `canvas/corner.js` |
+| 104 | Canvas menu: navigator, zoom button, overhangs, outline, perspective, axes, gridlines, labels | none | same | [web] | 1 ✓ | `canvas/corner.js` |
+| 105 | Labels on objects, overhang view, outline | overhang only | same | [web] | 1 ✓ | `canvas/overlays.js` |
+| 106 | Prime tower visible and draggable | not shown | E4 (engine always places it by itself, 9.16) | [engine] | 3 ✓ | `canvas/plates.js` |
+| 107 | By-object clearance outline, height limit | none | outline [web]; exact test E11 | mixed | 5 ✓ | `canvas/overlays.js` |
+| 108 | Notifications: look, order, fading, texts (04 §13, 07 §13) | toast, cards | one stack for everything | [web] | 1 ✓ | `canvas/notify.js` |
+| 109 | Slicing progress notification with daily tip (10.4 here) | progress in the foot | same | [web] | 1 ✓ | `canvas/notify.js` |
+| 110 | Object info box with size, volume, triangles, errors, (Repair) | part of the foot | same | [web] | 1 ✓ | `canvas/notify.js` |
+| 111 | Context menus: empty, plate, object, part, text, SVG, instance, several (04 §11, 06 §9) | none | section 1.6 | mixed | 2 ✓ | `objects/menus.js` |
+| 112 | Assembly view: return, filament strip, control bar, explosion, info (04 §12) | none | view [web]; positions E11 | mixed | 6 ◐ | `canvas/assembly.js` |
 
 ### 1.6 Objects, parts, import, export, undo (06)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 113 | Tree plate → object → part / layers / instances, "Outside" | flat list | same | [web] | 2 | `objects/tree.js` |
-| 114 | 8 columns with icons, tooltips, clicks, multi-selection rules, keys (06 §3-6) | buttons | same; missing marks E10 | [web] + [engine] | 2 | `objects/tree.js` |
-| 115 | Rename in place with name check | field | same (object and part both) | [web] | 2 | `objects/tree.js` |
-| 116 | Filament list in the cell, digit keys | select | same | [web] | 2 | `objects/tree.js` |
-| 117 | Drag to reorder objects and parts | none | E10 | [engine] | 3 | `objects/tree.js` |
-| 118 | Instances: set number, fill bed, set as individual objects | one more | number [web]; rest E5 | mixed | 2 / 3 | `core/actions.js` |
-| 119 | Clone dialog: independent objects, auto arrange, Fill | duplicate = instances | E5 | [engine] | 3 | `dialogs/clone.js` |
-| 120 | Center, Drop, Mirror X/Y/Z, Printable, Split to objects/parts | partly | same | [web] | 2 | `core/actions.js` |
-| 121 | Auto Drop off (floating objects) | always on | E10 | [engine] | 3 | `core/actions.js` |
-| 122 | Add part / negative / modifier / blocker / enforcer: Load…, 6 shapes, Text, SVG | 4 kinds, cube | shapes and sizes [web]; Load… E5; Text, SVG E14 | mixed | 2 / 3 / 6 | `core/actions.js` |
-| 123 | Change type, last solid part refused | present | texts | [web] | 2 | `core/actions.js` |
-| 124 | Handy models, 8 files, String Hell question | Benchy | copy `resources/handy_models` | [web] | 2 | `core/files.js` |
+| 113 | Tree plate → object → part / layers / instances, "Outside" | flat list | same | [web] | 2 ✓ | `objects/tree.js` |
+| 114 | 8 columns with icons, tooltips, clicks, multi-selection rules, keys (06 §3-6) | buttons | same; missing marks E10 | [web] + [engine] | 2 ✓ | `objects/tree.js` |
+| 115 | Rename in place with name check | field | same (object and part both) | [web] | 2 ✓ | `objects/tree.js` |
+| 116 | Filament list in the cell, digit keys | select | same | [web] | 2 ✓ | `objects/tree.js` |
+| 117 | Drag to reorder objects and parts | none | E10 | [engine] | 3 ✓ | `objects/tree.js` |
+| 118 | Instances: set number, fill bed, set as individual objects | one more | number [web]; rest E5 | mixed | 2 / 3 ✓ | `core/actions.js` |
+| 119 | Clone dialog: independent objects, auto arrange, Fill | duplicate = instances | E5 | [engine] | 3 ✓ | `dialogs/clone.js` |
+| 120 | Center, Drop, Mirror X/Y/Z, Printable, Split to objects/parts | partly | same | [web] | 2 ✓ | `core/actions.js` |
+| 121 | Auto Drop off (floating objects) | always on | E10 | [engine] | 3 ✓ | `core/actions.js` |
+| 122 | Add part / negative / modifier / blocker / enforcer: Load…, 6 shapes, Text, SVG | 4 kinds, cube | shapes and sizes [web]; Load… E5; Text, SVG E14 | mixed | 2 / 3 / 6 ◐ | `core/actions.js` |
+| 123 | Change type, last solid part refused | present | texts | [web] | 2 ✓ | `core/actions.js` |
+| 124 | Handy models, 8 files, String Hell question | Benchy | copy `resources/handy_models` | [web] | 2 ✓ | `core/files.js` |
 | 125 | Assemble, Mesh boolean (menu), Subdivision, unit conversion, Replace 3D file, Fix model per part | repair, halve triangles | E5, E11 | [engine] | 5 | `core/actions.js` |
 | 126 | Reload from disk, Reload All | none | N11 | [no] / file handle | 5 | `core/files.js` |
-| 127 | Cut info: locks, invalidate, delete connectors dialogs | none | E11 | [engine] | 5 | `objects/tree.js` |
-| 128 | Import checks: zero volume, too small, multi-part, too large, several files, no geometry (06 §14.2) | inches question | same order and texts; "one object" E5 | [web] + [engine] | 2 / 3 | `core/files.js` |
-| 129 | 3MF: "Open as project / Import geometry only", Load behaviour | question | same dialog | [web] | 2 | `dialogs/drop-project.js` |
-| 130 | 3MF messages: versions, own presets, changed G-code (06 §17.2) | `config_error` | E12 details | [engine] | 3 | `core/files.js` |
-| 131 | STEP dialog; default 0.003 mm / 0.5 rad | 0.0005 of size / 0.3 | use the desktop's values | [web] | 1; dialog 4 | `step.js`, `dialogs/step.js` |
+| 127 | Cut info: locks, invalidate, delete connectors dialogs | none | E11 | [engine] | 5 ◐ | `objects/tree.js` |
+| 128 | Import checks: zero volume, too small, multi-part, too large, several files, no geometry (06 §14.2) | inches question | same order and texts; "one object" E5 | [web] + [engine] | 2 / 3 ✓ | `core/files.js` |
+| 129 | 3MF: "Open as project / Import geometry only", Load behaviour | question | same dialog | [web] | 2 ✓ | `dialogs/drop-project.js` |
+| 130 | 3MF messages: versions, own presets, changed G-code (06 §17.2) | `config_error` | E12 details | [engine] | 3 ✓ | `core/files.js` |
+| 131 | STEP dialog; default 0.003 mm / 0.5 rad | 0.0005 of size / 0.3 | use the desktop's values | [web] | 1; dialog 4 ✓ | `step.js`, `dialogs/step.js` |
 | 132 | OBJ colours dialog | colours dropped | E12 + `ObjColorUtils.cpp` | [engine] | 6 | `dialogs/obj-color.js` |
-| 133 | Open a G-code or sliced 3MF in Preview only | none | E3 `load_gcode` | [engine] | 3 | `core/files.js` |
-| 134 | USD, ABC, PLY | none | PLY possible with three.js; USD, ABC N12 | [web]/[no] | 5 | `core/files.js` |
-| 135 | Export STL/DRC of a selection, negative parts subtracted | solid parts only | E12 | [engine] | 3 | `core/files.js` |
-| 136 | Object settings: copy, paste, own-setting lock, tip dialogs | partly | same | [web] | 2 | `core/actions.js` |
-| 136a | Flush Options menu (infill, object, support) for objects on a multi-filament plate | none | `set_object_options`, enabled with the prime tower | [web] | 2 | `objects/menus.js` |
-| 137 | Object table dialog, 440 px side panel, sorting, copy down a column | none | same | [web] | 2 | `objects/table.js` |
-| 138 | Height ranges with panel under the list | kept from projects | E9 | [engine] | 5 | `objects/ranges.js` |
-| 139 | Undo: step per action, own stack inside a tool, selection restored, memory limit | 40 steps with presets | E1 | [engine] | 3 | `core/history.js` |
-| 140 | Restore question after a crash: "Previous unsaved project detected, do you want to restore it?" (`Plater.cpp:5516`) | "Pick up where you left off" card | the dialog, from the stored session | [web] | 1 | `core/session.js` |
-| 141 | Unsaved project question with "Remember my choice." | none | same | [web] | 1 | `dialogs/ask.js` |
+| 133 | Open a G-code or sliced 3MF in Preview only | none | E3 `load_gcode` | [engine] | 3 ✓ | `core/files.js` |
+| 134 | USD, ABC, PLY | none | PLY possible with three.js; USD, ABC N12 | [web]/[no] | 5 ✓ | `core/files.js` |
+| 135 | Export STL/DRC of a selection, negative parts subtracted | solid parts only | E12 | [engine] | 3 ✓ | `core/files.js` |
+| 136 | Object settings: copy, paste, own-setting lock, tip dialogs | partly | same | [web] | 2 ✓ | `core/actions.js` |
+| 136a | Flush Options menu (infill, object, support) for objects on a multi-filament plate | none | `set_object_options`, enabled with the prime tower | [web] | 2 ✓ | `objects/menus.js` |
+| 137 | Object table dialog, 440 px side panel, sorting, copy down a column | none | same | [web] | 2 ✓ | `objects/table.js` |
+| 138 | Height ranges with panel under the list | kept from projects | E9 | [engine] | 5 ✓ | `objects/ranges.js` |
+| 139 | Undo: step per action, own stack inside a tool, selection restored, memory limit | 40 steps with presets | E1 | [engine] | 3 ✓ | `core/history.js` |
+| 140 | Restore question after a crash: "Previous unsaved project detected, do you want to restore it?" (`Plater.cpp:5516`) | "Pick up where you left off" card | the dialog, from the stored session | [web] | 1 ✓ | `core/session.js` |
+| 141 | Unsaved project question with "Remember my choice." | none | same | [web] | 1 ✓ | `dialogs/ask.js` |
 
 ### 1.7 Gizmos (04 §5, 06 §18-19)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 142 | Move: world/object coordinates, X Y Z, hint arrow, 1 mm snap | X/Y | same | [web] | 1 | `gizmos/move.js` |
-| 143 | Rotate: relative, absolute, snap rings | 90° steps, numbers | same | [web] | 1 | `gizmos/rotate.js` |
-| 144 | Scale: %, size, uniform, corner cubes, single-sided | uniform | same | [web] | 1 | `gizmos/scale.js` |
-| 145 | Lay on face: plates on every flat hull face | click a face | hull in the page (three.js `ConvexHull`), E11 later if too slow | [web] | 1 | `gizmos/flatten.js` |
-| 146 | Cut: any plane, keep, place on cut, flip, draw line | horizontal | plane [web]; lower part, flip, parts E11 | mixed | 1 / 5 | `gizmos/cut.js` |
+| 142 | Move: world/object coordinates, X Y Z, hint arrow, 1 mm snap | X/Y | same | [web] | 1 ✓ | `gizmos/move.js` |
+| 143 | Rotate: relative, absolute, snap rings | 90° steps, numbers | same | [web] | 1 ✓ | `gizmos/rotate.js` |
+| 144 | Scale: %, size, uniform, corner cubes, single-sided | uniform | same | [web] | 1 ✓ | `gizmos/scale.js` |
+| 145 | Lay on face: plates on every flat hull face | click a face | hull in the page (three.js `ConvexHull`), E11 later if too slow | [web] | 1 ✓ | `gizmos/flatten.js` |
+| 146 | Cut: any plane, keep, place on cut, flip, draw line | horizontal | plane [web]; lower part, flip, parts E11 | mixed | 1 / 5 ◐ | `gizmos/cut.js` |
 | 147 | Cut: connectors, dovetail, contours | none | E11 | [engine] | 5 | `gizmos/cut-connectors.js` |
 | 148 | Mesh Boolean tool | none | E11 | [engine] | 5 | `gizmos/boolean.js` |
-| 149 | Support painting: circle, sphere, fill, gap fill, overhangs only, highlight, section view | circle, whole face | [web] but gap fill E11 | mixed | 1 / 5 | `gizmos/paint.js` |
-| 150 | Seam painting with "Vertical" | circle | same | [web] | 1 | `gizmos/paint.js` |
-| 151 | Fuzzy skin painting | none | command exists; triangle E11 | [web]/[engine] | 1 / 5 | `gizmos/paint.js` |
-| 152 | Colour painting: 8 per row, triangle, height range, gap fill, remap, edge detection | circle, fill | [web] for circle, sphere, fill; rest E11 | mixed | 1 / 5 | `gizmos/paint.js` |
+| 149 | Support painting: circle, sphere, fill, gap fill, overhangs only, highlight, section view | circle, whole face | [web] but gap fill E11 | mixed | 1 / 5 ◐ | `gizmos/paint.js` |
+| 150 | Seam painting with "Vertical" | circle | same | [web] | 1 ✓ | `gizmos/paint.js` |
+| 151 | Fuzzy skin painting | none | command exists; triangle E11 | [web]/[engine] | 1 / 5 ◐ | `gizmos/paint.js` |
+| 152 | Colour painting: 8 per row, triangle, height range, gap fill, remap, edge detection | circle, fill | [web] for circle, sphere, fill; rest E11 | mixed | 1 / 5 ◐ | `gizmos/paint.js` |
 | 153 | Text tool, all rows, styles, fonts | none | E14; bundled fonts + "open font file"; system fonts through Local Font Access | [engine] | 6 | `gizmos/emboss.js` |
 | 154 | SVG tool | plain 10 mm mesh | E14; reload from disk N11 | [engine] | 6 | `gizmos/svg.js` |
 | 155 | Measure, edit to scale | none | E15 | [engine] | 6 | `gizmos/measure.js` |
 | 156 | Assemble by faces or points | none | E15 | [engine] | 6 | `gizmos/assemble.js` |
 | 157 | Brim ears | none | E11 | [engine] | 5 | `gizmos/brim-ears.js` |
-| 158 | Simplify window with live preview, wireframe | halve | ratio [web]; error mode, part, preview E11 | mixed | 2 / 5 | `gizmos/simplify.js` |
-| 159 | Variable layer height with 70 px bar, adaptive, smooth | none | E9 | [engine] | 5 | `gizmos/layer-height.js` |
+| 158 | Simplify window with live preview, wireframe | halve | ratio [web]; error mode, part, preview E11 | mixed | 2 / 5 ◐ | `gizmos/simplify.js` |
+| 159 | Variable layer height with 70 px bar, adaptive, smooth | none | E9 | [engine] | 5 ✓ | `gizmos/layer-height.js` |
 
 ### 1.8 Preview (05)
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 160 | Legend: dark window, fold, code button, 16 view types (05 §2) | own panel, 7-8 modes | all 16; Speed, Acceleration, Jerk, Flow, Pressure Advance need E2 | [web] / [engine] | 1 / 3 | `preview/legend.js` |
-| 161 | Role colours, 11-step palette, value rounding | own colours | desktop tables | [web] | 1 | `toolpaths.js` |
-| 162 | Line Type table with time, %, m, g, eye; options Travel, Wipe, Retract, Unretract, Seams, Filament Changes | ticks, travel | same | [web] | 1 | `preview/legend.js` |
-| 163 | Filament and Summary views, Model/Support/Flushed/Tower split | totals | split E2 | [web] / [engine] | 1 / 3 | `preview/legend.js` |
-| 164 | Time block, cost, Settings block of bare G-code, custom G-code table | time, grams | E2, E3 | mixed | 1 / 3 | `preview/legend.js` |
-| 165 | Paths as beads, travel beads, diamonds for options, shells at 20 %, layers below grey while stepping | prisms, thin travel | same | [web] | 1 | `toolpaths.js`, `preview/scene.js` |
-| 166 | Layer slider: two thumbs, active plus, labels, hover time, one-layer mode, Jump to Layer | one thumb | same | [web] | 1 | `preview/layer-slider.js` |
-| 167 | Slider menu: Pause, Custom G-code, Template, Change Filament; ticks, bands, edit, delete | none | E4 `plate_gcode` | [engine] | 3 | `preview/layer-slider.js` |
-| 168 | Moves slider in steps, tool marker, position window folded/unfolded, speed profile | ‰ slider | same; hotend STL shipped | [web]; two rows E2 | 1 / 3 | `preview/moves.js` |
-| 169 | G-code window with colours | one line | same | [web] | 1 | `preview/gcode-window.js` |
-| 170 | Plate list with pictures and states; all-plates button and Statistics of All Plates | none in Preview | results per plate in the page (3.5); statistics from them | [web]; split E2 | 1 / 3 | `preview/plate-list.js` |
+| 160 | Legend: dark window, fold, code button, 16 view types (05 §2) | own panel, 7-8 modes | all 16; Speed, Acceleration, Jerk, Flow, Pressure Advance need E2 | [web] / [engine] | 1 / 3 ✓ | `preview/legend.js` |
+| 161 | Role colours, 11-step palette, value rounding | own colours | desktop tables | [web] | 1 ✓ | `toolpaths.js` |
+| 162 | Line Type table with time, %, m, g, eye; options Travel, Wipe, Retract, Unretract, Seams, Filament Changes | ticks, travel | same | [web] | 1 ✓ | `preview/legend.js` |
+| 163 | Filament and Summary views, Model/Support/Flushed/Tower split | totals | split E2 | [web] / [engine] | 1 / 3 ✓ | `preview/legend.js` |
+| 164 | Time block, cost, Settings block of bare G-code, custom G-code table | time, grams | E2, E3 | mixed | 1 / 3 ✓ | `preview/legend.js` |
+| 165 | Paths as beads, travel beads, diamonds for options, shells at 20 %, layers below grey while stepping | prisms, thin travel | same | [web] | 1 ✓ | `toolpaths.js`, `preview/scene.js` |
+| 166 | Layer slider: two thumbs, active plus, labels, hover time, one-layer mode, Jump to Layer | one thumb | same | [web] | 1 ✓ | `preview/layer-slider.js` |
+| 167 | Slider menu: Pause, Custom G-code, Template, Change Filament; ticks, bands, edit, delete | none | E4 `plate_gcode` | [engine] | 3 ✓ | `preview/layer-slider.js` |
+| 168 | Moves slider in steps, tool marker, position window folded/unfolded, speed profile | ‰ slider | same; hotend STL shipped | [web]; two rows E2 | 1 / 3 ✓ | `preview/moves.js` |
+| 169 | G-code window with colours | one line | same | [web] | 1 ✓ | `preview/gcode-window.js` |
+| 170 | Plate list with pictures and states; all-plates button and Statistics of All Plates | none in Preview | results per plate in the page (3.5); statistics from them | [web]; split E2 | 1 / 3 ✓ | `preview/plate-list.js` |
 
 Also in Preview: red canvas background when paths leave the plate ([web], stage 1); warnings of 05 §10 (paths off the plate or too high [web] stage 1; conflict with names, filament/plate, two-nozzle limits E2 stage 3), filament grouping block for two nozzles (E8, stage 6), "Auto slice after changes" ([web], stage 4). Stealth time: not to be built, 9.13.
 
@@ -259,19 +275,19 @@ Also in Preview: red canvas background when paths leave the plate ([web], stage 
 
 | # | Desktop | Web today | To do | Mark | St. | Module |
 |---|---|---|---|---|---|---|
-| 171 | Home: New, Open, Recently opened, context menu | recent card | desktop HTML in an iframe with shim | [web]; cloud N4, folder N6 | 4 | `pages/home.js` |
-| 172 | Setup wizard 1 → 21 → 22; pages 23, 24 alone | printer popover | desktop HTML; region, stealth, plug-in pages skipped (N4) | [web] | 4 | `pages/wizard.js` |
-| 173 | Create / Edit Filament, Add Preset, success dialogs (10.3) | none | E13 | [engine] | 4 | `dialogs/create-filament.js` |
-| 174 | First run order | direct start | splash → Home → wizard | [web] | 4 | `main.js` |
-| 175 | Preferences: 7 tabs, every row of 07 §7 | none | all rows; those of N13 greyed with a reason | mixed | 4 | `pages/preferences.js` |
-| 176 | Device tab, Bambu: side tabs, status, storage, firmware, HMS | none | shell in "No printer" state + N2 card | [no] | 4 | `pages/device.js` |
-| 177 | Device tab, other brands: printer's web page | none | `missing_connection.html`; with an address N3 | [web]/[no] | 4 | `pages/device.js` |
-| 178 | Multi-device: Device, Task Sending, Task Sent | none | empty shell + N2 card | [no] | 4 | `pages/multi-device.js` |
-| 179 | Calibration tab: two start pages | none | texts and pictures; buttons N14 | [web]/[no] | 4 | `pages/calibration.js` |
-| 180 | About, License Info | dialog | desktop content, web version and commit, source link | [web] | 4 | `pages/about.js` |
-| 181 | Tip of the day, tips under progress | none | `hints.ini` as data | [web] | 4 | `canvas/tips.js` |
-| 182 | Check for Updates | none | compare with the published version; "This is the newest version." or reload | [web] | 4 | `pages/updates.js` |
-| 183 | Language list, units, dark mode, default page | ko/en, theme button | 21 languages exist in the catalogue: ship ko and en now, others as extra files per language | [web] | 4 | `i18n.js`, `pages/preferences.js` |
+| 171 | Home: New, Open, Recently opened, context menu | recent card | desktop HTML in an iframe with shim | [web]; cloud N4, folder N6 | 4 ✓ | `pages/home.js` |
+| 172 | Setup wizard 1 → 21 → 22; pages 23, 24 alone | printer popover | desktop HTML; region, stealth, plug-in pages skipped (N4) | [web] | 4 ✓ | `pages/wizard.js` |
+| 173 | Create / Edit Filament, Add Preset, success dialogs (10.3) | none | E13 | [engine] | 4 ✓ | `dialogs/create-filament.js` |
+| 174 | First run order | direct start | splash → Home → wizard | [web] | 4 ✓ | `main.js` |
+| 175 | Preferences: 7 tabs, every row of 07 §7 | none | all rows; those of N13 greyed with a reason | mixed | 4 ✓ | `pages/preferences.js` |
+| 176 | Device tab, Bambu: side tabs, status, storage, firmware, HMS | none | shell in "No printer" state + N2 card | [no] | 4 ✓ | `pages/device.js` |
+| 177 | Device tab, other brands: printer's web page | none | `missing_connection.html`; with an address N3 | [web]/[no] | 4 ✓ | `pages/device.js` |
+| 178 | Multi-device: Device, Task Sending, Task Sent | none | empty shell + N2 card | [no] | 4 ✓ | `pages/multi-device.js` |
+| 179 | Calibration tab: two start pages | none | texts and pictures; buttons N14 | [web]/[no] | 4 ✓ | `pages/calibration.js` |
+| 180 | About, License Info | dialog | desktop content, web version and commit, source link | [web] | 4 ✓ | `pages/about.js` |
+| 181 | Tip of the day, tips under progress | none | `hints.ini` as data | [web] | 4 ✓ | `canvas/tips.js` |
+| 182 | Check for Updates | none | compare with the published version; "This is the newest version." or reload | [web] | 4 ✓ | `pages/updates.js` |
+| 183 | Language list, units, dark mode, default page | ko/en, theme button | 21 languages exist in the catalogue: ship ko and en now, others as extra files per language | [web] | 4 ✓ | `i18n.js`, `pages/preferences.js` |
 
 Not to build, although the source contains them: Smart Print tab button, simple three-tab layout, Project tab, stealth-time button, AI Coach cards and beginner checklist, setup bar, orient options window, "Sync info" button, physical printers, resin tools and menus, "Shared profiles" notification (its link leads nowhere, 07 §13.5), Max Volumetric Speed side tab, third Home card, status-bar help texts, "Debug" group of Preferences.
 
@@ -281,19 +297,19 @@ Not to build, although the source contains them: Smart Print tab button, simple 
 |---|---|---|---|---|---|---|
 | 184 | Temperature, Max flowrate, PA (tower, line, pattern), Retraction, Cornering, Input Shaping x 2, VFA | none | dialogs + `slice {calib}` E16 | [engine] | 7 | `calib/` |
 | 185 | Flow ratio, 4 kinds | none | loading, scaling, settings | [web] | 7 | `calib/flow.js` |
-| 186 | Calibration Guide link | none | link | [web] | 1 | `frame/menus.js` |
+| 186 | Calibration Guide link | none | link | [web] | 1 ✓ | `frame/menus.js` |
 | 187 | Smart Print page, workflow, preview, batch dialogs | weak spots, purpose | E17 | [engine] | 7 | `smart/` |
 | 188 | Smart slice, Quick apply, Analyze all | none | E17 + existing commands | [engine] | 7 | `smart/flow.js` |
 | 189 | One-click Print | none | ends at "G-code is ready on this plate"; sending N2 | [no] to send | 7 | `smart/flow.js` |
 | 190 | History, "What VerSlicer learned", print result question, learning approval | question after 45 min | desktop dialogs on browser storage; move `vs.lessons` over | [web] | 7 | `smart/history.js` |
 | 191 | Privacy & data, backup import/export | none | JSON file instead of a folder | [web] | 7 | `smart/privacy.js` |
 | 192 | Export report JSON | none | from E17 | [engine] | 7 | `smart/flow.js` |
-| 193 | Bambu sign-in/out, AI printer control, printer scan | none | N4, N5 | [no] | 7 | |
+| 193 | Bambu sign-in/out, AI printer control, printer scan | none | N4, N5 | [no] | 7 ✓ | |
 | 194 | Undo last AI change | toast undo | snapshot taken before each change of the assistant | [web] | 7 | `assistant/panel.js` |
-| 195 | Assistant pane right, 340: account row, Explain/Change, model, New chat, bubbles, quick replies, status | drawer | same layout; "Connect" = the visitor's Claude key (N15) | [web] | 1 / 7 | `assistant/panel.js` |
+| 195 | Assistant pane right, 340: account row, Explain/Change, model, New chat, bubbles, quick replies, status | drawer | same layout; "Connect" = the visitor's Claude key (N15) | [web] | 1 / 7 ◐ | `assistant/panel.js` |
 | 196 | "Apply these changes?" review dialog, first-use notice | review card | desktop dialogs; notice names Anthropic and what is sent | [web] | 7 | `assistant/review.js` |
-| 197 | Voice input | present | mic button of row 103 | [web] | 1 | `assistant/voice.js` |
-| 198 | MakerWorld search, import, print offer | none | N16; direct links to open sites keep working | [no] | 7 | `assistant/panel.js` |
+| 197 | Voice input | present | mic button of row 103 | [web] | 1 ✓ | `assistant/voice.js` |
+| 198 | MakerWorld search, import, print offer | none | N16; direct links to open sites keep working | [no] | 7 ✓ | `assistant/panel.js` |
 
 ---
 

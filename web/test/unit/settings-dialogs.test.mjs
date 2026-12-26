@@ -8,6 +8,7 @@ import { checkName, suggested } from '../../src/dialogs/save-preset.js';
 import { curve, format, parse, volume } from '../../src/dialogs/ramming.js';
 import { circle, outline, readArea, rectangle, shapeOf, writeArea } from '../../src/dialogs/bed-shape.js';
 import { insertAt, placeholderTree, typeOf } from '../../src/dialogs/gcode-editor.js';
+import { differences, fitted } from '../../src/dialogs/compare.js';
 import { arrange } from '../../src/dialogs/unsaved.js';
 import { pagesOf } from '../../src/settings/pages.js';
 
@@ -80,6 +81,11 @@ test('pages: one for each extruder', () => {
 test('changed settings are sorted by page and group', () => {
   const where = { a: { page: 'Strength', group: 'Walls' }, b: { page: 'Quality', group: 'Seam' }, c: { page: 'Quality', group: 'Layer height' } };
   assert.deepEqual(arrange([{ key: 'a' }, { key: 'b' }, { key: 'c' }], where).map((p) => [p.title, p.groups.map((g) => g.title)]), [['Quality', ['Layer height', 'Seam']], ['Strength', ['Walls']]]);
+});
+test('two presets compared: what is on a page and differs, lists entry by entry', () => {
+  const left = { wall_loops: '2', layer_height: '0.2', compatible_printers: ['a'] }, right = { wall_loops: '3', layer_height: '0.20', compatible_printers: ['b'] };
+  assert.deepEqual(differences('print', left, right).map((d) => [d.key, d.left, d.right, d.value]), [['wall_loops', '2', '3', '2']]);
+  assert.deepEqual(fitted('nozzle_temperature', ['210', '220'], ['1']), ['210']);
 });
 test('the build finds the pictures of the patterns', () => {
   const code = fs.readFileSync(new URL('../../src/settings/field.js', import.meta.url), 'utf8');

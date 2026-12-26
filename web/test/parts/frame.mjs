@@ -103,11 +103,15 @@ try {
     await page.click('#tabs [data-tab="prepare"]');
     const loops = page.locator('.vs-side-pages .vs-set-line[data-line="wall_loops"] input'), walls = () => page.evaluate(async () => { await new Promise((r) => setTimeout(r, 80)); await T.calm(); return T.S.cfg.print.wall_loops; });
     await page.locator('.vs-side-pages .vs-tab', { hasText: 'Strength' }).click();
-    const thin = () => page.evaluate(async () => { await new Promise((r) => setTimeout(r, 80)); await T.calm(); return T.S.cfg.print.detect_thin_wall; });
-    await page.locator('.vs-side-pages .vs-set-line[data-line="detect_thin_wall"] :is(.vs-check, input)').first().click(); assert.equal(await thin(), '1');
-    await page.keyboard.press('Control+z'); assert.equal(await thin(), '0');
-    await page.keyboard.press('Control+y'); assert.equal(await thin(), '1');
-    await page.keyboard.press('Control+z'); assert.equal(await thin(), '0');
+    const models = () => page.evaluate(async () => { await new Promise((r) => setTimeout(r, 80)); await T.calm(); return T.S.objects.length; }), thin = page.locator('.vs-side-pages .vs-set-line[data-line="detect_thin_wall"] :is(.vs-check, input)').first();
+    await page.evaluate(async () => { await T.run('shape.sphere'); await T.calm(); });
+    const many = await models();
+    await thin.click(); // the focus is in the sidebar; settings have no steps of their own, as in the program
+    await page.keyboard.press('Control+z'); assert.equal(await models(), many - 1);
+    await page.keyboard.press('Control+y'); assert.equal(await models(), many);
+    await page.keyboard.press('Control+z'); assert.equal(await models(), many - 1);
+    assert.equal(await page.evaluate(() => T.S.cfg.print.detect_thin_wall), '1');
+    await thin.click();
     await loops.fill('5'); await page.keyboard.press('Enter'); assert.equal(await walls(), '5');
     await page.keyboard.press('Control+z'); assert.equal(await walls(), '5', 'the text field has an undo of its own');
     await page.keyboard.press('Tab'); assert.equal(await walls(), '2', 'what the field says counts when it is left');
@@ -139,15 +143,17 @@ try {
     await page.dblclick('[data-tool="save"]');
     assert.equal((await files(page)).length, 1);
   });
-  await step('Home: pictures of the files, their number, grey while it slices', async () => {
+  await step('Home: pictures of the files, their number, nothing is opened while it slices', async () => {
     await page.click('#tabs [data-tab="home"]');
     await page.waitForFunction(() => document.querySelector('.vs-page-file img')?.naturalWidth > 0, null, { timeout: 5000 });
-    const grey = () => page.locator('.vs-page-card, .vs-page-file').evaluateAll((all) => all.map((n) => n.disabled));
-    assert.deepEqual(await grey(), [false, false, false]);
     await page.evaluate(async () => { T.S.phase = 'slicing'; (await T.load('core/bus.js')).emit('state'); });
-    assert.deepEqual(await grey(), [true, true, true]);
+    for (const what of ['.vs-page-card >> nth=0', '.vs-page-card >> nth=1', '.vs-page-file']) { // as the program: a box, no grey
+      await page.click(what);
+      assert.match(await page.locator('.vs-ask').textContent(), /not allowed during the slicing process/);
+      await page.keyboard.press('Escape');
+    }
     await page.evaluate(async () => { T.S.phase = 'idle'; (await T.load('core/bus.js')).emit('state'); (await T.load('core/prefs.js')).setPref('max_recent_count', '0'); });
-    assert.deepEqual(await grey(), [false, false]);
+    assert.deepEqual([await page.locator('.vs-page-file').count(), await page.locator('.vs-page-clear').isVisible()], [0, false]);
     await page.evaluate(async () => (await T.load('core/prefs.js')).resetPrefs(['max_recent_count']));
   });
   await step('Preferences: every control has a name, a greyed row says why', async () => {
@@ -158,7 +164,7 @@ try {
       assert.deepEqual(nameless, [], name);
     }
     await page.locator('.vs-page-preftabs').getByRole('tab', { name: 'General' }).click();
-    await page.locator('.vs-page-pref.vs-off').first().click();
+    await page.locator('.vs-page-pref.vs-off', { hasText: 'Use window buttons on left side' }).click();
     assert.match(await page.locator('.vs-tooltip').textContent(), /works only in the VerSlicer app/);
     await page.keyboard.press('Escape');
     await page.click('#tabs [data-tab="device"]');

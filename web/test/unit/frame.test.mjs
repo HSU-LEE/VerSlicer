@@ -18,7 +18,8 @@ test('the title is the name of the project file, with a star while it is not sav
   assert.equal(title('', { dirty: true }), '*Untitled');
   assert.equal(title('Vase.3mf', { dirty: true }), '*Vase');
   assert.equal(title('Vase.gcode.3mf', { only: 'gcode' }), 'Vase');
-  assert.equal(title('cube.stl'), 'Untitled', 'a model is not a project');
+  assert.equal(title('Cube'), 'Untitled', 'a shape gives no name');
+  assert.equal(title('cube.v2.stl', { titled: true }), 'cube.v2', 'an imported file does');
 });
 
 test('two tabs are only there for Bambu Lab printers', () => {
@@ -86,6 +87,6 @@ test('the shortcuts page writes keys as each system does', () => {
 });
 
 test('the start picture says what is going on', () => {
-  assert.match(statusText({ download: { loaded: 2.5e6, total: 1e7 } }), /2\.5.*10\.0/);
+  assert.match(statusText({ download: { got: 2.5e6, total: 1e7 } }), /2\.5.*10\.0/);
   assert.equal(statusText({ engineError: 'broken', compiling: true }), 'broken');
 });

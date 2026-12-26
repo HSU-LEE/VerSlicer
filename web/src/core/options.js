@@ -59,8 +59,6 @@ export function readValue(def, text) {
 
 /** Undoable changes of the edited presets. */
 export const applyOptions = (changes) => change('Change settings', () => setOptions(changes), { objects: false });
-/** A value that is one string whatever it contains (points, lists): the engine takes it apart. */
-export const applyWhole = (scope, key, value) => change('Change settings', () => engine.call('set_options', { scope, values: { [key]: value.replace(/\s/g, '') } }).then(() => true));
 export const resetOptions = (scope, keys) => change('Reset settings', () => engine.call('reset_options', { scope, keys }).then(() => true), { objects: false });
 /** Settings of one object, or of one part of it; null gives a key back to the process preset. */
 export const applyToObject = (object, values, volume) => change('Change settings', (now) => {

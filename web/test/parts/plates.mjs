@@ -1,0 +1,277 @@
+// Plates in a browser: the prime tower, settings of a plate, printing by object, deleting and copying plates, slicing all of them,
+// the statistics, one file with all G-code, what is left out, sunk models.
+//   node test/parts/plates.mjs [folder for pictures]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { CHROMIUM, serve } from '../server.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright'), folder = process.argv[2], server = await serve(), browser = await chromium.launch(CHROMIUM), errors = [];
+async function open(options = {}, printer = 'Bambu Lab P1S') {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', acceptDownloads: true, ...options })).newPage();
+  page.setDefaultTimeout(20_000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(server.url);
+  await page.waitForFunction(() => window.verslicer?.state.engineReady, null, { timeout: 60_000 });
+  const run = (code, arg) => page.evaluate(async ([code, arg]) => {
+    const load = (path) => import(`/src/${path}`), { state: S, stage: view } = window.verslicer, { run } = await load('core/actions-registry.js'), calm = async () => { for (let quiet = 0; quiet < 4; quiet = S.idle ? quiet + 1 : 0) await new Promise((r) => setTimeout(r, 50)); }; // the towers are asked for a little later
+    const got = await new Function('S', 'run', 'load', 'view', 'calm', 'arg', `return (async () => { ${code} })()`)(S, run, load, view, calm, arg);
+    await calm();
+    return got;
+  }, [code, arg]);
+  if (printer) await run('const k = S.printers.find((p) => p.model === arg); await (await load("core/presets.js")).choosePrinter(k.vendor, k.model); (await load("core/bus.js")).emit("goto", { tab: "prepare" });', printer);
+  const box = await page.locator('#view').boundingBox(), at = async (point) => { const [x, y] = await run('return view.project(arg)', point); return [box.x + x, box.y + y]; };
+  const icon = async (plate, name) => at(await run('return (await load("canvas/plates.js")).middleOf(...arg)', [plate, name]));
+  const shot = (name) => folder && page.screenshot({ path: `${folder}/plates-${name}.png` });
+  const drag = async (from, to, held) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 8, from[1] + 8); await page.mouse.move(...to, { steps: 6 }); await held?.(); await page.mouse.up(); await run(''); };
+  return { page, run, at, icon, shot, drag };
+}
+const step = (name) => console.log(`  ${name}`);
+const TOWER = 'return (await load("canvas/tower.js")).towersNow()';
+const note = (page, id) => page.locator(`.vs-cv-notes [data-id="${id}"]`);
+
+try {
+  const { page, run, at, icon, shot, drag } = await open();
+  const add = (name, size = 30) => run(`await (await load("core/actions.js")).addShape("cube", ${JSON.stringify(name)}, ${size})`);
+  const place = (n, x, y, plate) => run('const [n, x, y, plate] = arg, o = S.objects[n], i = o.instances[0], m = [...i.matrix]; m[12] += x - i.min[0]; m[13] += y - i.min[1]; await (await load("core/plates.js")).dropCopies("Move", [{ object: o.id, instance: i.id, plate: plate ?? i.plate, matrix: m }]);', [n, x, y, plate]);
+
+  step('the prime tower: comes with the second filament, is dragged, moves by key, undo');
+  await add('one'); await add('two');
+  assert.equal((await run(TOWER)).length, 0, 'one filament needs none');
+  await run('await (await load("core/presets.js")).setFilamentCount(2); await calm(); await (await load("core/actions.js")).setFilament([{ object: S.objects[1].id }], 2); await run("view.top"); (await load("canvas/camera.js")).fitBed()');
+  let [tower] = await run(TOWER);
+  assert.deepEqual([tower.plate, tower.filaments, tower.sliced], [0, [1, 2], false]);
+  const top = (t) => [t.x + t.width / 2, t.y + t.depth / 2, t.height];
+  await drag(await at(top(tower)), await at([top(tower)[0] + 60, top(tower)[1] - 100, tower.height]));
+  let [now] = await run(TOWER);
+  assert.ok(Math.abs(now.x - tower.x - 60) < 1 && Math.abs(now.y - tower.y + 100) < 1, JSON.stringify([tower, now]));
+  assert.deepEqual(await run('return [S.selected.length, (await load("canvas/tower.js")).pickedTower(), S.es.undo > 0]'), [0, 0, true]);
+  await shot('tower');
+  await page.keyboard.press('Shift+ArrowRight'); await page.waitForTimeout(450); await run('');
+  assert.ok(Math.abs((await run(TOWER))[0].x - now.x - 1) < 0.01, 'a millimetre with Shift');
+  await page.mouse.click(...await at(top((await run(TOWER))[0])), { button: 'right' });
+  assert.equal(await page.locator('.vs-menu').count(), 0, 'it has no menu');
+  await drag(await at(top((await run(TOWER))[0])), await at([-200, 900, 0]));
+  [now] = await run(TOWER);
+  assert.ok(now.x >= 0 && now.y + now.depth <= 256, `it stays on the plate: ${now.x}, ${now.y}`);
+  await run('await run("edit.undo"); await run("edit.undo"); await run("edit.undo")');
+  assert.deepEqual((await run(TOWER)).map((t) => [t.x, t.y]), [[tower.x, tower.y]], 'back where it was');
+
+  step('the Move tool on the prime tower: arrow, numbers, undo');
+  await page.mouse.click(...await at(top(tower))); await run('');
+  await page.keyboard.press('m');
+  assert.deepEqual(await run('const { isEnabled } = await load("core/actions-registry.js"); return [S.tool, isEnabled("tool.rotate"), isEnabled("tool.scale")]'), ['move', false, false]);
+  const numbers = page.locator('#gizmo-panel input'), values = async () => (await numbers.evaluateAll((all) => all.map((i) => Number(i.value)))).slice(0, 2).map(Math.round);
+  assert.deepEqual(await values(), [top(tower)[0], top(tower)[1]].map(Math.round), 'the middle of its box');
+  await shot('tower-move');
+  const tip = await run('const g = []; view.layer("gizmo").traverse((o) => { if (o.geometry?.type === "ConeGeometry" && o.visible) g.push(view.project(o.matrixWorld.elements.slice(12, 15))); }); return g'), frame = await page.locator('#view').boundingBox();
+  assert.equal(tip.length, 2, 'no arrow up');
+  const [grab] = tip.map(([x, y]) => [frame.x + x, frame.y + y]);
+  await drag(grab, [grab[0] + 90, grab[1] + 40]);
+  [now] = await run(TOWER);
+  assert.ok(now.x > tower.x + 10 && Math.abs(now.y - tower.y) < 0.01, `along x only: ${now.x}, ${now.y}`);
+  assert.deepEqual([(await values())[0], await run('return S.tool')], [Math.round(now.x + now.width / 2), 'move'], 'still open, with the new number');
+  await numbers.nth(1).fill('100'); await page.keyboard.press('Enter'); await run('');
+  assert.ok(Math.abs((await run(TOWER))[0].y + tower.depth / 2 - 100) < 0.01);
+  await run('await run("edit.undo"); await run("edit.undo")');
+  assert.deepEqual((await run(TOWER)).map((t) => [t.x, t.y]), [[tower.x, tower.y]]);
+  await page.locator('#view').focus(); await page.keyboard.press('Escape'); await run('');
+  assert.deepEqual(await run('return [(await load("canvas/tower.js")).pickedTower(), S.tool]'), [null, 'none']);
+
+  step('what is doubtful or would stop a slice is said before slicing');
+  await place(0, 100, 100); await place(1, 110, 100); await page.waitForTimeout(400);
+  assert.match(await note(page, 'validate-warning').innerText(), /^WARNING:\ntwo is too close to others, and collisions may be caused\. Jump to \[two\]/);
+  assert.equal(await page.locator('[data-action="slice.plate"]').isDisabled(), false);
+  await run('await run("edit.undo"); await run("edit.undo")'); await page.waitForTimeout(400);
+  assert.equal(await note(page, 'validate-warning').count(), 0);
+  await run('const p = await load("core/presets.js"), abs = S.presets.filament.find((f) => f.alias === "Bambu ABS" && f.compatible); await p.chooseFilament(1, abs.name, {})'); await page.waitForTimeout(400);
+  assert.match(await note(page, 'validate').innerText(), /^Error:\nSelected nozzle temperatures are incompatible\./);
+  assert.equal(await page.locator('[data-action="slice.plate"]').isDisabled(), true);
+  await run('const p = await load("core/presets.js"); await p.chooseFilament(1, S.es.filaments[0], {})'); await page.waitForTimeout(400);
+  assert.equal(await note(page, 'validate').count(), 0);
+
+  step('Plate Settings: type, order of printing, orders of the filaments');
+  await run('await (await load("core/plates.js")).selectPlate(0); (await load("canvas/camera.js")).fitPlates()');
+  await page.mouse.click(...await icon(0, 'settings'));
+  const dialog = page.getByRole('dialog', { name: 'Plate Settings' }), choose = async (name, option) => { await dialog.getByRole('combobox', { name, exact: false }).first().click(); await page.getByRole('option', { name: option, exact: true }).click(); };
+  await dialog.waitFor();
+  await shot('settings');
+  await choose('Bed type', 'Textured PEI Plate');
+  await choose('First layer filament sequence', 'Customize');
+  await choose('Other layer filament sequence', 'Customize');
+  const first = dialog.getByRole('group', { name: 'First layer filament sequence' });
+  assert.deepEqual(await first.locator('.vs-cv-chip').allInnerTexts(), ['1', '2']);
+  const chip = async (n) => { const b = await first.locator('.vs-cv-chip').nth(n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const [a, b] = [await chip(0), await chip(1)];
+  await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(a[0] + 12, a[1], { steps: 3 }); await page.mouse.move(...b, { steps: 3 }); await page.mouse.up();
+  assert.deepEqual(await first.locator('.vs-cv-chip').allInnerTexts(), ['2', '1'], 'dragged onto the other');
+  await first.locator('.vs-cv-chip').first().press('ArrowRight'); await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await first.locator('.vs-cv-chip').allInnerTexts(), ['2', '1'], 'there and back by key');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await shot('orders');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await page.getByText('Please input layer value (>= 2).').waitFor();
+  await page.getByRole('button', { name: 'OK' }).last().click();
+  const layers = dialog.locator('.vs-cv-orderrow');
+  await layers.nth(1).locator('input').first().fill('20'); await page.keyboard.press('Tab');
+  await layers.nth(0).locator('input').nth(1).fill('19'); await page.keyboard.press('Tab');
+  await layers.nth(1).locator('.vs-cv-chip').first().press('ArrowRight');
+  await dialog.getByRole('button', { name: 'OK' }).click(); await run('');
+  assert.deepEqual(await run('const p = await load("core/plates.js"); return [p.plateValue("curr_bed_type"), p.firstOrder(), p.otherOrders(), p.isCustomized(0)]'), ['Textured PEI Plate', [2, 1], [{ from: 2, to: 19, order: [1, 2] }, { from: 20, to: 2147483646, order: [2, 1] }], true]);
+  await shot('customized');
+
+  step('the settings page of the plate shows and changes the same');
+  await run('S.scope = "objects"; (await load("core/bus.js")).emit("state"); (await load("core/actions.js")).select([])'); await page.waitForTimeout(200);
+  const pane = page.locator('.vs-set-pane[data-tab="plate"]');
+  await pane.waitFor();
+  assert.match(await pane.innerText(), /Bed type[\s\S]*First layer filament sequence/);
+  assert.match(await pane.locator('[data-line="curr_bed_type"]').innerText(), /Textured PEI Plate/);
+  await shot('page');
+  await pane.locator('[data-line="spiral_mode"] input').click();
+  await page.getByText('Spiral mode only works when').waitFor();
+  await page.getByRole('button', { name: 'No', exact: true }).click(); await run('');
+  assert.equal(await run('return (await load("core/plates.js")).plateValue("spiral_mode") === undefined'), true, 'No: it stays as it was');
+  await pane.locator('[data-line="curr_bed_type"] .vs-set-reset').click(); await run('');
+  await pane.locator('[data-line="other_layers_sequence_choice"] .vs-set-reset').click(); await run('');
+  assert.deepEqual(await run('const p = await load("core/plates.js"); return [Object.keys(S.plateInfo[0].values), p.otherOrders()]'), [['first_layer_print_sequence'], null]);
+  await run('S.scope = "global"; (await load("core/bus.js")).emit("state")');
+
+  step('by object: heights, what is too close, outlines while it is dragged');
+  await place(0, 60, 100); await place(1, 100, 100);
+  assert.equal(await note(page, 'validate').count(), 0);
+  await run('await (await load("core/plates.js")).setPlateValues(0, { print_sequence: "by object", first_layer_print_sequence: null })');
+  assert.match(await note(page, 'validate').innerText(), /two is too close to others, and collisions may be caused\.\s*Jump to \[two\]/);
+  assert.match(await note(page, 'by-object').innerText(), /^Print By Object:/);
+  assert.equal((await run(TOWER)).length, 0, 'no tower for two models one after the other');
+  assert.equal(await page.locator('[data-action="slice.plate"]').isDisabled(), true);
+  const drawn = () => run('return view.layer("ground").children[0].children.map((m) => [m.type, m.material.color.getHexString(), m.material.opacity])');
+  assert.deepEqual((await drawn()).filter(([type]) => type === 'Mesh').length, 2, 'two filled areas');
+  await shot('close');
+  await note(page, 'validate').getByRole('button', { name: 'Jump to [two]' }).click();
+  assert.deepEqual(await run('return S.selected.map((s) => s.object === S.objects[1].id)'), [true]);
+  await run('await run("view.top"); (await load("canvas/camera.js")).fitBed()');
+  let held = null;
+  const middle = (n) => run('const i = S.objects[arg].instances[0]; return [(i.min[0] + i.max[0]) / 2, (i.min[1] + i.max[1]) / 2, i.max[2]]', n);
+  const from = await middle(1);
+  await drag(await at(from), await at([from[0] + 70, from[1], from[2]]), async () => { await page.waitForTimeout(150); held = await drawn(); await shot('dragged'); });
+  assert.deepEqual([held.some(([type]) => type === 'Mesh'), held.filter(([, color]) => color === 'bfbfbf').length], [false, 2], 'lines only, one around each');
+  assert.equal(await note(page, 'validate').count(), 0, 'far enough now');
+  assert.equal(await page.locator('[data-action="slice.plate"]').isDisabled(), false);
+
+  step('arrange options: another order of printing has its own spacing');
+  await page.locator('.vs-cv-strip [data-action="arrange.panel"]').click();
+  const panel = page.locator('#arrange-panel'), box = (name) => panel.getByRole('checkbox', { name });
+  await box('Align to Y axis').check(); await box('Auto rotate for arrangement').check();
+  assert.deepEqual([await box('Align to Y axis').isChecked(), await box('Align to Y axis').isDisabled(), await box('Allow multiple materials on same plate').isEnabled()], [false, true, true]);
+  await box('Allow multiple materials on same plate').uncheck();
+  await run('await (await load("core/options.js")).applyOptions([{ scope: "print", key: "print_sequence", to: "by object" }])');
+  assert.equal(await box('Auto rotate for arrangement').isChecked(), false, 'that of printing by object');
+  await run('await (await load("core/options.js")).applyOptions([{ scope: "print", key: "print_sequence", to: "by layer" }]); await (await load("core/plates.js")).setPlateValues(0, { print_sequence: null })');
+  assert.equal(await box('Auto rotate for arrangement').isChecked(), true);
+  await panel.getByRole('button', { name: 'Arrange' }).click(); await run('');
+  assert.deepEqual(await run('return [S.plates.length, S.objects.map((o) => o.instances[0].plate).sort()]'), [2, [0, 1]], 'a plate for each filament');
+  await panel.getByRole('button', { name: 'Reset' }).click(); await panel.getByRole('button', { name: 'Arrange' }).click(); await run('');
+  assert.deepEqual(await run('return [S.plates.length, S.objects.map((o) => o.instances[0].plate)]'), [1, [0, 0]]);
+  await page.keyboard.press('Escape');
+
+  step('plates: once more, deleted without their models, taken up again');
+  await run('await run("plate.duplicate")');
+  assert.deepEqual(await run('return [S.plates.length, S.plate, S.objects.map((o) => [o.name, o.instances[0].plate])]'), [2, 0, [['one', 0], ['two', 0], ['one', 1], ['two', 1]]]);
+  await run('await (await load("core/plates.js")).lockPlate(1); (await load("canvas/camera.js")).fitPlates()');
+  await page.mouse.click(...await icon(0, 'delete')); await run('');
+  assert.deepEqual(await run('const { placeOf, isLocked } = await load("core/plates.js"); return [S.plates.length, isLocked(0), S.objects.map((o) => placeOf(o.instances[0]))]'), [1, true, ['out', 'out', 'in', 'in']]);
+  await shot('deleted');
+  await run('await run("plate.add")');
+  assert.deepEqual(await run('const { placeOf } = await load("core/plates.js"); return [S.plates.length, S.objects.map((o) => [o.instances[0].plate, placeOf(o.instances[0])])]'), [2, [[1, 'in'], [1, 'in'], [0, 'in'], [0, 'in']]]);
+  await run('await run("edit.undo"); await run("edit.undo"); await run("edit.undo"); await run("edit.undo")');
+  assert.deepEqual(await run('return [S.plates.length, S.objects.length]'), [1, 2]);
+
+  step('what stands beside the plate is not printed, and that is said');
+  await place(1, 300, 0);
+  await run('await run("slice.plate")');
+  assert.match(await note(page, 'left-out').innerText(), /beside the plate and are not printed:\ntwo\n/);
+  await shot('leftout');
+  assert.equal(await run('let n = 0; view.layer("preview").traverse((m) => { if (m.renderOrder === 50) n++; }); return n'), 1, 'and it is not drawn around the paths');
+  await note(page, 'left-out').getByRole('button', { name: 'Jump to [two]' }).click(); await run('');
+  assert.deepEqual(await run('return [S.tab, S.selected[0].object === S.objects[1].id]'), ['prepare', true]);
+  await place(1, 150, 100);
+  assert.equal(await note(page, 'left-out').count(), 0);
+
+  step('slice all: one plate after the other, progress, statistics, buttons, one file with all of it');
+  await run('await run("plate.add"); await (await load("core/actions.js")).addShape("cube", "three", 20); await calm(); await run("plate.add")'); // the third stays empty
+  const button = (kind) => page.locator(`.vs-frame-pair-${kind} .vs-frame-do`), pick = async (kind, name) => { await page.locator(`.vs-frame-pair-${kind} .vs-frame-chevron`).click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); };
+  await pick('slice', 'Slice all');
+  await page.evaluate(() => { window.said = new Set(); new MutationObserver(() => { const n = document.querySelector('.vs-cv-doing')?.textContent, all = document.querySelector('.vs-pv-all b')?.innerText; if (n) window.said.add(n.replace(/:.*/s, ':')); if (all) window.said.add(all.replace('\n', ' | ')); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+  await button('slice').click();
+  await page.locator('.vs-pv-stats').waitFor({ timeout: 90_000 }); await run('');
+  const said = await page.evaluate(() => [...window.said]);
+  for (const words of ['Slicing plate 1:', 'Slicing plate 2:', 'Slicing: 1 | 0 / 2', 'Slicing: 2 | 1 / 2', 'All Plates | Stats']) assert.ok(said.includes(words), `${words} in ${JSON.stringify(said)}`);
+  const stats = await page.locator('.vs-pv-stats').innerText();
+  assert.match(stats, /Filament\s+Model\s+Flushed\s+Tower\s+Total[\s\S]*Total estimation[\s\S]*Total time:[\s\S]*Total cost:/i);
+  await shot('stats');
+  assert.equal(await button('print').isDisabled(), true, 'one plate cannot be printed while all are shown');
+  await pick('print', 'Export all sliced file');
+  assert.equal(await button('print').isDisabled(), false);
+  const files = async () => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), button('print').click()]); await run(''); const zip = fs.readFileSync(await d.path()).toString('latin1'); return [d.suggestedFilename(), [...new Set(zip.match(/Metadata\/plate_\d+\.gcode(?!\.)/g))].sort()]; };
+  assert.deepEqual(await files(), ['one.gcode.3mf', ['Metadata/plate_1.gcode', 'Metadata/plate_2.gcode']]);
+  await run('await (await load("core/session.js")).saveNow(); await (await load("core/queue.js")).queued(async () => { await (await load("core/queue.js")).revive(undefined, true); })');
+  assert.deepEqual((await files())[1], ['Metadata/plate_1.gcode', 'Metadata/plate_2.gcode'], 'a new engine slices them again first');
+  await page.locator('.vs-pv-plate[data-plate="1"]').click(); await run('');
+  assert.deepEqual([await page.locator('.vs-pv-stats').isVisible(), await run('return S.plate')], [false, 1]);
+  await pick('print', 'Export plate sliced file');
+  assert.equal(await button('print').isDisabled(), false);
+  await run('(await load("core/bus.js")).emit("goto", { tab: "prepare" }); await (await load("core/plates.js")).selectPlate(0)');
+  assert.equal((await run(TOWER))[0].sliced, true, 'solid, although the engine has sliced another plate since');
+  assert.equal(await run('const a = await load("core/actions-registry.js"); return a.isEnabled("export.sliced_all")'), true);
+
+  step('sunk into the plate, in the air');
+  await run('(await load("core/actions.js")).select([{ object: S.objects[0].id, instance: S.objects[0].instances[0].id }]); await run("view.front"); await run("view.fit"); await run("view.front")');
+  const low = await middle(0), side = [low[0], low[1] - 15, 15];
+  await drag(await at(side), await at([side[0], side[1], 5]));
+  const sunk = await run('const i = S.objects[0].instances[0]; return [i.min[2], i.sinking, view.layer("ground").children[0].children.filter((m) => m.userData.sunk === i.id).length]');
+  assert.ok(sunk[0] < -5 && sunk[1] && sunk[2] === 1, `it stays in the plate with a line around it: ${sunk}`);
+  await shot('sunk');
+  await run('await run("edit.undo")');
+  await run('const act = await load("core/actions.js"); await act.setAutoDrop([{ object: S.objects[0].id, instance: S.objects[0].instances[0].id }], false)');
+  await drag(await at(side), await at([side[0], side[1], 40]));
+  assert.ok(await run('return S.objects[0].instances[0].min[2]') > 10, 'without Auto Drop it stays in the air');
+  await run('await run("edit.undo"); await run("edit.undo")');
+
+  step('arrows with Ctrl go along the screen, as flat as it looks');
+  await run('await run("edit.deselect"); (await load("core/actions.js")).select([{ object: S.objects[0].id, instance: S.objects[0].instances[0].id }]); await run("view.default")');
+  const was = await middle(0);
+  await page.locator('#view').focus(); await page.keyboard.press('Control+ArrowUp'); await page.waitForTimeout(450); await run('');
+  const went = await middle(0);
+  assert.ok(Math.abs(went[0] - was[0]) < 0.01 && Math.abs(went[1] - was[1] - 10 * Math.SQRT1_2) < 0.05, JSON.stringify([was, went]));
+
+  step('all of it is there again after a reload and in a project');
+  await run('const p = await load("core/plates.js"); await p.lockPlate(1); await p.setPlateValues(0, { print_sequence: "by layer", spiral_mode: "0" }); await p.moveTower(0, 40, 60)');
+  const kept = () => run('await calm(); const { towersNow } = await load("canvas/tower.js"), [t] = towersNow(); return [S.plateInfo.map((p) => [p.locked, p.values]), t && [Math.round(t.x), Math.round(t.y)]]');
+  const before = await kept();
+  assert.deepEqual(before, [[[false, { print_sequence: 'by layer', spiral_mode: '0' }], [true, {}], [false, {}]], [40, 60]]);
+  await run('S.file = null; const { engine } = await load("core/engine.js"); window.project = new File([await engine.send("exportFile", { command: "export_3mf", path: "/work/p.3mf", args: { gcode: false } })], "p.3mf"); await (await load("core/files.js")).newProject(); window.project.as = "project"; await (await load("core/files.js")).addFiles([window.project])');
+  assert.deepEqual(await kept(), before);
+  await run('await run("edit.deselect"); await (await load("core/plates.js")).renamePlate(0, "x"); await calm(); await (await load("core/session.js")).saveNow()');
+  await page.reload();
+  await page.waitForFunction(() => window.verslicer?.state.engineReady, null, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await page.waitForFunction(() => window.verslicer.state.objects.length === 3 && window.verslicer.state.idle, null, { timeout: 60_000 });
+  assert.deepEqual(await kept(), before);
+  await page.close();
+
+  step('Korean, dark, a phone: the dialog fits and works with a finger');
+  const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ko-KR', colorScheme: 'dark' }), sheet = phone.page.getByRole('dialog', { name: '플레이트 설정' });
+  await phone.run('await run("shape.cube"); await (await load("core/presets.js")).setFilamentCount(3); await calm(); run("plate.settings")').catch(() => {});
+  await sheet.waitFor();
+  await sheet.getByRole('combobox', { name: '첫 번째 레이어 필라멘트 순서' }).tap(); await phone.page.getByRole('option', { name: '사용자 정의', exact: true }).tap();
+  const cdp = await phone.page.context().newCDPSession(phone.page), touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  const spots = await sheet.locator('.vs-cv-chip').evaluateAll((all) => all.slice(0, 3).map((c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  await touch('touchStart', spots[0]); await touch('touchMove', [spots[0][0] + 20, spots[0][1]]); await touch('touchMove', spots[2]); await touch('touchEnd');
+  assert.deepEqual(await sheet.getByRole('group', { name: '첫 번째 레이어 필라멘트 순서' }).locator('.vs-cv-chip').allInnerTexts(), ['3', '2', '1']);
+  assert.equal(await phone.page.evaluate(() => { const b = document.querySelector('.vs-cv-plateset').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; }), true);
+  await phone.shot('phone');
+  await sheet.getByRole('button', { name: '확인' }).tap(); await sheet.waitFor({ state: 'detached' }); await phone.run('');
+  assert.deepEqual(await phone.run('return (await load("core/plates.js")).firstOrder()'), [3, 2, 1]);
+  assert.deepEqual(errors, []);
+  console.log('plates: ok');
+} finally { await browser.close(); await server.close(); }

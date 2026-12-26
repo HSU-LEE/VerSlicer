@@ -6,9 +6,9 @@ import { tr } from '../i18n.js';
 import { define } from './actions-registry.js';
 import * as act from './actions.js';
 import { emit } from './bus.js';
-import { addHandyModel, exportGcode, exportSliced, exportStl, mayLeaveProject, newProject, saveProject } from './files.js';
+import { addHandyModel, exportGcode, exportGeneric, exportMeshes, exportSliced, mayLeaveProject, newProject, saveProject } from './files.js';
 import { canRedo, canUndo, redo, undo } from './history.js';
-import { MAX_PLATES, addPlate, removePlate } from './plates.js';
+import { removePlate } from './plates.js';
 import { pref, setPref } from './prefs.js';
 import { cancelSlice, fresh, hasPrintable, sliceAll, slicePlate } from './slicing.js';
 
@@ -92,17 +92,26 @@ export const HANDY = [['cube', 'Orca Cube', 'OrcaCube_v2.3mf'], ['tolerance', 'O
 // ---- what core/ can do already --------------------------------------------------------------------
 
 const idle = () => S.phase !== 'slicing' && S.printerReady && !S.busy;
+const adding = () => idle() && !S.project.only; // nothing comes to a file that is only looked at
 const prepare = () => idle() && S.tab === 'prepare';
 const picked = () => prepare() && S.selected.length > 0;
 const oneObject = () => picked() && new Set(S.selected.map((s) => s.object)).size === 1;
 const connect = (id, run, enabled = idle, more = {}) => define({ id, run, enabled, ...more });
 const sliceable = () => idle() && hasPrintable();
 const exportable = () => { const r = fresh(); return idle() && Boolean(r) && !r.summary.outside; };
-const chosen = () => S.selected[0]?.object;
+const chosen = () => S.selected[0]?.object, copies = () => S.selected.filter((s) => !s.volume).map(({ object, instance }) => ({ object, instance }));
 
-connect('file.new', async () => await mayLeaveProject() && newProject());
-connect('file.save', () => saveProject(), () => idle() && S.project.dirty);
-connect('file.save_as', () => saveProject(), () => idle() && hasModel());
+connect('file.new', async () => await mayLeaveProject('new') && newProject());
+connect('file.save', () => saveProject(), () => idle() && S.project.dirty && !S.project.only);
+connect('file.save_as', () => saveProject({ as: true }), () => idle() && !S.project.only); // also without a model
+const withModels = () => idle() && S.objects.length > 0;
+for (const format of ['stl', 'drc']) {
+  connect(`export.${format}`, () => exportMeshes({ format }), withModels);
+  connect(`export.${format}s`, () => exportMeshes({ format, each: true }), withModels);
+  connect(`object.export_${format}`, () => exportMeshes({ format, items: oneObject() ? [{ object: chosen() }] : copies() }), () => idle() && copies().length > 0);
+  connect(`object.export_${format}s`, () => exportMeshes({ format, items: copies(), each: true }), () => idle() && copies().length > 1);
+}
+connect('export.generic_3mf', () => exportGeneric(), withModels);
 connect('export.sliced', () => exportSliced(), exportable);
 connect('print.export_sliced', () => exportSliced(), exportable);
 connect('export.gcode', () => exportGcode(), exportable);
@@ -122,14 +131,8 @@ connect('slice.plate', () => { emit('goto', { tab: 'preview' }); return slicePla
 connect('slice.all', () => { emit('goto', { tab: 'preview' }); return sliceAll(); }, () => idle() && S.plates.some((_, n) => hasPrintable(n) && !fresh(n)));
 connect('slice.cancel', cancelSlice, () => S.phase === 'slicing');
 
-connect('plate.add', addPlate, () => idle() && S.plates.length < MAX_PLATES);
 connect('plate.delete', (ctx) => removePlate(ctx.plate ?? S.plate), () => prepare() && S.plates.length > 1);
 connect('plate.delete_all', act.removeAll, () => prepare() && hasModel());
-connect('plate.arrange', () => act.arrange(), () => prepare() && hasModel());
-connect('plate.rotate', () => act.orient([...new Set(act.everything().map((i) => i.object))]), () => prepare() && hasModel());
-connect('orient.plate', () => act.orient([...new Set(act.everything().map((i) => i.object))]), () => prepare() && hasModel());
-connect('orient.auto', () => act.orient(S.selected.length ? [...new Set(S.selected.map((s) => s.object))] : S.objects.map((o) => o.id)), () => prepare() && S.objects.length > 0);
-connect('arrange.plate', () => act.arrange(), () => prepare() && hasModel());
 
 connect('object.add_instance', () => act.addInstances(1), oneObject);
 connect('object.remove_instance', () => act.removeInstance(), () => oneObject() && act.objectOf(chosen())?.instances.length > 1);
@@ -137,10 +140,9 @@ connect('object.fix', () => act.repair([...new Set(S.selected.map((s) => s.objec
 connect('object.center', () => act.center(), picked);
 for (const [axis, id] of ['object.mirror_x', 'object.mirror_y', 'object.mirror_z'].entries()) connect(id, () => act.mirror(axis), oneObject);
 for (const [id, into] of [['object.split_objects', 'objects'], ['object.to_objects', 'objects'], ['object.split_parts', 'parts'], ['object.to_parts', 'parts']]) connect(id, () => act.split(chosen(), into), oneObject);
-connect('object.export_stl', () => exportStl(chosen()), oneObject);
 
-for (const [kind, label, icon] of SHAPES) define({ id: `shape.${kind}`, label, icon, keys: '', when: '', enabled: idle, run: () => act.addShape(kind, tr(label)) });
-for (const [name, label, file] of HANDY) define({ id: `handy.${name}`, label, icon: '', keys: '', when: '', enabled: idle, run: () => addHandyModel(file) });
+for (const [kind, label, icon] of SHAPES) define({ id: `shape.${kind}`, label, icon, keys: '', when: '', enabled: adding, run: () => act.addShape(kind, tr(label)) });
+for (const [name, label, file] of HANDY) define({ id: `handy.${name}`, label, icon: '', keys: '', when: '', enabled: adding, run: () => addHandyModel(file) });
 
 /** Menu entries that switch a preference; the parts that draw listen to 'prefs'. */
 const shown = () => S.tab === 'prepare' || S.tab === 'preview';

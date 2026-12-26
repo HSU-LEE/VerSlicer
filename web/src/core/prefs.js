@@ -15,14 +15,14 @@ export const DEFAULTS = {
   // Graphics
   opengl_antialiasing_samples: '4', opengl_fxaa_enabled: false, opengl_fps_cap: '0', opengl_show_fps_overlay: false, toolkit_size: '100',
   // Online, Developer
-  region: 'Asia-Pacific', stealth_mode: false, check_stable_update_only: false, sync_user_preset: false, sync_system_preset: true, sync_ams_filament_mode: '0', installed_networking: true,
+  region: 'Asia-Pacific', cloud_providers: 'orca;bbl', stealth_mode: false, check_stable_update_only: false, sync_user_preset: false, sync_system_preset: true, sync_ams_filament_mode: '0', installed_networking: true,
   developer_mode: false, skip_ams_blacklist_check: false, allow_abnormal_storage: false, log_severity_level: 'info',
   // Menus and the canvas
   use_perspective_camera: true, auto_perspective: false, show_gcode_window: false, show_3d_navigator: true, show_plate_gridlines: true, show_axes: true, show_labels: false, show_overhang: false, show_outline: false, show_canvas_zoom_button: true,
   seq_top_layer_only: true, print_button_mode: '',
   // The section "arrange" and what the window remembers
-  'arrange.min_object_distance_fff': '0', 'arrange.enable_rotation_fff': false, 'arrange.allow_multi_materials_on_same_plate': true, 'arrange.avoid_extrusion_cali_region': true, 'arrange.align_to_y_axis': false,
-  'layout.sidebar_width': 390, 'layout.sidebar_collapsed': false, 'layout.sidebar_side': 'left',
+  'arrange.min_object_distance_fff': '0', 'arrange.enable_rotation_fff': false, 'arrange.min_object_distance_fff_seq_print': '0', 'arrange.enable_rotation_fff_seq_print': false, 'arrange.allow_multi_materials_on_same_plate': true, 'arrange.avoid_extrusion_cali_region': true, 'arrange.align_to_y_axis': false,
+  'layout.sidebar_width': 390, 'layout.sidebar_collapsed': false, 'layout.sidebar_side': 'left', 'layout.sidebar_x': 60, 'layout.sidebar_y': 40, 'layout.sidebar_height': 760,
   // "Remember my choice"
   do_not_show_modifer_tips: false, do_not_show_object_process_tips: false,
   save_project_choise: '', save_preset_choise: '', sync_after_load_file_show_flag: '',

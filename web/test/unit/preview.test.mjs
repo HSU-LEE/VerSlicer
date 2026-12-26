@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PALETTE, Paths, Range, layerTime, longTime, lineWindow, readGcode, round, shortTime, splitLine, sumByFilament, usageOf } from '../../src/preview/data.js';
+import { PALETTE, Paths, Range, layerOf, layerTime, longTime, lineWindow, readGcode, round, shortTime, splitLine, sumByFilament, usageOf } from '../../src/preview/data.js';
 import { lang, tr } from '../../src/i18n.js';
 import { readWords } from '../../scripts/build-data.mjs';
+
+const { S } = await import('../../src/state.js'), { ready } = await import('./fake-engine.mjs'), { layerOn, wordsOf, unreachable } = await import('../../src/preview/warnings.js'), { toObj } = await import('../../src/preview/export-obj.js');
+const gcodes = await import('../../src/core/plate-gcode.js'), { cells, colorOf, heightAt } = await import('../../src/gizmos/layer-height.js');
 
 const T = 8, E = 10, W = 9, SEAM = 3;
 /** [type, role, layer, line, x, y, z, more] */
 function moves(list) {
   const n = list.length, all = (key, otherwise) => Float32Array.from(list, (m) => m[7]?.[key] ?? otherwise);
   return { type: Uint8Array.from(list, (m) => m[0]), role: Uint8Array.from(list, (m) => m[1]), layer: Uint32Array.from(list, (m) => m[2]), line: Uint32Array.from(list, (m) => m[3]), pos: Float32Array.from(list.flatMap((m) => m.slice(4, 7))),
-    width: all('width', 0.42), height: all('height', 0.2), feed: all('feed', 100), flow: all('flow', 8), fan: all('fan', 0), temp: all('temp', 220), time: all('time', 1), extruder: Uint8Array.from(list, (m) => m[7]?.extruder ?? 0) };
+    width: all('width', 0.42), height: all('height', 0.2), feed: all('feed', 100), flow: all('flow', 8), feedrate: all('feedrate', 100), acceleration: all('acceleration', 5000), jerk: all('jerk', 9), pressure_advance: all('advance', 0.02), fan: all('fan', 0), temp: all('temp', 220), time: all('time', 1), extruder: Uint8Array.from(list, (m) => m[7]?.extruder ?? 0) };
 }
 const LIST = [[0, 0, 0, 1, 0, 0, 0], [T, 0, 0, 2, 0, 0, 0.2], [E, 2, 0, 3, 10, 0, 0.2], [E, 1, 0, 4, 10, 10, 0.2], [T, 0, 1, 6, 0, 0, 0.4], [SEAM, 2, 1, 7, 0, 0, 0.4], [E, 2, 1, 7, 5, 0, 0.4], [E, 2, 1, 7, 10, 0, 0.4], [E, 1, 1, 8, 10, 10, 0.4], [T, 0, 1, 9, 0, 0, 0.4], [W, 0, 1, 10, 1, 0, 0.4]];
 const summary = { time: 10, prepare_time: 0, cost: 0, filaments: [{ extruder: 0, m: 1, g: 3 }], roles: [{ role: 1, time: 2, m: 0.5, g: 1.5 }, { role: 2, time: 3, m: 0.5, g: 1.5 }], types: {} };
@@ -46,32 +49,25 @@ test('ranges: one, two or eleven rows, highest first', () => {
 test('travel counts for the speeds only while it is shown', async () => {
   const p = paths([...LIST.slice(0, 4), [T, 0, 1, 6, 0, 0, 0.4, { feed: 500 }], [E, 2, 1, 7, 5, 0, 0.4, { feed: 50 }]]);
   assert.equal(p.range('ActualSpeed', shown()).max >= 500, true); // a line begins with the speed the nozzle arrives at
-  p.gcode = { speed: new Float32Array(6).fill(500) }; p.ranges.clear(); // it stood still: the engine sent the speed asked for
+  p.moves.feedrate.fill(500); p.ranges.clear(); // it stood still: the engine sent the speed asked for
   assert.equal(p.range('ActualSpeed', shown()).max, 100);
   assert.equal(p.range('ActualSpeed', shown([], ['travel'])).max, 500);
 });
-test('speed, acceleration, jerk and pressure advance are read from the G-code', async () => {
-  const text = ['; gcode_flavor = marlin', '; machine_max_acceleration_extruding = 5000,5000', '; machine_max_jerk_x = 9,9', '; machine_max_jerk_y = 8', 'G1 X1 F6000', 'M204 S10000', 'M205 X7 Y6', 'M900 K0.02 ; set', 'G1 X10 Y10 E1 F1200 ; F9', 'G1 X0'].join('\n');
-  const m = moves([[0, 0, 0, 0, 0, 0, 0], [T, 0, 0, 5, 1, 0, 0], [E, 1, 0, 9, 10, 10, 0], [T, 0, 0, 10, 0, 10, 0]]), g = await readGcode(new TextEncoder().encode(text), m);
-  assert.equal(g.lines.length, 10);
-  assert.deepEqual([...g.speed].slice(1), [100, 20, 20]);
-  assert.deepEqual([...g.acceleration].slice(1), [1250, 5000, 10000]); // never more than the machine can; Marlin has no limit for travels (GCodeProcessor.cpp apply_config)
-  assert.deepEqual([...g.jerk].slice(1), [9, 6, 7]);
-  assert.deepEqual([...g.advance].slice(1).map((v) => v.toFixed(2)), ['0.00', '0.02', '0.02']);
-  assert.deepEqual(lineWindow(g, 9, 3).map(([k, l]) => [k, l.command, l.parameters, l.comment]), [[8, 'M900', ' K0.02 ', '; set'], [9, 'G1', ' X10 Y10 E1 F1200 ', '; F9'], [10, 'G1', ' X0', '']]);
-  assert.equal(splitLine('x'.repeat(60)).command.length, 55);
+test('speed asked for, acceleration, jerk and pressure advance are what the engine tells about each move', () => {
+  const p = paths([...LIST.slice(0, 2), [E, 2, 0, 3, 10, 0, 0.2, { feed: 50, flow: 4, feedrate: 200, acceleration: 700, jerk: 8, advance: 0.03 }]]);
+  assert.deepEqual(['Speed', 'ActualSpeed', 'Acceleration', 'Jerk', 'Flow', 'ActualFlow', 'Advance'].map((type) => Number(p.value(type, 2).toFixed(3))), [200, 50, 700, 8, 16, 4, 0.03]);
+  assert.equal(p.range('Speed', shown()).max, 200);
 });
-test('the values follow every line the program reads: indented ones, ;VG1, M201, M566, and seams with the line after them', async () => {
-  const read = async (text, list) => { const m = moves([[0, 0, 0, 0, 0, 0, 0], ...list]), g = await readGcode(new TextEncoder().encode(text.join('\n')), m); return Object.fromEntries(['speed', 'acceleration', 'jerk'].map((k) => [k, [...g[k]].slice(1).map((v) => Number(v.toFixed(2)))])); };
-  const marlin = ['; gcode_flavor = marlin', '; machine_max_acceleration_extruding = 5000', '; machine_max_jerk_x = 9', '; machine_max_jerk_y = 8', '; machine_max_jerk_z = 3'];
-  let r = await read([...marlin, '    G1 X5 F600', '\tM204 S400', ';VG1 E2 F1200', 'G1 X9 E1', 'M204 S700', 'G1 Z1 F3000'], [[T, 0, 0, 6, 5, 0, 0], [E, 2, 0, 9, 9, 0, 0], [SEAM, 2, 0, 9, 9, 0.1, 0], [T, 0, 0, 11, 9, 0, 0]]);
-  assert.deepEqual(r, { speed: [10, 20, 50, 50], acceleration: [1250, 400, 700, 700], jerk: [9, 9, 8, 3] }); // the last one goes up, though the start code hides it
-  r = await read(['; gcode_flavor = marlin2', '; machine_max_acceleration_extruding = 5000', '; machine_max_acceleration_x = 5000', '; machine_max_junction_deviation = 0.1', 'M201 X400', 'G1 X9 E1 F60'], [[E, 2, 0, 6, 9, 0, 0]]);
-  assert.deepEqual(r.jerk, [10]); // sqrt(0.1 * 400 * 2.5)
-  r = await read(['; gcode_flavor = reprapfirmware', 'M566 X600 Y900', 'G1 X9 E1 F60'], [[E, 2, 0, 3, 9, 0, 0]]);
-  assert.deepEqual(r.jerk, [10]);
-  r = await read(['; gcode_flavor = repetier', '; machine_max_acceleration_extruding = 9000', '; machine_max_jerk_x = 20', 'G1 X9 E1 F60'], [[E, 2, 0, 4, 9, 0, 0]]);
-  assert.deepEqual([r.acceleration, r.jerk], [[1500], [10]]); // the program does not know the limits of this firmware
+test('the lines of the G-code window', async () => {
+  const g = await readGcode(new TextEncoder().encode(['; x', 'M900 K0.02 ; set', 'G1 X10 Y10 E1 F1200 ; F9', 'G1 X0'].join('\n')));
+  assert.equal(g.lines.length, 4);
+  assert.deepEqual(lineWindow(g, 3, 3).map(([k, l]) => [k, l.command, l.parameters, l.comment]), [[2, 'M900', ' K0.02 ', '; set'], [3, 'G1', ' X10 Y10 E1 F1200 ', '; F9'], [4, 'G1', ' X0', '']]);
+  assert.equal(splitLine('x'.repeat(60)).command.length, 55);
+  assert.equal((await readGcode(new TextEncoder().encode('a\nb\n'))).lines.length, 2);
+});
+test('a height belongs to the layer that reaches it', () => {
+  const zs = Float32Array.from([0.2, 0.4, 0.6]);
+  assert.deepEqual([0.2, 0.4, 0.45, 0.6, 0.61].map((z) => layerOf(zs, z)), [0, 1, 2, 2, -1]);
 });
 test('support, tower and flushing are told apart from the model', () => {
   const made = { filaments: [{ extruder: 0, m: 5, g: 15, model: [1, 3], support: [1, 3], flush: [1, 3], tower: [2, 6] }] }, { rows, sum } = usageOf(made);
@@ -90,4 +86,66 @@ test('the other English wording is the one of the program', async () => {
   };
   for (const [text, shown] of Object.entries(words)) assert.equal(tr(text), shown);
   lang.engine = {};
+});
+
+// ---- what the engine complains about --------------------------------------------------------------
+
+test('warnings say what the program says, with names, and lead to the model', async () => {
+  await ready();
+  S.objects = [{ id: 7, name: 'a' }, { id: 8, name: 'b' }];
+  const [clash] = wordsOf({ text: 'x', critical: true, kind: 'conflict', layer: 12, height: 2.4, objects: [{ name: 'a', object: 7, instance: 70 }, { name: 'b', object: 8, instance: 80 }] });
+  assert.deepEqual([clash.level, clash.text, clash.link.text], ['serious', 'Conflicts of G-code paths have been found at layer 12, Z = 2.40mm. Please separate the conflicted objects farther (a <-> b).', 'Jump to [b]']);
+  assert.deepEqual([0, 0.2].map((z) => layerOn(moves(LIST), z)), [1, 2]);
+  const reach = wordsOf({ text: 'nozzle_cannot_reach', nozzles: [{ nozzle: 0, filaments: [0, 2], objects: [{ object: 7 }], too_high: false }, { nozzle: 1, filaments: [1], objects: [{ object: 8 }], too_high: true }] });
+  assert.deepEqual(reach.map((w) => w.text), ['Filaments 1, 3 are placed in the left nozzle, but the generated G-code path exceeds the printable range of the left nozzle.', 'Filament 2 is placed in the right nozzle, but the generated G-code path exceeds the printable height of the right nozzle.\nOpen wiki for more information.']);
+  assert.deepEqual([...unreachable({ warnings: [{ nozzles: [{ objects: [{ object: 7 }] }] }] })], [7]);
+  assert.match(wordsOf({ text: 'filament_not_for_plate', filaments: [0, 1] })[0].text, /^Filaments 1 2 cannot be printed directly/);
+  assert.match(wordsOf({ text: 'toolpath_outside' }, { tall: true })[0].text, /max print height/);
+  assert.deepEqual(wordsOf({ text: 'not_generate_timelapse' }), []);
+});
+
+// ---- pauses and filament changes ------------------------------------------------------------------
+
+test('a filament is changed only where one filament prints everything, layer by layer', async () => {
+  await ready();
+  const part = (extruder, more = {}) => ({ id: extruder, type: 'part', extruder, painted: {}, ...more }), plate = (volumes) => { S.objects = [{ id: 1, extruder: 2, instances: [{ id: 2, plate: 0 }], volumes }, { id: 3, extruder: 1, instances: [{ id: 4, plate: 1 }], volumes: [part(1)] }]; };
+  S.es.filaments = ['A', 'B', 'C']; S.cfg.print = {}; S.plateInfo = [{ values: {}, gcodes: 0 }];
+  plate([part(0), part(2)]);
+  assert.deepEqual([gcodes.canChangeFilament(0), gcodes.firstFilament(0)], [true, 2]);
+  plate([part(2), part(3)]); assert.equal(gcodes.canChangeFilament(0), false);
+  plate([part(2, { painted: { color: true } })]); assert.equal(gcodes.canChangeFilament(0), false);
+  plate([part(2), { ...part(3), type: 'support_blocker' }]); assert.equal(gcodes.canChangeFilament(0), true);
+  S.cfg.print = { print_sequence: 'by object' }; assert.equal(gcodes.canChangeFilament(0), false);
+  S.plateInfo[0].values.print_sequence = 'by layer'; assert.equal(gcodes.canChangeFilament(0), true, 'the plate has its own order');
+  S.cfg.print = { spiral_mode: '1' }; assert.equal(gcodes.canChangeFilament(0), false);
+});
+
+// ---- toolpaths as OBJ -----------------------------------------------------------------------------
+
+test('toolpaths as OBJ are closed beads in their colours', async () => {
+  const p = paths([[0, 0, 0, 1, 0, 0, 0], [T, 0, 0, 2, 0, 0, 0.2], [E, 2, 0, 3, 10, 0, 0.2], [E, 2, 0, 4, 10, 10, 0.2], [E, 2, 0, 5, 0, 10, 0.2], [E, 2, 0, 6, 0, 20, 0.2], [T, 0, 1, 7, 0, 0, 0.4], [E, 1, 1, 8, 5, 0, 0.4]]);
+  const n = p.segments.count, colorB = new Uint8Array(4 * n).fill(200), lines = { colorA: colorB, colorB };
+  const { obj, mtl } = await toObj(p, lines, { first: 1, last: 7, top: 7 }, 'x'), text = obj.join('');
+  const v = [...text.matchAll(/^v (\S+) (\S+) (\S+)$/gm)].map((m) => m.slice(1).map(Number)), faces = [...text.matchAll(/^f (\d+)\S* (\d+)\S* (\d+)\S*$/gm)].map((m) => m.slice(1).map(Number));
+  assert.equal(v.length, 5 + 6 + 6 + 6 + 5 + 5 + 5); // a cap, three corners, a cap; a bead alone
+  const edges = new Map();
+  for (const f of faces) for (let k = 0; k < 3; k++) { const e = [f[k], f[(k + 1) % 3]]; edges.set(e.join(), 1); }
+  assert.ok([...edges.keys()].every((e) => edges.has(e.split(',').reverse().join())), 'every edge has its other side');
+  assert.match(text, /mtllib \.\/x\.mtl/);
+  assert.equal(mtl.match(/newmtl/g).length, 2); // the lower layer is grey while the slider is not at its end
+  assert.match(mtl, /Kd 0\.25098 0\.25098 0\.25098/);
+});
+
+// ---- layers of different height -------------------------------------------------------------------
+
+test('the bar of the layer heights', () => {
+  const p = { height: 1, min: 0.08, max: 0.28, layer_height: 0.2, layers: [0.2, 0.4, 0.5, 0.78, 1.0] };
+  assert.deepEqual(colorOf(0.08, p).map(Math.round), [0x1A, 0x98, 0x50]); // thin is green, thick red
+  const { data, count } = cells(p), at = (z) => [...data.subarray(4 * Math.round(z * (count - 1)), 4 * Math.round(z * (count - 1)) + 4)];
+  assert.equal(count, 200);
+  assert.deepEqual(at(0.1).slice(0, 3), at(0.3).slice(0, 3));
+  assert.ok(at(0.64)[0] > at(0.3)[0] - 5 && at(0.45)[1] > at(0.45)[0], 'the thin layer is greener');
+  assert.ok(Array.from({ length: count }, (_, c) => data[4 * c + 1]).every((v) => v > 0) && cells({ ...p, height: 1.003 }).data.at(-3) > 0, 'no gap between two layers, none at the top');
+  assert.ok(at(0.1)[3] > 250 && at(0.01)[3] < 150, 'a layer is brightest in its middle');
+  assert.deepEqual([0, 0.1, 0.5, 2].map((z) => heightAt(z, [0, 0.2, 0.2, 0.2, 1, 0.1]).toFixed(4)), ['0.2000', '0.2000', '0.1625', '0.0000']);
 });

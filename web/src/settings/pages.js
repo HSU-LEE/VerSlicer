@@ -2,11 +2,13 @@
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { emit, on } from '../core/bus.js';
+import { chosenLayers } from '../core/actions.js';
 import { context, isEnabled, isShown } from '../core/config-rules.js';
 import { pref } from '../core/prefs.js';
 import { button, checkBox, el, focus, focusables, iconButton, multiSwitch, narrow, staticLine, tabCtrl } from '../ui/index.js';
 import * as gcodeEditor from '../dialogs/gcode-editor.js';
 import * as bedShape from '../dialogs/bed-shape.js';
+import { plateSource } from '../dialogs/plate-settings.js';
 import * as ramming from '../dialogs/ramming.js';
 import { chosen, commit, modelSource, presetSource } from './commit.js';
 import { choosePresets } from './compatible.js';
@@ -63,7 +65,7 @@ const latin = (text) => !/[ㄱ-힣]/.test(text); // a line of Latin letters is a
 /** One line of a group: { node, options, update(c) → shown } */
 function buildLine(spec, group, source, extruder, wide) {
   const keys = spec.options, [key] = keys, d = defOf(key), at = indexOf(spec, extruder), bare = group.label_width === 0, area = bare || spec.is_code;
-  const fields = keys.map((k) => makeField(k, source, at(k), { height: spec.height, code: spec.is_code, full: spec.full_width && spec.height, lineOf: group.title }));
+  const fields = keys.map((k) => makeField(k, source, at(k), { height: spec.height, code: spec.is_code, full: spec.full_width && (spec.height || wide), lineOf: group.title }));
   const tip = () => (keys.length > 1 ? tooltipOf(key, undefined, { path: spec.path, line: spec.tooltip ?? '' }) : tooltipOf(key, spec.index !== undefined && spec.index !== 0 ? at(key) : undefined, { path: spec.path })), text = spec.label !== undefined ? tr(spec.label) : nameOf(key);
   const name = bare ? null : label(text, key, { path: spec.path, tip });
   let node, extra = null;
@@ -88,7 +90,7 @@ function buildLine(spec, group, source, extruder, wide) {
       node = el('div', { class: 'vs-set-line vs-set-overrides' }, box, name, shown, fields[0].reset);
     } else node = el('div', { class: 'vs-set-line' }, name, wide ? [shown, fields[0].reset] : [fields[0].reset, shown]);
   }
-  node.classList.toggle('vs-set-full', Boolean(spec.full_width && spec.height && !bare)); node.classList.toggle('vs-set-area', Boolean(area && !bare));
+  node.classList.toggle('vs-set-full', Boolean(spec.full_width && (spec.height || wide) && !bare)); node.classList.toggle('vs-set-area', Boolean(area && !bare));
   node.classList.toggle('vs-set-latin', latin(text));
   node.dataset.line = key;
   for (const f of fields) f.node.closest('.vs-set-cell, .vs-set-row')?.setAttribute('data-option', f.key);
@@ -101,7 +103,7 @@ function buildLine(spec, group, source, extruder, wide) {
       for (const f of fields) {
         const c = context(cfg, { index: at(f.key), tab: source.tab }), ghost = spec.override && source.value(f.key, f.index) === 'nil' ? overridden(f.key) : undefined;
         f.index = at(f.key);
-        f.update(source.tab !== 'plate' && isEnabled(f.key, cfg, c) && !d.readonly, ghost);
+        f.update(source.enabled?.(f.key) !== false && isEnabled(f.key, cfg, c) && !d.readonly, ghost);
       }
       extra?.update?.();
       name?.classList.toggle('vs-changed', this.changed());
@@ -149,12 +151,13 @@ function pageState({ page, extruder }, source) {
 // ---- the panel ------------------------------------------------------------------------------------------
 
 const panels = new Set();
-/** The tab of settings for what is chosen: 'print' on Global, else 'part', 'object', 'plate'; null: nothing suitable. */
+/** The tab of settings for what is chosen: 'print' on Global, else 'part', 'object', 'layer', 'plate'; null: nothing suitable. */
 export function currentTab() {
   if (S.scope !== 'objects') return 'print';
+  const layers = chosenLayers();
+  if (layers) return layers.root ? null : 'layer';
   if (S.selKind === 'plate' || !S.selected.length) return S.selKind === 'plate' ? 'plate' : null;
-  const parts = chosen('part');
-  if (parts.length) return parts.every(({ object, volume }) => { const v = S.objects.find((o) => o.id === object)?.volumes.find((x) => x.id === volume); return v && /^(part|modifier)$/.test(v.type); }) ? 'part' : null;
+  if (chosen('part').length) return 'part'; // of every kind, also negative ones and blockers, as in the program
   return chosen('object').length ? 'object' : null;
 }
 
@@ -199,12 +202,6 @@ export function mountPages(host, { tab, target, page: first } = {}) {
   panels.add(panel);
   update();
   return panel;
-}
-
-/** Settings of a plate. The engine keeps those of a project but cannot change them (E4): what they are is shown, greyed. */
-function plateSource() {
-  const extra = () => ({ curr_bed_type: S.es?.bed_type, first_layer_sequence_choice: 'Auto', other_layers_sequence_choice: 'Auto' }), base = presetSource('print');
-  return { ...base, tab: 'plate', places: () => [], preset: false, cfg: () => ({ ...S.cfg.print, ...extra() }), has: () => true, value: (key) => String(extra()[key] ?? S.cfg.print[key] ?? ''), changed: () => false, apply: async () => false, reset: async () => false };
 }
 
 /** Opens the page of a setting and lights it up. Answers false when it is on no page that is open. */

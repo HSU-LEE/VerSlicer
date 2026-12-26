@@ -26,26 +26,52 @@ export function entries(buffer) {
   }
   return list;
 }
+let sums = null;
+function crc32(bytes) {
+  sums ??= Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1; return n; });
+  let c = -1;
+  for (const b of bytes) c = sums[(c ^ b) & 255] ^ (c >>> 8);
+  return ~c >>> 0;
+}
+/** A ZIP of files as they are, not packed: [{ name, bytes }] → Blob. For several files at once: a page can save only one without being asked. */
+export function zip(files) {
+  const parts = [], list = [], now = new Date(), time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  let at = 0;
+  const head = (size, fill) => { const view = new DataView(new ArrayBuffer(size)); fill(view); return new Uint8Array(view.buffer); };
+  for (const { name, bytes } of files) {
+    const raw = new TextEncoder().encode(name), sum = crc32(bytes);
+    const same = (view, from) => { view.setUint16(from, 20, true); view.setUint16(from + 2, 0x800, true); view.setUint16(from + 6, time, true); view.setUint16(from + 8, date, true); view.setUint32(from + 10, sum, true); view.setUint32(from + 14, bytes.length, true); view.setUint32(from + 18, bytes.length, true); view.setUint16(from + 22, raw.length, true); };
+    parts.push(head(30, (v) => { v.setUint32(0, 0x04034b50, true); same(v, 4); }), raw, bytes);
+    const offset = at;
+    list.push(head(46, (v) => { v.setUint32(0, 0x02014b50, true); v.setUint16(4, 20, true); same(v, 6); v.setUint32(42, offset, true); }), raw);
+    at += 30 + raw.length + bytes.length;
+  }
+  const size = list.reduce((n, a) => n + a.length, 0);
+  return new Blob([...parts, ...list, head(22, (v) => { v.setUint32(0, 0x06054b50, true); v.setUint16(8, files.length, true); v.setUint16(10, files.length, true); v.setUint32(12, size, true); v.setUint32(16, at, true); })], { type: 'application/zip' });
+}
+
 /** Names without the UTF-8 flag: what macOS and Korean Windows write in practice. */
 function old(raw) {
   for (const kind of ['utf-8', 'euc-kr']) try { return new TextDecoder(kind, { fatal: true }).decode(raw); } catch { /* the next */ }
   return String.fromCharCode(...raw);
 }
 
-/** Who wrote a 3MF, and what it carries: { from: 'own' | 'bambu' | 'prusa' | 'other', version, config: the project's settings or null, broken: it is no ZIP, or only
- *  a part of one } (bbs_3mf.cpp). */
+/** Who wrote a 3MF, and what it carries: { from: 'own' | 'bambu' | 'prusa' | 'other', version, config: the project's settings or null, models: it has some,
+ *  gcodes: the plates with G-code, from 0, broken: it is no ZIP, or only a part of one } (bbs_3mf.cpp). */
 export async function about3mf(buffer) {
-  const facts = { from: 'other', version: '', config: null };
+  const facts = { from: 'other', version: '', config: null, models: true, gcodes: [] };
   let files;
   try { files = entries(buffer); } catch { return { ...facts, broken: true }; }
+  facts.gcodes = files.map((f) => /^metadata\/plate_(\d+)\.gcode$/i.exec(f.name)?.[1] - 1).filter((n) => n >= 0).sort((a, b) => a - b);
   const find = (name) => files.find((f) => f.name.toLowerCase() === name), model = find('3d/3dmodel.model'), config = find('metadata/project_settings.config');
   try {
     // The names stand in front of the meshes.
-    const head = model ? text((await model.read()).subarray(0, 20_000)) : '', meta = (name) => new RegExp(`<metadata name="${name}"[^>]*>([^<]*)<`).exec(head)?.[1].trim();
+    const whole = model ? await model.read() : new Uint8Array(), head = text(whole.subarray(0, 20_000)), meta = (name) => new RegExp(`<metadata name="${name}"[^>]*>([^<]*)<`).exec(head)?.[1].trim();
     const own = meta('Verslicer') ?? meta('OrcaSlicer'), app = meta('Application') ?? '';
     if (own !== undefined) Object.assign(facts, { from: 'own', version: own, foreign: meta('Verslicer') === undefined });
     else if (app.includes('PrusaSlicer')) facts.from = 'prusa';
     else if (/^(BambuStudio|OrcaSlicer|VerSlicer)-/i.test(app)) Object.assign(facts, { from: 'bambu', version: app.slice(app.indexOf('-') + 1) });
+    if (facts.gcodes.length) facts.models = /<object\b/.test(text(whole)); // the sliced file has plates and G-code only
     if (config) facts.config = JSON.parse(text(await config.read()));
   } catch (e) { console.warn('3mf', e); }
   return facts;
@@ -76,19 +102,4 @@ export function openingMessage({ from, version, foreign, config }, ours, known =
   if (compareVersions(version, ours.compat) <= 0) return { title: 'BambuStudio Project', text: ['The 3MF was created by BambuStudio. Some settings may differ from VerSlicer.'] };
   if (strange()) return { title: 'BambuStudio Project', text: ['The 3MF was created by BambuStudio (version %s), which is newer than the compatible version %s. Found unrecognized settings:', version, ours.compat], more: "You'd better upgrade your software.\n" };
   return { title: 'BambuStudio Project', text: ['The 3MF was created by BambuStudio (version %s), which is newer than the compatible version %s. Some settings may not be fully compatible.', version, ours.compat] };
-}
-
-const GCODES = new Set(['filament_end_gcode', 'filament_start_gcode', 'change_filament_gcode', 'layer_change_gcode', 'machine_end_gcode', 'machine_pause_gcode', 'machine_start_gcode', 'template_custom_gcode', 'printing_by_object_gcode', 'before_layer_change_gcode', 'time_lapse_gcode', 'wrapping_detection_gcode']);
-const listOf = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
-/** What in a project's presets somebody should look at before printing (PresetBundle::validate_presets): { kind: 'presets' | 'gcodes', names } or null.
- *  system: { printer: Set, filament: Set } of the names that come with the program. */
-export function ownPresets(config, system) {
-  const count = listOf(config.filament_diameter).length || 1, inherits = listOf(config.inherits_group), filaments = listOf(config.filament_settings_id);
-  const trusted = (kind, name, parent) => system[kind].has(name.replace(/\s*\([^()]*\.3mf\)$/i, '')) || system[kind].has(parent);
-  const names = new Set();
-  if (config.printer_settings_id && !trusted('printer', String(config.printer_settings_id), inherits[count + 1])) names.add(String(config.printer_settings_id));
-  for (const [i, name] of filaments.slice(0, count).entries()) if (name && !trusted('filament', name, inherits[i + 1])) names.add(name);
-  if (names.size) return { kind: 'presets', names: [...names] };
-  for (const keys of listOf(config.different_settings_to_system).slice(1)) for (const key of keys.split(';')) if (GCODES.has(key)) names.add(key);
-  return names.size ? { kind: 'gcodes', names: [...names] } : null;
 }

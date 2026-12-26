@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { about3mf, compareVersions, entries, openingMessage, ownPresets } from '../../src/core/archive.js';
+import { about3mf, compareVersions, entries, openingMessage, zip as pack } from '../../src/core/archive.js';
 
 /** A small ZIP: { name: text }; packed when long. */
 function zip(files) {
@@ -53,10 +53,19 @@ test('the messages of the desktop', () => {
   assert.equal(say({ from: 'other' }), null);
   assert.ok(compareVersions('02.06.00.51', '2.6.0.51') === 0 && compareVersions('2.10', '2.9') > 0);
 });
-test('own presets and changed G-code in a project are named', () => {
-  const system = { printer: new Set(['P']), filament: new Set(['F']) }, base = { filament_diameter: ['1.75', '1.75'], printer_settings_id: 'P', filament_settings_id: ['F', 'F'] };
-  assert.equal(ownPresets(base, system), null);
-  assert.deepEqual(ownPresets({ ...base, filament_settings_id: ['F', 'Mine'] }, system), { kind: 'presets', names: ['Mine'] });
-  assert.equal(ownPresets({ ...base, filament_settings_id: ['F', 'Mine'], inherits_group: ['', '', 'F', ''] }, system), null, 'made from one of the program');
-  assert.deepEqual(ownPresets({ ...base, different_settings_to_system: ['wall_loops', 'filament_start_gcode;filament_cost', '', 'machine_start_gcode'] }, system), { kind: 'gcodes', names: ['filament_start_gcode', 'machine_start_gcode'] });
+test('a ZIP of our own can be read again', async () => {
+  const files = [{ name: '한글.stl', bytes: new TextEncoder().encode('one') }, { name: 'b(1).stl', bytes: new Uint8Array(70_000).fill(7) }];
+  const list = entries(await pack(files).arrayBuffer());
+  assert.deepEqual(list.map((f) => [f.name, f.size]), [['한글.stl', 3], ['b(1).stl', 70_000]]);
+  assert.equal(new TextDecoder().decode(await list[0].read()), 'one');
+  assert.deepEqual(await list[1].read(), files[1].bytes);
+});
+
+test('a sliced 3MF tells its plates and that it has no models', async () => {
+  const gcode = { 'Metadata/plate_3.gcode': 'G1', 'Metadata/plate_1.gcode': 'G1', 'Metadata/plate_1.gcode.md5': 'x' };
+  const only = await about3mf(zip({ '3D/3dmodel.model': model(['Application', 'BambuStudio-02.06.00.51']), ...gcode }));
+  assert.deepEqual([only.models, only.gcodes], [false, [0, 2]]);
+  const both = await about3mf(zip({ '3D/3dmodel.model': '<model><resources><object id="1"/></resources></model>', ...gcode }));
+  assert.deepEqual([both.models, both.gcodes], [true, [0, 2]]);
+  assert.deepEqual((await about3mf(file([['Application', 'x']]))).gcodes, []);
 });

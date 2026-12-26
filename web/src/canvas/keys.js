@@ -8,6 +8,7 @@ import { dialogOpen, popupOpen } from '../ui/index.js';
 import { activeTool, selectTool } from './gizmobar.js';
 import { closeArrange } from './arrange-panel.js';
 import { dropMoved, moveItems } from './input.js';
+import { dropTower, pickTower, pickedTower, shiftTower, towerShift } from './tower.js';
 import { view } from './viewport.js';
 
 const TYPING = 'input, textarea, select, [contenteditable]';
@@ -39,13 +40,15 @@ export async function paintAs(slot) {
 function arrows(e) {
   if (S.phase === 'slicing') return false; // nothing moves then, as with the mouse
   const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-  if (!way || !S.selected.length || view.assembly) return false;
+  if (!way || (!S.selected.length && pickedTower() === null) || view.assembly) return false;
   const by = e.shiftKey ? 1 : 10, move = new THREE.Vector3(way[0], way[1], 0);
   if (e.ctrlKey || e.metaKey) {
-    const flat = (v) => v.setZ(0).normalize(), right = flat(view.cam.right), up = flat(Math.abs(view.cam.back.z) > 0.999 ? view.cam.up : view.cam.back.negate());
-    move.copy(right.multiplyScalar(way[0]).addScaledVector(up, way[1]));
+    // The way of the screen as it lies on the plate: seen flat from the front, up and down hardly move anything, as in the program.
+    move.copy(view.cam.right.multiplyScalar(way[0]).addScaledVector(view.cam.up, way[1])).setZ(0);
   }
-  moveItems(S.selected, new THREE.Matrix4().makeTranslation(...move.multiplyScalar(by).toArray()));
+  move.multiplyScalar(by);
+  if (pickedTower() !== null) { const [x, y] = towerShift(); shiftTower(x + move.x, y + move.y); settle('Tool Move'); return true; }
+  moveItems(S.selected, new THREE.Matrix4().makeTranslation(...move.toArray()));
   settle('Tool Move');
   return true;
 }
@@ -61,12 +64,12 @@ function turn(e) {
 // Holding a key moves at once and is one step of undo when it is let go for a moment, or when something else is done.
 let timer = 0, step = '';
 function settle(name) { clearTimeout(timer); step = name; timer = setTimeout(flush, 300); }
-function flush() { if (!timer) return; clearTimeout(timer); timer = 0; dropMoved(step); }
+function flush() { if (!timer) return; clearTimeout(timer); timer = 0; if (pickedTower() !== null) dropTower(step); else dropMoved(step); }
 
 function key(e) {
   if (e.defaultPrevented || !forCanvas(e)) return;
   if (S.phase !== 'slicing' && typeof activeTool()?.key === 'function' && activeTool().key(e)) { e.preventDefault(); return; }
-  if (e.key === 'Escape') { e.preventDefault(); if (!closeArrange()) { if (S.tool !== 'none') selectTool('none'); else run('edit.deselect'); } return; }
+  if (e.key === 'Escape') { e.preventDefault(); if (!closeArrange()) { if (pickedTower() !== null) pickTower(null); else if (S.tool !== 'none') selectTool('none'); else run('edit.deselect'); } return; }
   // Enter and Space belong to the button that has the focus.
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a')) return;
   if (!e.altKey && (arrows(e) || (!e.ctrlKey && !e.metaKey && turn(e)))) { e.preventDefault(); return; }

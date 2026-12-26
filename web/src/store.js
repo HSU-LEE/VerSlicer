@@ -30,6 +30,7 @@ export const store = {
   set: (key, value) => run('readwrite', (s) => s.put(value, key)).catch(() => false),
   /** make: the value kept until now → the new one. In one go, so that two tabs do not overwrite each other. */
   update: (key, make) => run('readwrite', (s) => { const old = s.get(key); old.onsuccess = () => s.put(make(old.result), key); }).catch(() => false),
+  keys: () => run('readonly', (s) => s.getAllKeys()).then((list) => list ?? []).catch(() => []),
   remove: (key) => run('readwrite', (s) => s.delete(key)).catch(() => false),
 };
 

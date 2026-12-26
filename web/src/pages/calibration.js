@@ -26,7 +26,7 @@ function dynamics() {
 }
 const flow = () => page(tr('Flow Rate Calibration'), 'flow_rate',
   block(tr('When to use Flow Rate Calibration'), tr("After using Flow Dynamics Calibration, there might still be some extrusion issues, such as:\n1. Over-Extrusion: Excess material on your printed object, forming blobs or zits, or the layers seem thicker than expected and not uniform\n2. Under-Extrusion: Very thin layers, weak infill strength, or gaps in the top layer of the model, even when printing slowly\n3. Poor Surface Quality: The surface of your prints seems rough or uneven\n4. Weak Structural Integrity: Prints break easily or don't seem as sturdy as they should be")),
-  el('div', { class: 'vs-page-pictures' }, picture('cali_page_flow_introduction.png')),
+  el('div', { class: 'vs-page-pictures vs-page-close' }, picture('cali_page_flow_introduction.png')),
   block('', tr('In addition, Flow Rate Calibration is crucial for foaming materials like LW-PLA used in RC planes. These materials expand greatly when heated, and calibration provides a useful reference flow rate.')),
   block(tr('About this calibration'), tr("Flow Rate Calibration measures the ratio of expected to actual extrusion volumes. The default setting works well in Bambu Lab printers and official filaments as they were pre-calibrated and fine-tuned. For a regular filament, you usually won't need to perform a Flow Rate Calibration unless you still see the listed defects after you have done other calibrations. For more details, please check out the wiki article.")),
   block(tr('Auto-Calibration'), tr(AUTO_FLOW)),

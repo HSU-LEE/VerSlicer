@@ -1,8 +1,8 @@
-# Notes for building stage 1b
+# Notes for building the page
 
 > **Read `spec/REVIEW.md` too.** It lists differences from the program the owner's side has seen and how the result is judged. Whoever integrates or compares works through it completely and reports each point.
 
-State after stage 1b: `index.html` is the new page, the page of before (`app.js`, `view.js`, `stage.js`) is gone. PLAN.md says what is wanted; this file says what is there. Where they differ, this file is right.
+State after stages 2 to 4. PLAN.md says what is wanted, with marks at the rows that are done; this file says what is there. Where they differ, this file is right. Section 5 goes from the oldest to the newest: later parts correct earlier ones.
 
 ## 1. Run it, look at it, test it
 
@@ -22,6 +22,8 @@ npm run build && node test/e2e.mjs first            # one scenario on the built 
 ```
 
 - `--do` is the body of an async function with `S`, `run(id, ctx)` and `load('core/actions.js')`. What it returns and every page error is printed.
+- `node test/parts/mixed.mjs` does commands of all kinds in a random order and looks whether page, engine, undo, file and kept job still agree: run it after changes in `core/`.
+- `test/server.mjs` begins on Prepare; `serve(0, { home: true })` begins with Home, as for a visitor. In tests that open a file dialog say `page.on('filechooser', () => {})` once: Playwright switches its listening on with the first listener, and begun with the click it can come too late.
 - `test/server.mjs` (used by both scripts) serves `src/` without reloading while others edit, any number at a time, and with **all** icons of the program. Own Playwright scripts: `import { CHROMIUM, serve } from './server.mjs'`.
 - In the page and in tests: `window.verslicer = { state: S, engine, stage }`; `stage` is `view` of `canvas/viewport.js`. Wait for `state.idle`, not for a time.
 - `main.js` imports every module. **A syntax error or a missing export in one file blanks the page for everybody**; an error thrown in a `mount()` only loses that part. Run `npm test` after each file (`modules.test.mjs` finds undeclared names, imports that do not exist, idle imports).
@@ -54,7 +56,7 @@ npm run build && node test/e2e.mjs first            # one scenario on the built 
 2. Without one (dialogs, `pages/preferences.js`, `canvas/camera.js`, `calib/` …): already loaded by `main.js`; call `define()` at the top level of the module.
 3. `sidebar/sidebar.js` mounts `printer nozzles filaments process`, then `objects/tree.js`, `settings/preset-bar.js` and `settings/pages.js`. So D, E and F see their blocks from the first day.
 
-Still stubs: `objects/table.js`, `objects/ranges.js`, `dialogs/{clone,create-filament,export-configs,filament-map,obj-color,step}.js`, `pages/{wizard,preset-bundle,updates,frame}.js`, `preview/export-obj.js`, `calib/`, `smart/{page,flow,privacy}.js`, and the tools with `built: false`. The owner replaces the inside, the exports stay.
+Still stubs: `dialogs/{filament-map,obj-color}.js`, `calib/`, `smart/{page,flow,privacy}.js`, and the tools with `built: false`. The owner replaces the inside, the exports stay.
 
 ## 4. Interfaces, one example each
 
@@ -75,7 +77,8 @@ const values = await ask('config', { scope: 'print' });                 // readi
 - First argument of `change` is the desktop's undo name. The answer is what the action returns; nothing (also `null`, the usual answer of the engine) becomes `true`. So `if (await change(…))` is safe.
 - `config: false` when only models change, `objects: false` when only settings do. `plates` says whose slicing result becomes stale: default all with `config`, else the current one; `[]` for none; `[0, 2]`.
 - Never wait for `change`, `ask`, `inTurn`, `queued` **inside** an action: it waits for itself for ever. Call `engine.call` there.
-- While it slices, `change` and undo stop the slice and go on. Everything else in the queue (`ask`, `inTurn`, `selectPlate`, `renamePlate`, saving, own presets, exports that need the engine) is refused with `busy`, so that Cancel always comes through. Grey such controls while `S.phase === 'slicing'`.
+- `config: false` is a step of undo, with settings it is none, as in the program; `undo: true` forces one. `first: true`: another project begins, nothing leads back.
+- While it slices, `change` and undo stop the slice and go on; the engine stays the same one. Everything else in the queue (`ask`, `inTurn`, `selectPlate`, `renamePlate`, saving, own presets, exports that need the engine) is refused with `busy`, so that Cancel always comes through. Grey such controls while `S.phase === 'slicing'`.
 - Do not write into `S.es, S.cfg, S.objects, S.plates, S.results`: they are copies and are read again after each change.
 
 ### Events and questions: `core/bus.js`
@@ -97,11 +100,14 @@ answer('unsaved', async ({ scope, preset, next, changed, transfer }) => 'discard
 | `slicing` `progress` `result` | `{ plate }` `{ plate, percent, text }` `{ plate }` | a failed slice has no `result`: `state` with `S.phase === 'error'` and `S.error { message, code, key, objects, plate }` |
 | `goto` | `{ tab }` | wants another tab; only `frame/tabs.js` obeys. Use it instead of writing `S.tab` |
 | `notice` | `{ level, text, undo?, link?: { text, run }, code? }` | something to tell; `canvas/notify.js` shows it. Any module may emit it |
-| `opened` `tooSmall` `needPrinter` `limit` `spots` `dirty` | see `core/files.js`, `actions-registry.js`, `spots.js` | |
+| `project` | – | another project took the place: new or opened. Drop what was said about the one before |
+| `data` `started` | – | printers, settings and words are there, the engine may still load; the engine runs and has its printer |
+| `loading` | `{ name, cancel }` | a file is read; `name: null` at the end |
+| `opened` `needPrinter` `limit` `spots` `dirty` | see `core/files.js`, `actions-registry.js`, `spots.js` | `opened` has `files` |
 
 Between `plate`/`selection` and the `job` that follows, results are not marked stale yet: draw results on `job`, `result` and `plate`.
 
-Questions: `unsaved` → `'transfer' | 'discard' | 'cancel'`, `saveProject` → `'yes' | 'no' | 'cancel'`, `openProject` → `'project' | 'models' | 'cancel'`, `restore` and `download` → bool.
+Questions: `unsaved` → `'transfer' | 'discard' | 'cancel'`, `saveProject` → `'yes' | 'no' | 'cancel'`, `openProject` and `projectOrModels` → `'project' | 'models' | 'cancel'`, `restore` and `download` → bool. Those about files (`severalFiles multipart zeroVolume tooSmall tooLarge gcodeAlone previewOnly noGcode keepChanges loadedProject step` …) stand in `dialogs/drop-project.js` and `dialogs/step.js`.
 
 ### Actions: `core/actions-registry.js`, `core/commands.js`
 
@@ -151,7 +157,6 @@ const bytes = await r.gcode();                            // Uint8Array, no engi
 ```js
 select([{ object: 21, instance: 30 }]);  // the only way to select; volume: 24 for a part
 targets();                               // the selection, or the only model of the plate
-await setMatrices('Move Object', [{ object, instance, matrix }]);   // end of a drag; column-major, relative to the plate
 await paint(new Map([['21:30:24', [{ face, point, eye }]]]), { kind: 'support', state: 1, radius: 2, shape: 'circle' });
 await selectPlate(1);
 ```
@@ -214,7 +219,7 @@ Compose Korean labels at drawing time, not at module level: the language and the
 ### After the comparison with the program (stage 1)
 
 - The first view, New Project and Ctrl+0 are the same: from the front, the plate fitted. The iso view in `/opt/vw/ref/shots` comes from starting the program with a file. A later change of the canvas size keeps the zoom.
-- The first visit opens "Printer Selection" by itself (`main.js`); it closes when a printer comes another way. Tests that click right after the start cancel it or choose a printer.
+- The first visit opens the setup wizard by itself (`main.js`, `pages/wizard.js`). Tests that click right after the start go through it or choose a printer.
 - Clicking a submenu does not mark its first entry, the keyboard does. Selected rows of the object list use the colour of menus.
 - `openDialog()` always takes the focus, so Esc works from the first moment.
 - `notify()`: the same words of the same level stand there once, the one with a link wins.
@@ -250,11 +255,51 @@ Page:
 - `--vs-keyboard` is the height of the on-screen keyboard; sheets and dialogs stand above it.
 - What the assistant may set, and how far: `assistant/limits.js`.
 
+### After stages 2 to 4
+
+Undo, project, files (`core/`):
+
+- A step of undo holds models, plates and the selection, never settings, printer or filaments (D5). `whole(name, action)` inside an action: nothing stays when it fails, settings included. An action gives up silently with `throw GIVE_UP`. An error "No such object" and the like is not shown: the thing went with the command before.
+- `core/history.js`: a tool whose steps become one when it is left needs only a line in `NAMES`; the event `tool` does the rest.
+- `core/import.js` has the questions of `Plater::load_files` in their order, `core/sliced.js` the G-code files and sliced 3MF. `S.project.only` is `'gcode'` or `'sliced'` then: results never become stale, nothing can be added. `S.project.titled`: named after an imported model, its name stands in the title.
+- `engine.slice(args)`, `engine.stopSlice()`: the running slice looks now and then whether an address of the page still leads to something (`engine/client.js`). Only an engine that does not hear within five seconds is replaced.
+- STEP files are read in a worker of their own (`engine/step-worker.js`).
+- `core/session.js` keeps one job for each tab. A page that is loaded again for another language stays "saved" when it was.
+- `trLines()` of `i18n.js` for what the engine says in several lines.
+- `core/validation.js`: after every change the engine is asked whether the plate could be sliced. `verdict(plate)` is `{ error, warning }` or null while it is not known; `canSlice()` of `core/clearance.js` puts it together with models over the edge and printing by object. Slice is greyed then, and the message stands in Prepare, as in the program.
+
+Plates:
+
+- Lock and settings of a plate are in the engine and in `S.plateInfo[plate]`: `{ locked, values, gcodes, tower }`. Functions in `core/plates.js`; `lockPlate` has to be waited for.
+- Deleting a plate leaves its models beside the plates; a new plate takes up what stands where it comes. `placeOf(copy)` is `'in' | 'partly' | 'out'`; what is out is not printed.
+- `canvas/tower.js` is the prime tower. It is chosen instead of models (`pickedTower()`), dragged, moved by keys and with the tool Move, whose selection has the kind `'tower'` then.
+- `core/clearance.js` and `canvas/ground.js`: printing by object, outlines, height limits, the line around a sunk model.
+- `core/plate-gcode.js`: pauses and the like at a height; `preview/layer-menu.js` the menu for them. `core/layer-profile.js`: variable layer height.
+
+Objects:
+
+- `S.layers` and `chosenLayers()`: chosen height ranges. `setFilament`, `ownSettings`, `setOwnSettings` take rows `{ object, volume }` or `{ object, range }`.
+- `core/clipboard.js` copy, paste, clone. `objects/order.js` where rows may be dragged to. `ui/tree.js` has `canDrag canDrop onDrop`.
+- `view.hidden`: parts the assembly view shows as black glass.
+
+Presets:
+
+- `core/own-presets.js`: printers and filaments the visitor makes, import, export, bundles, pictures and models of beds (`spec/ENGINE-5.md`, E13). A printer of the visitor's own has `S.printer.vendor === ''`: look it up with `entryOf()`, not in `S.printers`.
+- `S.es.multi_colors` and `S.es.gradients`: filaments of several colours. Up to 64 filaments.
+
+Pages:
+
+- The page begins with Home, unless Preferences say Prepare or the address brings a model or settings. The first visit opens `pages/wizard.js`. There are no iframes.
+- `sidebar/dock.js`: the sidebar left, right or free. `canvas/frames.js`: FPS cap, FPS overlay, FXAA.
+- A menu that opens under a resting pointer belongs to the keyboard until the pointer moves; else a submenu could open by itself and take the Esc.
+
+Different from the program on purpose: ticks of the layer slider and "Duplicate Current Plate" are steps of undo; opening Preview with something that cannot be sliced says why, the program shows an empty view.
+
 ## 6. Still open
 
-- Plate settings, deleting a plate without its models (E4), clone and clipboard (E5), arrange options (E7), marks of the object list (E10).
-- Undo marks all plates stale and covers settings too until E1 (D5).
-- The engine refuses to slice while a model of the plate stands completely beside it; the program leaves such a model out.
+- `spec/ENGINE-5.md` describes the engine after the next merge: of it only E13 is in this engine. E11, E8 and the colours of OBJ files come with that merge, and the page does not use them yet.
+- Greyed until then: mesh boolean, subdivision, units, replace, simplify and repair of one part, invalidate cut info, connectors, "Keep painted feature after mesh change".
+- A project for a printer that no profile knows brings only its models.
+- "Loading" with Cancel ends a STEP file at once; other files the engine reads to their end first, then everything is taken back. Filling a bed cannot be stopped.
+- Not tried in Firefox and Safari, above all stopping a slice; there the engine is replaced when it does not stop.
 - NanumGothic is served whole, 4 MB per weight, to Korean visitors (`ui/fonts.js`). A subset would need another name: OFL.txt reserves this one.
-- The filament selection still has the look of the wizard's old page 23 (no tabs, no printer column).
-- The page starts on Prepare, not Home (stage 4); its row in Preferences is greyed until then.

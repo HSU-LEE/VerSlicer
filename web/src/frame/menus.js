@@ -48,7 +48,7 @@ export const macBar = () => [['app', 'VerSlicer'], ['file', tr('File')], ['edit'
 // Commands that belong to no other part. New Window is greyed as long as only one program is allowed, as on the desktop.
 define({ id: 'file.new_window', enabled: () => pref('single_instance') === false, run: () => { window.open(location.href.split('#')[0], '_blank', 'noopener'); } });
 define({ id: 'calib.guide', enabled: () => true, run: () => { window.open(GUIDE, '_blank', 'noopener'); } });
-define({ id: 'view.reset_layout', enabled: () => S.tab === 'prepare' || S.tab === 'preview', run: () => resetPrefs(['layout.sidebar_width', 'layout.sidebar_collapsed', 'layout.sidebar_side']) });
+define({ id: 'view.reset_layout', enabled: () => S.tab === 'prepare' || S.tab === 'preview', run: () => resetPrefs(['layout.sidebar_width', 'layout.sidebar_collapsed', 'layout.sidebar_side', 'layout.sidebar_x', 'layout.sidebar_y', 'layout.sidebar_height']) });
 
 /** Every action id of a menu, submenus included. */
 export function idsOf(entries) {

@@ -15,11 +15,13 @@ const mb = (bytes) => (bytes / 1e6).toFixed(1);
 export function statusText({ engineError, compiling, download } = S) {
   if (engineError) return engineError;
   if (compiling) return t('frWindow');
-  return download?.total ? t('engine', { a: mb(download.loaded), b: mb(download.total) }) : t('frConfig');
+  return download?.total ? t('engine', { a: mb(download.got), b: mb(download.total) }) : t('frConfig');
 }
+/** Home needs no engine: there the picture goes as soon as the words are here, and the page itself says how far the engine is. */
+const over = () => !S.engineError && (S.engineReady || (S.tab === 'home' && Boolean(S.layout)));
 function draw() {
-  if (S.engineReady && !S.engineError) { box.remove(); return; }
-  if (S.engineError && !box.isConnected) document.getElementById('layers').prepend(box); // also without a start picture, and when the engine is lost later
+  if (over()) { box.remove(); return; }
+  if (!box.isConnected && (S.engineError || pref('show_splash_screen'))) document.getElementById('layers').prepend(box); // also without a start picture, and when the engine is lost later
   const words = statusText();
   if (status.textContent !== words) status.textContent = words;
   box.classList.toggle('vs-frame-failed', Boolean(S.engineError));
@@ -33,8 +35,10 @@ export function mount(host) {
   status = el('div', { class: 'vs-frame-splash-status', role: 'status' });
   again = button({ label: t('retry'), style: 'confirm', onClick: () => { if (!S.printerReady) return startEngine(); S.engineError = ''; return queued(() => revive()); } });
   box = el('div', { class: 'vs-frame-splash' }, el('div', { class: 'vs-frame-splash-window' }, logo, el('div', { class: 'vs-frame-splash-name' }, 'VerSlicer'), status, again));
+  if (S.tab === 'home') box.classList.add('vs-frame-soon'); // mostly the words are here before anybody sees it
   if (pref('show_splash_screen')) host.prepend(box);
   on('state', draw);
+  on('tab', () => { box.classList.remove('vs-frame-soon'); draw(); });
   on('theme', paint);
   draw();
 }

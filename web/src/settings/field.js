@@ -10,7 +10,7 @@ import { commit, commitTyped, isListed, modelSource, partOf, presetSource, tellE
 const WIKI = 'https://www.orcaslicer.com/wiki/';
 const sequence = (label) => ({ type: 'enum', label, values: ['Auto', 'Customize'], labels: ['Auto', 'Customize'] });
 /** Settings the engine does not list: made up by the program's pages, or those of a plate. */
-const MORE = { extruders_count: { type: 'int', label: 'Extruders', tooltip: 'Number of extruders of the printer.', min: 1, max: 16, unit: '' }, first_layer_sequence_choice: sequence('First layer filament sequence'), other_layers_sequence_choice: sequence('Other layers filament sequence') };
+const MORE = { extruders_count: { type: 'int', label: 'Extruders', tooltip: 'Number of extruders of the printer.', min: 1, max: 64, unit: '' }, first_layer_sequence_choice: sequence('First layer filament sequence'), other_layers_sequence_choice: sequence('Other layers filament sequence') };
 export const defOf = (key) => S.defs[key] ?? MORE[key] ?? { type: 'string', label: key };
 /** The name of a setting: in search and tables the long one. */
 export const nameOf = (key, long = false) => { const d = defOf(key); return tr((long ? d.full_label || d.label : d.label || (d.full_label ?? '')) || ''); };
@@ -60,7 +60,7 @@ const decimals = (key, text) => (key === 'best_object_pos' && text !== '' ? Numb
 
 /** The control alone. Answers { node, update(value, { mixed, disabled }) } */
 function control(key, source, index, { height, code, full, lineOf }) {
-  const d = defOf(key), kind = S.options[key]?.control ?? '', unit = tr(d.unit ?? ''), name = nameOf(key), tip = () => tooltipOf(key, kindIndex(key, index)) + (source.tab === 'plate' ? `\n\n${t('stPlate')}` : ''), take = (v) => commit(source, key, v, index), typed = (text) => { commitTyped(source, key, text, index); return text; };
+  const d = defOf(key), kind = S.options[key]?.control ?? '', unit = tr(d.unit ?? ''), name = nameOf(key), tip = () => tooltipOf(key, kindIndex(key, index)), take = (v) => commit(source, key, v, index), typed = (text) => { commitTyped(source, key, text, index); return text; };
   const plain = (node, set) => ({ node, update: (value, { mixed, disabled }) => { set(value, mixed); node.disabled = disabled; } });
 
   if (kind === 'check box') { const node = checkBox({ name, title: tip, onChange: (on) => take(on ? '1' : '0') }); return plain(node, (v, mixed) => { node.checked = isOn(v); node.half = mixed; }); }

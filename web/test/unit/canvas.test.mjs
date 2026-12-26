@@ -8,7 +8,7 @@ const plates = await import('../../src/core/plates.js'), { change } = await impo
 const { Camera, VIEWS } = await import('../../src/canvas/camera.js'), { FACES, upFor, zoneAt } = await import('../../src/canvas/navcube.js');
 const beds = await import('../../src/canvas/plates.js'), { brighten, lookOf } = await import('../../src/canvas/materials.js'), { iconSize } = await import('../../src/canvas/toolbar.js');
 const { manyPieces } = await import('../../src/canvas/meshes.js'), { infoOf } = await import('../../src/canvas/notify.js'), { pickItem, wholeOf } = await import('../../src/canvas/input.js'), { digit } = await import('../../src/canvas/keys.js');
-const { apart } = await import('../../src/canvas/assembly.js');
+const { apart } = await import('../../src/canvas/assembly.js'), { undo } = await import('../../src/core/history.js'), clear = await import('../../src/core/clearance.js'), { crossing } = await import('../../src/canvas/ground.js'), { sortRows, typeLayer } = await import('../../src/dialogs/plate-settings.js');
 const { labelsOf } = await import('../../src/canvas/overlays.js'), { corners } = await import('../../src/canvas/viewport.js');
 const near = (a, b, e = 1e-6) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a} is not ${b}`));
 const add = (engine, more = {}) => change('Add', () => engine.call('add', more), { config: false });
@@ -151,30 +151,91 @@ test('a plate to the front takes its models, name, lock and result along', async
   const { S, engine } = await ready();
   engine.job.plates = ['one', 'two', 'three'];
   for (const plate of [0, 1, 2]) await add(engine, { plate });
-  assert.deepEqual(plates.toFront(2, 3), [1, 2, 0]);
-  plates.lockPlate(2);
+  await plates.lockPlate(2);
   S.results = { 1: { summary: { plate: 1 } } };
-  const moved = new Map();
-  const call = engine.call.bind(engine);
-  engine.call = async (name, args) => { if (name === 'transform') { moved.set(args.object, args.plate); return null; } if (name === 'rename_plate') { engine.job.plates[args.plate] = args.name; return null; } return call(name, args); };
   assert.equal(await plates.movePlateToFront(2), true);
-  assert.deepEqual([S.plates, S.plate, plates.isLocked(0), plates.isLocked(2), Object.keys(S.results)], [['three', 'one', 'two'], 0, true, false, ['2']]);
-  assert.deepEqual([...moved.values()], [1, 2, 0]);
-  plates.lockPlate(0, false);
+  assert.deepEqual([S.plates, S.plate, plates.isLocked(0), plates.isLocked(2), Object.keys(S.results), S.results[2].summary.plate], [['three', 'one', 'two'], 0, true, false, ['2'], 2]);
+  assert.deepEqual(S.objects.map((o) => o.instances[0].plate), [1, 2, 0]);
+  await undo();
+  assert.deepEqual([S.plates, plates.isLocked(2)], [['one', 'two', 'three'], true], 'the lock is part of a step, too');
 });
 test('a locked plate is left alone and says so', async () => {
   const { S, engine } = await ready(), told = [], off = on('notice', (n) => told.push(n.text));
   await add(engine);
-  plates.lockPlate(0);
+  await plates.lockPlate(0);
   assert.equal(await plates.arrangePlate(0), false);
   assert.equal(await plates.arrangeAll(), false);
   assert.equal(await plates.orientAll({ plate: 0 }), false);
   assert.equal(engine.calls.includes('arrange'), false);
   assert.equal(told.length, 3);
   assert.match(told[0], /locked/);
-  plates.lockPlate(0);
+  await plates.lockPlate(0);
   assert.equal(plates.isLocked(0), false);
   off(); void S;
+});
+test('a deleted plate leaves its models beside the plates, or takes them along', async () => {
+  const { S, engine } = await ready();
+  await add(engine); await plates.addPlate(); await add(engine);
+  S.es.printer = P1S;
+  S.results = { 1: { summary: { plate: 1 } } };
+  await plates.removePlate(0);
+  assert.deepEqual([S.plates.length, S.objects.map((o) => plates.placeOf(o.instances[0], P1S)), Object.keys(S.results)], [1, ['out', 'in'], ['0']]);
+  await plates.addPlate();
+  await plates.removePlate(0, { models: true });
+  assert.deepEqual([S.plates.length, S.objects.length], [1, 0]);
+});
+test('a plate once more, with models of its own', async () => {
+  const { S, engine } = await ready();
+  await add(engine);
+  assert.equal(await plates.duplicatePlate(), true);
+  assert.deepEqual([S.plates.length, S.plate, S.objects.map((o) => o.instances[0].plate)], [2, 0, [0, 1]]);
+  assert.notEqual(S.objects[0].id, S.objects[1].id);
+});
+test('settings of a plate: own ones count, null gives them back', async () => {
+  const { S, engine } = await ready();
+  await add(engine);
+  await plates.setPlateValues(0, { print_sequence: 'by object', ...plates.orderValues([2, 1], [{ from: 2, to: 9, order: [1, 2] }, { from: 10, to: 99, order: [2, 1] }]) });
+  assert.deepEqual([plates.printsByObject(0), plates.isCustomized(0), plates.firstOrder(0)], [true, true, [2, 1]]);
+  assert.deepEqual(plates.otherOrders(0), [{ from: 2, to: 9, order: [1, 2] }, { from: 10, to: 99, order: [2, 1] }]);
+  await plates.setPlateValues(0, { print_sequence: null, ...plates.orderValues(null, null) });
+  assert.deepEqual([S.plateInfo[0].values, plates.isCustomized(0), plates.firstOrder(0), plates.otherOrders(0)], [{}, false, null, null]);
+});
+test('the layers of an order: typed numbers and their row', () => {
+  const END = 2147483646, row = { from: 2, to: END };
+  assert.deepEqual(typeLayer(row, 'from', 1), { from: 2, to: END }, 'the first layer has an order of its own');
+  assert.deepEqual(typeLayer({ from: 2, to: 5 }, 'from', 8), { from: 8, to: 8 });
+  assert.deepEqual(typeLayer({ from: 6, to: 9 }, 'to', 4), { from: 6, to: 9 }, 'an end before the beginning is not taken');
+  assert.deepEqual(typeLayer({ from: 6, to: -1 }, 'to', 4), { from: 6, to: 6 });
+  assert.deepEqual(typeLayer(row, 'to', Number.NaN), { from: 2, to: -1 });
+  assert.deepEqual(sortRows([{ from: -1, to: 5 }, { from: 9, to: END }, { from: 2, to: 8 }]).map((r) => r.from), [2, 9, -1]);
+});
+
+test('printing by object: outlines, distances and heights', () => {
+  const square = (x, y, a = 20) => [[x, y], [x + a, y], [x + a, y + a], [x, y + a]];
+  assert.deepEqual(clear.hullOf([[0, 0], [5, 5], [10, 0], [10, 10], [0, 10], [5, 0]]), square(0, 0, 10));
+  const round = clear.grow(square(0, 0), 5), far = Math.max(...round.map(([x, y]) => Math.hypot(x - 20, y - 20)).filter((_, i) => round[i][0] > 20 && round[i][1] > 20));
+  assert.ok(Math.abs(far - 5) < 1e-9 && Math.min(...round.map((p) => p[0])) === -5, 'round corners');
+  assert.deepEqual([clear.meet(square(0, 0), square(19, 19)), clear.meet(square(0, 0), square(20, 0)), clear.meet(square(0, 0), square(5, 5, 2))], [true, false, true]);
+});
+test('printing by object: who is too close, who is too tall', async () => {
+  const { S } = await ready();
+  S.es.printer = P1S;
+  S.cfg.printer = { extruder_clearance_radius: '65', extruder_clearance_height_to_rod: '36', extruder_clearance_height_to_lid: '90', nozzle_height: '4.2' };
+  const cube = (name, x, y, top) => ({ name, object: name, instance: 1, outline: [[x, y], [x + 20, y], [x + 20, y + 20], [x, y + 20]], top }), said = (...copies) => clear.check(copies).errors.map((e) => e.text);
+  assert.deepEqual(said(cube('a', 50, 50, 20), cube('b', 140, 50, 20)), [], '70 mm between them, 64.8 are needed');
+  assert.deepEqual(clear.check([cube('a', 50, 50, 20), cube('b', 110, 50, 20)]).close, [0, 1]);
+  assert.match(said(cube('a', 50, 50, 20), cube('b', 110, 50, 20))[0], /^b is too close to others/);
+  assert.match(said(cube('a', 5, 5, 20))[0], /^a is too close to exclusion area/);
+  assert.match(said(cube('a', 40, 50, 40), cube('b', 150, 50, 20))[0], /^a is too tall/, 'the rod passes over it while b is printed');
+  assert.deepEqual(said(cube('a', 40, 50, 20), cube('b', 150, 50, 200)), [], 'the last one may be as high as the printer');
+  assert.deepEqual(said(cube('a', 40, 40, 80), cube('b', 40, 200, 20)), [], 'behind each other only the lid counts');
+  assert.match(said(cube('a', 40, 40, 95), cube('b', 40, 200, 20))[0], /too tall/);
+  assert.deepEqual(said(cube('a', 50, 50, 4), cube('b', 75, 50, 4)), [], 'lower than the nozzle: it passes over both');
+});
+test('where a model goes through the plate', () => {
+  const p = new Float32Array([0, 0, -1, 10, 0, -1, 0, 0, 1, 10, 0, 1]), m = new THREE.Matrix4().makeTranslation(5, 0, 0), points = crossing(p, new Uint32Array([0, 1, 2, 1, 3, 2]), m);
+  assert.deepEqual([points.length, Math.min(points[0], points[3], points[6], points[9]), Math.max(points[0], points[3], points[6], points[9])], [12, 5, 15]);
+  assert.deepEqual(crossing(p, new Uint32Array([0, 1, 2]), new THREE.Matrix4().makeTranslation(0, 0, 9)), []);
 });
 test('one more copy stands a twentieth of the plate to the right and up', async () => {
   const { S, engine } = await ready(), call = engine.call.bind(engine), sent = [];

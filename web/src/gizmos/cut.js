@@ -187,7 +187,7 @@ function fill() {
 }
 
 export default gizmo({
-  id: 'cut', icon: 'toolbar_cut', order: 5, tooltip: 'Cut', enabled: oneWhole, inBar: () => S.mode !== 'simple',
+  id: 'cut', icon: 'toolbar_cut', order: 5, tooltip: 'Cut', enabled: (selection) => S.tool !== 'layer_height' && oneWhole(selection), inBar: () => S.mode !== 'simple',
   enter() { key = ''; look(); },
   refresh() { look(); numbers(); },
   leave() { tell(''); clear(); view.tint(null); host?.querySelector('.vs-im-help')?.close(); host = ui = now = drag = over = line = null; },

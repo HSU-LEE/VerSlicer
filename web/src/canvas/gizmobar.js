@@ -55,7 +55,7 @@ function uncover() {
 /** Right under the button of the tool, pushed to the left when it would leave the canvas. */
 function place() {
   if (panel.hidden) return;
-  const button = toolPart().querySelector(`[data-action="tool.${S.tool}"]`), host = panel.parentElement.getBoundingClientRect();
+  const button = panel.parentElement.querySelector(`.vs-cv-tool[data-action="tool.${S.tool}"]`), host = panel.parentElement.getBoundingClientRect();
   panel.classList.toggle('vs-cv-sheet', narrow());
   if (narrow()) { panel.style.left = ''; return; }
   const from = button ? button.getBoundingClientRect().left - host.left : host.width / 2;

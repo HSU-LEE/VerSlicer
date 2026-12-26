@@ -20,7 +20,7 @@ function read(entry, base) {
   const a = actions.get(e.id), ctx = { ...base, ...e.ctx };
   if (!a) { console.error(`No such action: ${e.id}`); return { label: e.id, on: false }; }
   if (!actions.isShown(e.id)) return null;
-  return { id: e.id, label: value(e.label) ?? actions.labelOf(e.id), icon: e.icon ?? a.icon, keys: value(e.keys) ?? actions.keyText(a), on: actions.isEnabled(e.id, ctx), tick: a.checked ? actions.isChecked(e.id) : undefined, run: () => actions.run(e.id, ctx) };
+  return { id: e.id, label: value(e.label) ?? actions.labelOf(e.id), icon: e.icon ?? a.icon, keys: value(e.keys) ?? actions.keyText(a), on: actions.isEnabled(e.id, ctx), tick: a.checked ? actions.isChecked(e.id) : undefined, title: e.title ?? a.title, run: () => actions.run(e.id, ctx) };
 }
 function tidy(entries, base) {
   const list = entries.map((e) => read(e, base)).filter(Boolean);
@@ -44,8 +44,13 @@ export function openMenu(entries, where, { ctx = {}, label = '', align, gap = 0,
   });
 }
 
+const pointer = { x: -1, y: -1 }; // where it was last
+for (const type of ['pointermove', 'pointerdown']) globalThis.addEventListener?.(type, (e) => { pointer.x = e.clientX; pointer.y = e.clientY; }, true);
+
 function show(items, at, { label, finish, closed, onSide, parent }) {
   let sub = null, subOf = null, timer = 0, search = '', searchAt = 0;
+  let entered = null;
+  const start = { ...pointer }; // a menu that opens under a pointer that rests is the keyboard's until that moves
   const pictures = items.some((i) => i.icon || i.tick !== undefined);
   const nodes = items.map((item) => {
     if (item === '-') return el('div', { class: 'vs-menu-line', role: 'separator' });
@@ -53,12 +58,15 @@ function show(items, at, { label, finish, closed, onSide, parent }) {
       'aria-checked': item.tick === undefined ? undefined : String(item.tick), 'aria-haspopup': item.items ? 'menu' : undefined, 'aria-expanded': item.items ? 'false' : undefined, 'aria-keyshortcuts': item.keys || undefined, 'data-action': item.id },
       el('span', { class: `vs-menu-mark ${item.tick === undefined ? '' : item.radio ? 'vs-menu-radio' : 'vs-menu-check'}`.trim() }, item.tick === undefined ? iconNode(item.icon, 16) : null),
       el('span', { class: 'vs-menu-text' }, item.label), item.keys ? el('span', { class: 'vs-menu-keys', 'aria-hidden': 'true' }, item.keys) : null, item.items ? el('span', { class: 'vs-menu-arrow' }) : null);
-    node.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'touch') return;
+    const enter = (e) => {
+      if (e.pointerType === 'touch' || entered === node || (e.clientX === start.x && e.clientY === start.y)) return;
+      entered = node;
       node.focus({ preventScroll: true });
       clearTimeout(timer);
       timer = setTimeout(() => { if (sub && subOf !== node) sub.close(); if (item.items && item.on) openSub(node, item); }, 120);
-    });
+    };
+    for (const type of ['pointerenter', 'pointermove']) node.addEventListener(type, enter);
+    node.addEventListener('pointerleave', () => { if (entered === node) entered = null; });
     node.addEventListener('click', (e) => { if (!item.on) return; if (item.items) openSub(node, item, !e.detail); else finish(item); }); // only the keyboard goes into the submenu
     return node;
   });

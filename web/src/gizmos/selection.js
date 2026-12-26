@@ -2,6 +2,7 @@
 // A change is always one matrix of the scene that is put in front of what is selected.
 import { S } from '../state.js';
 import { meshes } from '../canvas/meshes.js';
+import { pickedTower, towerBox, towerShift } from '../canvas/tower.js';
 import { view } from '../canvas/viewport.js';
 import { follow, instanceOf, objectOf } from '../core/actions.js';
 import { engine } from '../core/engine.js';
@@ -9,7 +10,7 @@ import { change } from '../core/queue.js';
 import { AXES, M, V, ball, extent, shift, turnOf } from './math.js';
 
 const origin = (instance) => { const [x, y] = view.plateOrigin(Math.max(0, instance.plate)); return V(x, y, 0); };
-/** What is selected: { kind: 'none' | 'instance' | 'part' | 'many', items: [{ object, instance, volume, o, i, v, place, parts: [{ id, type, positions, indices, matrix }] }] }
+/** What is selected: { kind: 'none' | 'tower' (the prime tower, tower: its box) | 'instance' | 'part' | 'many', items: [{ object, instance, volume, o, i, v, place, parts: [{ id, type, positions, indices, matrix }] }] }
  *  place: matrix of the instance in the scene; matrix: of the volume in the scene. */
 export function chosen(selection = S.selected) {
   const items = [];
@@ -19,6 +20,7 @@ export function chosen(selection = S.selected) {
     const place = shift(origin(i)).multiply(M().fromArray(i.matrix));
     items.push({ ...s, o, i, v, place, parts: (v ? [v] : o.volumes).filter((x) => meshes.has(x.id)).map((x) => ({ id: x.id, type: x.type, positions: meshes.get(x.id).geometry.attributes.position.array, indices: meshes.get(x.id).geometry.index.array, matrix: place.clone().multiply(M().fromArray(x.matrix)) })) });
   }
+  if (!items.length && pickedTower() !== null) return { kind: 'tower', items, tower: towerBox() };
   return { kind: !items.length ? 'none' : items.length > 1 ? 'many' : items[0].v ? 'part' : 'instance', items };
 }
 /** One object as a whole, on one place: what Lay on face, Cut and the brushes work on. */
@@ -27,6 +29,7 @@ const partsOf = (now) => now.items.flatMap((i) => i.parts);
 
 /** The box of the selection in the chosen axes: { center, axes, size, matrix }. coords: 'world' | 'object' | 'part' */
 export function boxIn(now, coords = 'world') {
+  if (now.tower) { const min = V(...now.tower.min), max = V(...now.tower.max), center = min.clone().add(max).multiplyScalar(0.5); return { center, axes: AXES.map((a) => a.clone()), size: max.sub(min).toArray(), matrix: M().setPosition(center) }; }
   const first = now.items[0], turn = coords === 'world' ? M() : turnOf(coords === 'part' && first.v ? first.parts[0]?.matrix ?? first.place : first.place);
   const axes = AXES.map((a) => a.clone().transformDirection(turn)), { min, max } = extent(partsOf(now), axes);
   const center = V();
@@ -44,6 +47,7 @@ export function plainSize(now, coords) {
 
 /** How far the view has moved the selection since it was read: canvas/input.js drags models also while a tool is open. */
 export function drift(now) {
+  if (now?.tower) return V(...towerShift(), 0);
   const item = now?.items[0], g = item && !moving && view.instance(item.object, item.instance), node = g && item.v ? view.part(item.object, item.instance, item.volume) : g;
   if (!node) return V();
   const at = (place, own) => V().setFromMatrixPosition(own ? M().multiplyMatrices(place, own) : place);

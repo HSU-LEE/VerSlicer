@@ -5,7 +5,7 @@ import { t, trMessage } from '../i18n.js';
 import { emit } from './bus.js';
 import { EngineError, engine } from './engine.js';
 import { scene } from './scene.js';
-import { recorded } from './history.js';
+import { clearSteps, forgetSteps, picked, recorded, stepped, toolOpen } from './history.js';
 import { lastSession, putBack, restoreSession, saveSoon, unsaved } from './session.js';
 import { cancel, markStale, rescue } from './slicing.js';
 import { restoreOwn, switchPrinter, syncPrinter, syncSlot } from './presets.js';
@@ -53,19 +53,46 @@ export async function failed(e) {
   if (isDead(e)) await revive();
 }
 
+/** An action of which nothing stays when it fails, neither of the models nor of the settings. step: it becomes one step of undo,
+ *  of models and plates only. Inside an action only. */
+export async function whole(name, action, { step = false, selection } = {}) {
+  const inside = toolOpen(); // the steps of an open tool are on top then
+  if (!inside) await engine.call('begin_tool', { selection });
+  await engine.call('snapshot', { name, selection, scope: inside && step ? 'model' : 'all' });
+  let result;
+  try { result = await action(); } catch (e) {
+    if (!isDead(e) && e.code !== 'canceled') { await engine.call('undo'); await engine.call(inside ? 'drop_redo' : 'end_tool', inside ? undefined : {}); }
+    throw e;
+  }
+  if (!step) await engine.call('drop_snapshot');
+  if (!inside) await engine.call('end_tool', { name });
+  return result;
+}
+
+/** Inside an action: everything back as it was before it. */
+export async function startAgain() { await engine.call('undo'); await engine.call('snapshot', { name: '', scope: 'all' }); }
+
+/** What was meant went with the change before, as when a key is pressed twice: nothing is left to do, and nothing to say. */
+const GONE = /^(No such (object|copy|part|plate|filament slot)|last_plate|last_filament)$/;
+
 /** Runs one change. name: the desktop's name of the undo step. plates: whose slicing result is no longer true.
+ *  undo: it is a step of undo. Usually when only models and plates change: settings are none in the program, so there is no way back from them.
+ *  first: another project begins, nothing leads back.
  *  risky: it often fails, and what was sliced must outlive that. The action gets a function (id) → id of now: a slice that
- *  had to be stopped leaves a new engine, in which objects, copies and parts have other numbers.
- *  The answer is what the action returns, true when that is nothing (undefined, or the null of most engine commands); false: it failed and nothing was changed. */
-export function change(name, action, { objects = true, config = true, undo = true, risky = false, plates = config ? 'all' : 'current' } = {}) {
+ *  had to be stopped can leave a new engine, in which objects, copies and parts have other numbers.
+ *  The answer is what the action returns, true when that is nothing (undefined, or the null of most engine commands); false: it failed and nothing was changed.
+ *  An action gives up without a message by throwing GIVE_UP. */
+export const GIVE_UP = Object.assign(new Error('given up'), { code: 'given_up' });
+export function change(name, action, { objects = true, config = true, undo = !config, first = false, risky = false, plates = config ? 'all' : 'current' } = {}) {
+  const selection = picked();
   return queued(async () => {
-    let taken = false, lost = [], ids = null;
+    let lost = [], ids = null;
     try {
       if (S.phase === 'slicing') ids = await cancel();
-      const old = plates === 'all' ? S.plates.map((_, i) => i) : plates === 'current' ? [S.plate] : plates;
+      const old = plates === 'all' ? S.plates.map((_, i) => i) : plates === 'current' ? [S.plate] : plates, run = () => action((id) => ids?.get(id) ?? id);
       lost = await rescue(risky ? [] : old);
-      if (undo) { await engine.call('snapshot', { name }); taken = true; }
-      const result = await action((id) => ids?.get(id) ?? id);
+      const result = await whole(name, run, { step: undo, selection });
+      if (first) await clearSteps(); else if (undo) stepped(old);
       if (config) { await readConfig(); syncSlot(); }
       if (objects) await readObjects();
       else if (undo && !config) { S.es.undo++; S.es.redo = 0; }
@@ -77,14 +104,13 @@ export function change(name, action, { objects = true, config = true, undo = tru
       return result ?? true;
     } catch (e) {
       if (e.code === 'canceled') return false;
-      console.warn(e);
+      if (e !== GIVE_UP) console.warn(e);
       if (!isDead(e)) {
-        if (taken) await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {});
         if (config) { await readConfig().catch(() => {}); syncPrinter(); syncSlot(); }
         if (objects) await readObjects().catch(() => {});
         markStale(lost);
       }
-      await failed(e);
+      if (e !== GIVE_UP && !GONE.test(e.message)) await failed(e);
       return false;
     }
   }, { stops: true });
@@ -124,7 +150,8 @@ export function forgetMeshes() { stamps.clear(); scene.forgetMeshes(); }
  *  or took something out of the selection: undo, deleting and projects do both. */
 export async function readObjects() {
   const o = await engine.call('objects'), ids = new Set(), { plate, selected } = S;
-  S.objects = o.objects; S.plate = o.plate; S.plates = o.plates;
+  for (const x of o.objects) x.ranges = x.height_ranges ? (await engine.call('height_ranges', { object: x.id })).ranges : []; // [{ from, to, config }]
+  S.objects = o.objects; S.plate = o.plate; S.plates = o.plates; S.plateInfo = o.plate_info ?? [];
   if (S.es) { S.es.undo = o.undo; S.es.redo = o.redo; }
   for (const obj of S.objects) for (const v of obj.volumes) {
     ids.add(v.id);
@@ -160,6 +187,7 @@ export async function revive(session, exact = false) {
   try {
     const s = session === undefined ? lastSession() : session, changed = unsaved();
     await engine.restart();
+    forgetSteps();
     await restoreOwn();
     await engine.call('load_profiles');
     if (s) await restoreSession(s, exact); else { await switchPrinter(S.printer, false); if (session === undefined) await putBack(changed); }

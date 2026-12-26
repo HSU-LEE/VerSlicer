@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { im } from '../ui/index.js';
+import { dropTower, pickedTower, shiftTower } from '../canvas/tower.js';
 import { view } from '../canvas/viewport.js';
 import { gizmo } from './gizmo.js';
 import { AXIS, AXIS_HOVER, GRABBER, Overlay, cone, dispose, grab, lines, ray, spot, tell } from './handles.js';
@@ -16,11 +17,12 @@ const LIMIT = 9999.99;
 export const frame = { coords: 'world' };
 
 let now = null, box = null, layer = null, handles = [], over = null, drag = null, host = null, table = null, last = '';
-const same = (n) => n.items.map((i) => `${i.object}:${i.instance}:${i.volume ?? ''}`).join();
+const same = (n) => (n.tower ? `tower ${pickedTower()}` : '') + n.items.map((i) => `${i.object}:${i.instance}:${i.volume ?? ''}`).join();
 
 /** Where the thing is, as the number fields say it, in mm of the scene. */
 function position() {
   if (now.kind === 'none') return [0, 0, 0];
+  if (now.tower) return boxIn(now).center.toArray();
   if (now.kind === 'instance') return frame.coords === 'object' ? [0, 0, 0] : V().setFromMatrixPosition(now.items[0].place).toArray();
   if (now.kind === 'part') return (frame.coords === 'world' ? V().setFromMatrixPosition(M().multiplyMatrices(now.items[0].place, M().fromArray(now.items[0].v.matrix))) : V(...now.items[0].v.matrix.slice(12, 15))).toArray();
   return [0, 0, 0];
@@ -30,12 +32,13 @@ function moveAxis(axis, value) {
   if (Math.abs(by) < 1e-6) return;
   // Numbers of a part count in the axes of its object, scaled with it.
   const d = V().setComponent(axis, by);
+  if (now.tower) { shiftTower(d.x, d.y); dropTower('Set Position'); return; } // not up or down
   if (now.kind === 'part' && frame.coords !== 'world') d.applyMatrix4(now.items[0].place.clone().setPosition(0, 0, 0)); else if (frame.coords !== 'world') d.applyMatrix4(turnOf(now.items[0].place));
   apply('Set Position', now, () => M().makeTranslation(d));
 }
 function fill() {
   if (!host) return;
-  const many = now.kind === 'many', { name, factor } = unit();
+  const many = now.kind === 'many' || Boolean(now.tower), { name, factor } = unit();
   const choice = axesChoice({ items: [{ value: 'world', label: tr('World coordinates') }, ...(many ? [] : [{ value: 'object', label: tr('Object coordinates') }])], value: frame.coords, onChange: (v) => { frame.coords = v; fill(); rebuild(); } });
   const label = now.kind === 'instance' && frame.coords === 'object' ? tr('Translate(Relative)') : tr('Position');
   table = triple({ name: label, min: -LIMIT, max: LIMIT, onChange: moveAxis, onFocus: (axis) => hint(axis < 0 ? null : { kind: 'position', axis, now, coords: frame.coords }) });
@@ -67,6 +70,7 @@ function draw(group) {
   layer.add(inner);
   if (frame.coords === 'object') { const at = turnOf(now.items[0].place).setPosition(V().setFromMatrixPosition(now.items[0].place)), cross = [0, 1, 2].map((k) => lines([0, 0, 0, ...V().setComponent(k, 4).toArray()], AXIS[k], 2)), mark = new THREE.Object3D(); mark.matrixAutoUpdate = false; mark.matrix.copy(at); mark.add(...cross); layer.add(mark); layer.mark = mark; }
   layer.inner = inner;
+  if (now.tower) { axes[2].visible = tips[2].visible = false; tips.pop(); }
   handles = tips.map((node, id) => ({ id, node }));
   group.add(layer);
   light(over);
@@ -76,7 +80,7 @@ function light(id) { over = id; for (const { id: k, node } of handles) node.pain
 const told = (axis, by) => `${'XYZ'[axis]}: ${(now.kind === 'instance' ? box.center.getComponent(axis) + (frame.coords === 'world' ? by : box.axes[axis].getComponent(axis) * by) : by).toFixed(2)}`;
 
 export default gizmo({
-  id: 'move', icon: 'toolbar_move', key: 'M', order: 1, tooltip: 'Move', reason: () => tr('Please select at least one object.'),
+  id: 'move', icon: 'toolbar_move', key: 'M', order: 1, tooltip: 'Move', reason: () => tr('Please select at least one object.'), enabled: (selection) => selection.length > 0 || pickedTower() !== null,
   enter() { last = ''; this.refresh(); },
   refresh() {
     now = chosen();
@@ -84,7 +88,7 @@ export default gizmo({
     if (frame.coords === 'part') frame.coords = 'object';
     if (host && !host.contains(document.activeElement)) fill(); else if (host) table.set(position().map((v) => v * unit().factor));
   },
-  leave() { hint(null); tell(''); if (drag) endPreview(true); dispose(layer); host?.querySelector('.vs-im-help')?.close(); layer = host = now = drag = over = null; handles = []; },
+  leave() { hint(null); tell(''); if (drag) { if (now.tower) dropTower('', true); else endPreview(true); } dispose(layer); host?.querySelector('.vs-im-help')?.close(); layer = host = now = drag = over = null; handles = []; },
   panel(h) { host = h; fill(); },
   pointer(type, event, hit, handle = null) {
     if (type === 'down') {
@@ -101,7 +105,7 @@ export default gizmo({
       drag.by = alongAxis(ray(spot(event)), drag.start, drag.axis) - drag.from;
       if (event.shiftKey) drag.by = step(drag.by, 1);
       const D = M().makeTranslation(drag.axis.clone().multiplyScalar(drag.by));
-      preview(now, () => D);
+      if (now.tower) shiftTower(D.elements[12], D.elements[13]); else preview(now, () => D);
       layer.inner.matrix.copy(box.matrix).premultiply(D);
       layer.inner.matrixWorldNeedsUpdate = true;
       tell(told(drag.id, drag.by), event);
@@ -111,6 +115,7 @@ export default gizmo({
     const { axis, by } = drag;
     drag = null;
     light(null); tell('');
+    if (now.tower) { dropTower('Gizmo-Move', type === 'cancel').then(() => { if (now) rebuild(); }); return true; }
     if (type === 'cancel' || Math.abs(by) < 1e-6) { endPreview(true); rebuild(); } else apply('Gizmo-Move', now, () => M().makeTranslation(axis.clone().multiplyScalar(by))).then((ok) => { if (!ok && now) rebuild(); });
     return true;
   },

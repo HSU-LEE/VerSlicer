@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { on } from '../core/bus.js';
+import { printsByObject } from '../core/plates.js';
 import { pref } from '../core/prefs.js';
 import { el } from '../ui/index.js';
 import { brighten, rgba } from './materials.js';
@@ -16,7 +17,6 @@ export function drawRectangle(a, b) {
   if (a) Object.assign(frame.style, { left: `${Math.min(a[0], b[0])}px`, top: `${Math.min(a[1], b[1])}px`, width: `${Math.abs(a[0] - b[0])}px`, height: `${Math.abs(a[1] - b[1])}px` });
 }
 
-const byObject = () => { const own = [S.cfg.print.print_sequence].flat()[0]; return own === 'by object'; };
 /** Every copy on the plate on show: { object, instance, text, order, selected } */
 export function labelsOf(objects, plate, selected, sequence = false) {
   let n = 0;
@@ -27,7 +27,7 @@ function draw() {
   const on = pref('show_labels') && S.tab === 'prepare' && S.tool === 'none' && !view.assembly;
   labels.hidden = !on;
   if (!on) return;
-  const all = labelsOf(S.objects, S.plate, S.selected, byObject()), key = JSON.stringify(all.map((l) => [l.text, l.order, l.selected]));
+  const all = labelsOf(S.objects, S.plate, S.selected, printsByObject()), key = JSON.stringify(all.map((l) => [l.text, l.order, l.selected]));
   if (key !== drawn) { drawn = key; labels.replaceChildren(...all.map((l) => el('div', { class: `vs-cv-label${l.selected ? ' vs-cv-picked' : ''}` }, el('span', {}, l.text), l.order ? el('span', { class: 'vs-cv-order' }, `${tr('Sequence')}#: ${l.order}`) : null))); }
   const back = view.cam.back;
   all.forEach((l, i) => {

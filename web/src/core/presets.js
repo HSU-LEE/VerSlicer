@@ -9,9 +9,8 @@ import { openLink } from './links.js';
 import { setOptions } from './options.js';
 import { pref } from './prefs.js';
 import { applyPurpose, forgetPurpose, purposeChanges } from './purpose.js';
-import { afterOthers, change, inTurn, queued, readConfig, readObjects, readPresets } from './queue.js';
+import { afterOthers, ask, change, inTurn, queued, readConfig, readObjects, readPresets, repaint, whole } from './queue.js';
 import { openPending } from './files.js';
-import { recorded } from './history.js';
 import { openRecent } from './recent.js';
 import { saveSoon } from './session.js';
 import { cancel, markStale, rescue } from './slicing.js';
@@ -21,11 +20,19 @@ export const BRANDS = 'all';
 export const offered = () => (BRANDS === 'bbl' ? S.printers.filter((p) => p.vendor === 'BBL') : S.printers);
 
 export async function loadVendor(id) {
-  if (engine.vendors.has(id)) return false;
-  const files = await fetchJson(`data/profiles/${encodeURIComponent(id)}.json`).catch((e) => { console.warn(e); throw new EngineError('no_profiles'); });
+  if (!id || engine.vendors.has(id)) return false; // '': a printer the visitor has made, of no maker
+  const files = await vendorFiles(id);
   await engine.send('vendor', { files });
   engine.vendors.set(id, files);
+  read.delete(id);
   return true;
+}
+const read = new Map(); // makers whose files only the page has read, for its lists
+/** The files of a maker. The engine does not have to know them. */
+export async function vendorFiles(id) {
+  const files = engine.vendors.get(id) ?? read.get(id) ?? await fetchJson(`data/profiles/${encodeURIComponent(id)}.json`).catch((e) => { console.warn(e); throw new EngineError('no_profiles'); });
+  if (!engine.vendors.has(id)) read.set(id, files);
+  return files;
 }
 
 // ---- what the profiles say and the engine does not ------------------------------------------------
@@ -37,33 +44,54 @@ function byName(files) {
 }
 const makers = new WeakMap(); // profile -> its vendor: the parents of a profile are those of the same vendor, several have a fdm_filament_pla
 function profile(type, name, child) {
-  for (const vendor of new Set([makers.get(child) ?? S.printer?.vendor, 'OrcaFilamentLibrary', ...engine?.vendors?.keys() ?? []])) {
-    const files = engine?.vendors?.get(vendor), found = files && byName(files).get(`${type}/${name}`);
+  for (const vendor of new Set([makers.get(child) ?? S.printer?.vendor, 'OrcaFilamentLibrary', ...engine?.vendors?.keys() ?? [], ...read.keys()])) {
+    const files = engine?.vendors?.get(vendor) ?? read.get(vendor), found = files && byName(files).get(`${type}/${name}`);
     if (found) { makers.set(found, vendor); return found; }
   }
   return own.get(`${type}/${name}`) ?? null;
 }
 /** The value of a key in a preset, or in the first of its parents that has one. type: 'filament', 'machine', 'process' or 'machine_model' */
-export function profileValue(type, name, key) {
-  for (let p = profile(type, name), n = 0; p && n < 20; p = profile(type, p.inherits, p), n++) if (p[key] !== undefined && first(p[key]) !== '') return p[key];
+export const profileValue = (type, name, key) => valueOf(type, profile(type, name), key);
+function valueOf(type, p, key) {
+  for (let n = 0; p && n < 20; p = profile(type, p.inherits, p), n++) if (p[key] !== undefined && first(p[key]) !== '') return p[key];
   return null;
 }
 
-const own = new Map(); // the visitor's presets, as files: 'machine/<name>' -> { name, inherits, … }
+const own = new Map(); // the visitor's presets, as files: 'machine/<name>' -> { name, inherits, … }; those of a bundle have the name '_local/<id>/<name>'
+const bundleNames = new Map(); // id -> name
 /** From the kept files; also those of vendors that are not loaded yet. */
 export function readOwn(files) {
-  own.clear();
-  for (const [path, text] of Object.entries(files ?? {})) try {
-    const type = /\/(filament|machine|process)\/(?:.*\/)?[^/]+\.json$/.exec(path)?.[1], p = type && JSON.parse(text);
-    if (p?.name) own.set(`${type}/${p.name}`, { ...p, type });
+  own.clear(); bundleNames.clear();
+  for (const [path, text] of Object.entries(files ?? {})) if (path.endsWith('.json')) try {
+    const [, bundle, type] = /(?:\/_local\/([^/]+))?\/(?:(filament|machine|process)\/(?:.*\/)?[^/]+|bundle_metadata)\.json$/.exec(path) ?? [], p = (type || bundle) && JSON.parse(text);
+    if (!type) { if (bundle) bundleNames.set(bundle, p.name); continue; }
+    if (p?.name) { const name = bundle ? `_local/${bundle}/${p.name}` : p.name; own.set(`${type}/${name}`, { ...p, type, name, alias: p.name, bundle }); }
   } catch (e) { console.warn(path, e); }
 }
-store.get('presets').then(readOwn);
-/** The visitor's own printers: [{ name, vendor, model }] */
-export const ownPrinters = () => [...own.values()].filter((p) => p.type === 'machine').map((p) => {
-  const entry = S.printers.find((e) => e.variants.some((v) => v.preset === p.inherits)) ?? S.printers.find((e) => e.model === p.printer_model);
-  return entry && { name: p.name, vendor: entry.vendor, model: entry.model };
-}).filter(Boolean);
+/** The name of a bundle for the lists. */
+export const bundleName = (id) => bundleNames.get(id) || tr('Unspecified');
+/** Resolves when the kept presets are read. */
+export const ownReady = store.get('presets').then(readOwn);
+/** The visitor's own printers: [{ name, alias, vendor, model, nozzle, bundle, project }]. vendor: '' when the model is one of their own, too. */
+export function ownPrinters() {
+  const inside = (S.presets?.printer ?? []).filter((p) => p.project && !own.has(`machine/${p.name}`)).map((p) => ({ ...p, printer_model: p.model, printer_variant: p.variant }));
+  return [...own.values(), ...inside].filter((p) => p.type === 'machine' || p.project).map((p) => {
+    let root = p;
+    for (let n = 0; n < 20 && own.has(`machine/${first(root.inherits)}`); n++) root = own.get(`machine/${first(root.inherits)}`);
+    const from = S.printers.find((e) => e.variants.some((v) => v.preset === first(root.inherits))), model = p.printer_model ?? root.printer_model ?? from?.model, entry = from ?? S.printers.find((e) => e.model === model);
+    const nozzle = String(first(p.printer_variant ?? p.nozzle_diameter ?? root.printer_variant) ?? from?.variants.find((v) => v.preset === first(root.inherits)).nozzle ?? '');
+    return model && { name: p.name, alias: p.alias ?? p.name, vendor: entry?.vendor ?? '', model: entry?.model ?? model, nozzle, bundle: p.bundle, project: Boolean(p.project) };
+  }).filter(Boolean);
+}
+/** A model with its presets, as in S.printers; also one the visitor has made. */
+export const entryOf = (vendor, model) => S.printers.find((p) => p.vendor === vendor && p.model === model) ?? ((mine) => (mine.length ? { vendor, model, variants: mine.map((p) => ({ nozzle: p.nozzle, preset: p.name })) } : undefined))(ownPrinters().filter((p) => p.vendor === vendor && p.model === model));
+
+/** The visitor's own filaments by their id: Map id -> [the presets as files], as the program keeps those of one filament together. */
+export function filamentGroups() {
+  const by = new Map();
+  for (const p of own.values()) if (p.type === 'filament') { const id = String(first(p.filament_id ?? '') ?? ''); if (id && !(first(p.inherits) && profileValue('filament', first(p.inherits), 'filament_id') === id)) by.set(id, [...by.get(id) ?? [], { ...p, inherits: first(p.inherits) ?? '' }]); }
+  return by;
+}
 
 // ---- what is offered ------------------------------------------------------------------------------
 
@@ -77,6 +105,7 @@ export function install(models) {
 }
 /** A printer that is used is in the list, however it came. */
 function use(vendor, model, preset) {
+  if (!vendor) return;
   const key = modelKey(vendor, model), nozzle = S.printers.find((p) => p.vendor === vendor && p.model === model)?.variants.find((v) => v.preset === preset)?.nozzle ?? '0.4', now = S.installed[key] ?? [];
   if (!now.includes(nozzle)) { S.installed = { ...S.installed, [key]: [...now, nozzle] }; prefs.set('installed', S.installed); }
 }
@@ -84,19 +113,27 @@ const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0), byText = (a, b) => byCode
 const group = (label, rows) => (rows.length ? [{ split: true, label: tr(label) }, ...rows] : []);
 const starred = (name, on) => (on ? `* ${name}` : name);
 
+/** The visitor's presets as every list has them: those inside the project in a second list, then the others, then a second list for each bundle. */
+export function ownGroups(list, row, plain) {
+  const bundles = new Map();
+  for (const p of list) if (p.bundle) bundles.set(p.bundle, [...bundles.get(p.bundle) ?? [], row(p)]);
+  const inside = list.filter((p) => p.project).map(row);
+  return [...group('Project-inside presets', inside.length ? [{ label: tr('Project'), items: inside }] : []), ...group('User presets', plain(list.filter((p) => !p.project && !p.bundle))), ...group('Bundle presets', [...bundles].map(([id, items]) => ({ label: bundleName(id), items })))];
+}
 /** The value of the chosen row in printerItems(). */
 export const printerValue = () => (!S.printer ? null : own.has(`machine/${S.printer.preset}`) || S.presets.printer.some((p) => p.user && p.name === S.printer.preset) ? S.printer.preset : modelKey(S.printer.vendor, S.printer.model));
 /** PlaterPresetComboBox::update for printers: own presets, then one row for each ticked model. */
 export function printerItems() {
   const dirty = S.printerReady && S.es.dirty.printer.changed.length > 0, value = printerValue(), there = new Set(offered().map((p) => modelKey(p.vendor, p.model)));
   const row = (id, name, target) => ({ value: id, label: starred(name, dirty && id === value), target });
+  const mine = ownPrinters().sort((a, b) => byText(a.alias, b.alias)), own_ = (p) => row(p.name, p.alias, { vendor: p.vendor, model: p.model, preset: p.name });
   return [
-    ...group('User presets', ownPrinters().sort((a, b) => byText(a.name, b.name)).map((p) => row(p.name, p.name, { vendor: p.vendor, model: p.model, preset: p.name }))),
+    ...ownGroups(mine, own_, (list) => list.map(own_)),
     ...group('System presets', Object.keys(S.installed).filter((k) => there.has(k)).map((k) => { const i = k.indexOf('/'); return { vendor: k.slice(0, i), model: k.slice(i + 1) }; }).sort((a, b) => byCode(a.model, b.model)).map((p) => row(modelKey(p.vendor, p.model), p.model, p))),
   ];
 }
 
-const variantsNow = () => S.printers.find((p) => p.vendor === S.printer?.vendor && p.model === S.printer?.model)?.variants ?? [];
+const variantsNow = () => { const { vendor, model } = S.printer ?? {}, all = entryOf(vendor, model)?.variants ?? []; return [...all, ...ownPrinters().filter((p) => p.vendor === vendor && p.model === model && !all.some((v) => v.nozzle === p.nozzle)).map((p) => ({ nozzle: p.nozzle, preset: p.name }))]; };
 /** The diameter of the first nozzle, as the lists write it. */
 export const nozzleNow = () => (S.printerReady ? String(S.es.printer.nozzles[0] ?? '') : variantsNow().find((v) => v.preset === S.printer.preset)?.nozzle ?? '');
 export function nozzleItems() {
@@ -127,22 +164,45 @@ export function offerFilaments(choice) {
   listsChanged();
 }
 
+/** Every filament for the ticked printers, as the wizard's page 23 has them (WebGuideDialog.cpp LoadProfileFamily, 23.js SortUI): those of all presets
+ *  with one name, maker and type are one row. { printers: [model], rows: [{ name, type, vendor, models: Set, or null: for every printer, on }] } */
+export async function filamentCatalogue() {
+  const ticks = offered().filter((p) => S.installed[modelKey(p.vendor, p.model)]), rows = new Map(), usual = new Set();
+  for (const id of new Set(['OrcaFilamentLibrary', ...ticks.map((p) => p.vendor)])) {
+    const files = await vendorFiles(id), models = new Map(S.printers.filter((p) => p.vendor === id).flatMap((p) => p.variants.map((v) => [v.preset, p.model]))), here = new Set(ticks.filter((p) => p.vendor === id).map((p) => p.model));
+    for (const p of Object.values(files)) {
+      if (p?.type === 'machine_model' && here.has(p.name)) for (const n of String(p.default_materials ?? '').split(';')) if (n.trim()) usual.add(aliasOf(n.trim()));
+      if (p?.type !== 'filament' || p.instantiation !== 'true') continue;
+      makers.set(p, id);
+      const fits = [p.compatible_printers ?? []].flat().map((n) => models.get(n)).filter(Boolean);
+      if (fits.length && !fits.some((m) => here.has(m))) continue;
+      const name = aliasOf(p.name), type = String(first(valueOf('filament', p, 'filament_type')) ?? ''), vendor = String(first(valueOf('filament', p, 'filament_vendor')) ?? ''), key = `${vendor}\0${type}\0${name}`, row = rows.get(key);
+      if (!row) rows.set(key, { name, type, vendor, models: fits.length ? new Set(fits) : null, first: p.name }); else { if (byCode(p.name, row.first) < 0) row.first = p.name; if (!fits.length) row.models = null; else if (row.models) for (const m of fits) row.models.add(m); }
+    }
+  }
+  const list = [...rows.values()].sort((a, b) => Number(b.vendor === 'Generic') - Number(a.vendor === 'Generic') || byCode(a.first, b.first)).map(({ first: _, ...r }) => ({ ...r, on: ticked[r.name] ?? usual.has(r.name) }));
+  if (!list.some((r) => r.on)) defaultFilaments(list);
+  return { printers: ticks.map((p) => p.model), rows: list };
+}
+/** "Do you want to use default filament ?": those made for the ticked printers (ChooseDefaultFilament). */
+export const defaultFilaments = (rows) => { for (const r of rows) r.on = r.models !== null; };
+
 const ORDER = ['Bambu PLA Basic', 'Bambu PLA Matte', 'Bambu PETG HF', 'Bambu ABS', 'Bambu PLA Silk', 'Bambu PLA-CF', 'Bambu PLA Galaxy', 'Bambu PLA Metal', 'Bambu PLA Marble', 'Bambu PETG-CF', 'Bambu PETG Translucent', 'Bambu ABS-GF'];
 const VENDORS = ['', 'Bambu', 'Generic'], TYPES = ['PLA', 'PETG', 'ABS', 'TPU'];
 const brand = (p) => (p.vendor === 'Bambu Lab' ? 'Bambu' : p.vendor ?? '');
 const place = (list, value) => { const i = list.indexOf(value); return i < 0 ? list.length : i; };
-export const filamentColour = (name) => { const c = first(profileValue('filament', name, 'default_filament_colour')); return /^#[0-9a-f]{6}/i.test(c ?? '') ? c.slice(0, 7).toUpperCase() : null; };
+export const filamentColour = (name) => { const c = S.presets?.filament.find((p) => p.name === name)?.default_filament_colour ?? first(profileValue('filament', name, 'default_filament_colour')); return /^#[0-9a-f]{6}/i.test(c ?? '') ? c.slice(0, 7).toUpperCase() : null; };
 /** The list of one slot: own presets, then a second list for each vendor. square(colour) draws the preset's own colour. */
 export function filamentItems(slot, square = () => null) {
   const now = S.es?.filaments[slot], offer = filamentsOffered(), dirty = slot === S.slot && S.es?.dirty.filament.changed.length > 0;
-  const row = (p) => { const colour = filamentColour(p.name); return { value: p.name, label: starred(p.alias, dirty && p.name === now), name: p.name, ...(colour && { icon: () => square(colour) }) }; };
+  const row = (p) => { const colour = filamentColour(p.name); return { value: p.name, label: starred(p.alias, dirty && p.name === now), name: p.name, title: p.description, ...(colour && { icon: () => square(colour) }) }; };
   const bundled = (list, keyOf) => { const by = new Map(); for (const p of list) { const k = keyOf(p) || tr('Unspecified'); by.set(k, [...by.get(k) ?? [], row(p)]); } return [...by].map(([label, items]) => ({ label, items })); };
   const shown = S.presets.filament.filter((p) => p.name === now || (p.compatible && (p.user || offer.get(p.alias)))), user = shown.filter((p) => p.user);
   const system = shown.filter((p) => !p.user).sort((a, b) => place(ORDER, a.name) - place(ORDER, b.name) || place(VENDORS, brand(a)) - place(VENDORS, brand(b)) || place(TYPES, a.type) - place(TYPES, b.type) || byCode(a.name, b.name));
   const how = pref('group_filament_presets'), keyed = { 2: (p) => p.type ?? '', 3: brand }[how];
   user.sort((a, b) => (keyed ? Number(!keyed(a)) - Number(!keyed(b)) || byText(keyed(a), keyed(b)) : 0) || byText(a.alias, b.alias));
   return [
-    ...group('User presets', keyed ? bundled(user, keyed) : how === '0' && user.length ? [{ label: tr('Custom'), items: user.map(row) }] : user.map(row)),
+    ...ownGroups(user, row, (list) => (keyed ? bundled(list, keyed) : how === '0' && list.length ? [{ label: tr('Custom'), items: list.map(row) }] : list.map(row))),
     ...group('System presets', bundled(system, brand)),
   ];
 }
@@ -166,7 +226,7 @@ export async function leaving(scope, next, transfer = true) {
 
 const usual = (entry) => (entry.variants.find((v) => v.nozzle === '0.4') ?? entry.variants[0]).preset;
 /** What a row of the printer list means: the model with the nozzle of now, else its first one. */
-export const samePreset = (vendor, model) => { const { variants } = S.printers.find((p) => p.vendor === vendor && p.model === model); return (variants.find((v) => S.printer && v.nozzle === nozzleNow()) ?? variants.find((v) => S.installed[modelKey(vendor, model)]?.includes(v.nozzle)) ?? variants[0]).preset; };
+export const samePreset = (vendor, model) => { const { variants } = entryOf(vendor, model); return (variants.find((v) => S.printer && v.nozzle === nozzleNow()) ?? variants.find((v) => S.installed[modelKey(vendor, model)]?.includes(v.nozzle)) ?? variants[0]).preset; };
 /** A person chooses a printer: asks about changed settings first. False: it stays as it was. */
 export async function changePrinter({ vendor, model, preset = samePreset(vendor, model) }) {
   if (S.printer?.preset === preset && S.printerReady) return true;
@@ -187,7 +247,7 @@ async function restoreSetup(state, preset) {
   const kept = pref('remember_printer_config') ? prefs.get(`setup.${preset}`, null) : null, lists = await engine.call('presets');
   const fits = (kind, name) => name && lists[kind].some((p) => p.name === name && p.compatible);
   if (kept && fits('print', kept.print)) await engine.call('select_print', { name: kept.print });
-  const names = kept?.filaments ?? [prefs.get(`filament.${preset}`, null)], count = Math.min(kept ? names.length : Math.max(1, state.printer.nozzles.length), state.printer.max_filaments ?? 16);
+  const names = kept?.filaments ?? [prefs.get(`filament.${preset}`, null)], count = Math.min(kept ? names.length : Math.max(1, state.printer.nozzles.length), state.printer.max_filaments ?? 64);
   await engine.call('set_filament_count', { count });
   for (let slot = 0; slot < count; slot++) {
     if (fits('filament', names[slot])) await engine.call('select_filament', { slot, name: names[slot] });
@@ -200,7 +260,7 @@ async function restoreSetup(state, preset) {
 
 /** Without a preset: the model's 0.4 mm nozzle. Changed settings go without a question: ask leaving() before. */
 export async function choosePrinter(vendor, model, preset) {
-  const entry = S.printers.find((p) => p.vendor === vendor && p.model === model);
+  const entry = entryOf(vendor, model);
   if (!entry) return;
   const wanted = { vendor, model, preset: preset ?? usual(entry) };
   if (!S.engineReady) { S.printer = wanted; prefs.set('printer', wanted); emit('state'); return; }
@@ -216,16 +276,29 @@ export async function choosePrinter(vendor, model, preset) {
 export async function switchPrinter(wanted, undoable) {
   if (S.phase === 'slicing') await cancel();
   const before = S.printerReady ? { purpose: S.purpose } : null;
-  let taken = false, lost = [];
+  let lost = [];
   try {
     const fresh = [await loadVendor('OrcaFilamentLibrary'), await loadVendor(wanted.vendor)].some(Boolean);
     lost = await rescue(S.plates.map((_, i) => i));
-    if (before && undoable) { await engine.call('snapshot', { name: 'Change printer' }); taken = true; }
     if (fresh || !S.printerReady) await engine.call('load_profiles');
+    await (before && undoable ? whole('Change printer', settle) : settle()); // no step of undo, as in the program; but nothing stays when it fails
+    markStale('all');
+    emit('printer');
+    await readObjects();
+    if (S.link) await openLink();
+    emit('job', { what: ['objects', 'config', 'presets'], plates: S.plates.map((_, i) => i) });
+    saveSoon();
+    return true;
+  } catch (e) {
+    if (before && undoable && e.code !== 'crashed' && e.code !== 'canceled') { await readConfig(); syncPrinter(); }
+    markStale(lost);
+    throw e;
+  }
+  async function settle() {
     let now;
     try { now = await engine.call('select_printer', { name: wanted.preset }); } catch (e) {
-      const entry = S.printers.find((p) => p.vendor === wanted.vendor && p.model === wanted.model); // an own preset that is gone
-      if (entry.variants.some((v) => v.preset === wanted.preset)) throw e;
+      const entry = entryOf(wanted.vendor, wanted.model); // an own preset that is gone
+      if (!entry || entry.variants.some((v) => v.preset === wanted.preset)) throw e;
       wanted = { ...wanted, preset: usual(entry) };
       now = await engine.call('select_printer', { name: wanted.preset });
     }
@@ -244,29 +317,16 @@ export async function switchPrinter(wanted, undoable) {
     forgetPurpose();
     if (purpose !== 'plain') await applyPurpose(purpose).catch(console.warn);
     await readConfig();
-    markStale('all');
-    emit('printer');
-    await readObjects();
-    if (S.link) await openLink();
-    if (taken) recorded();
-    emit('job', { what: ['objects', 'config', 'presets'], plates: S.plates.map((_, i) => i) });
-    saveSoon();
-    return true;
-  } catch (e) {
-    if (taken && e.code !== 'crashed' && e.code !== 'canceled') { await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {}); await readConfig(); syncPrinter(); }
-    markStale(lost);
-    throw e;
   }
 }
 /** The page shows the printer the engine is on: after undo, or with a project. */
 export function syncPrinter() {
   const { name, model, nozzles } = S.es.printer;
   if (S.printer?.preset === name) return;
-  const known = S.printers.find((p) => p.variants.some((v) => v.preset === name)) ?? S.printers.find((p) => p.model === model);
+  const mine = ownPrinters().find((p) => p.name === name), known = S.printers.find((p) => p.variants.some((v) => v.preset === name)) ?? S.printers.find((p) => p.model === model) ?? (mine && entryOf(mine.vendor, mine.model));
   if (!known) return;
   const variant = known.variants.find((v) => v.preset === name) ?? known.variants.find((v) => Number(v.nozzle) === nozzles[0]) ?? known.variants[0];
-  const own = S.presets?.printer.some((p) => p.user && p.name === name);
-  S.printer = { vendor: known.vendor, model: known.model, preset: own ? name : variant.preset };
+  S.printer = { vendor: known.vendor, model: known.model, preset: mine || S.presets?.printer.some((p) => p.user && p.name === name) ? name : variant.preset };
   prefs.set('printer', S.printer);
   use(S.printer.vendor, S.printer.model, variant.preset);
   emit('printer');
@@ -295,114 +355,59 @@ export async function chooseFilament(slot, name, keep) {
   if (!keep) return false;
   const colour = filamentColour(name);
   return change('Change Filament', async () => {
-    await keepingFlush('filament', async () => {
-      await engine.call('select_filament', { slot, name });
-      if (colour) await keepingColours(() => engine.call('set_color', { slot, color: colour }), (n) => (n === slot ? null : n));
-    });
+    await engine.call('select_filament', { slot, name });
+    if (colour) await engine.call('set_color', { slot, color: colour });
     S.slot = slot;
     if (Object.keys(keep).length) await engine.call('set_options', { scope: 'filament', values: keep, force: true });
   }, { objects: false });
 }
-export const setFilamentCount = (count) => change('Change Filaments', async () => { await keepingColours(() => engine.call('set_filament_count', { count })); S.slot = Math.min(S.slot, count - 1); });
+export const setFilamentCount = (count) => change('Change Filaments', async () => { await engine.call('set_filament_count', { count }); S.slot = Math.min(S.slot, count - 1); });
 
-/** The engine makes every filament one-coloured when one of them changes: gives the others their colours back.
- *  from: the slot now -> the slot before. Inside an action only. */
-async function keepingColours(run, from = (slot) => slot) {
-  const { filament_multi_colour: many = [], filament_colour_type: types = [] } = S.cfg.project;
-  await run();
-  if (!many.some((c) => c.trim().includes(' '))) return;
-  const { colors } = await engine.call('state'), old = colors.map((c, slot) => { const n = from(slot); return n !== null && many[n]?.trim().split(/\s+/)[0]?.toUpperCase() === c.toUpperCase() ? n : null; });
-  await engine.call('set_options', { scope: 'project', values: { filament_multi_colour: colors.map((c, i) => (old[i] === null ? c : many[old[i]])), filament_colour_type: colors.map((_, i) => (old[i] === null ? '1' : types[old[i]] ?? '1')) } });
-}
-/** The preference "Auto flush after changing…": the engine always calculates, so the table of before is put back. why: 'color' or 'filament' */
-async function keepingFlush(why, run) {
-  const matrix = S.cfg.project.flush_volumes_matrix, mode = pref('auto_calculate_flush');
-  await run();
-  if (mode === 'disabled' || (mode === 'color change' && why !== 'color')) await engine.call('set_options', { scope: 'project', values: { flush_volumes_matrix: matrix } });
-}
 /** colours: '#RRGGBB' or a list of such for a filament of several colours; gradient: they run into each other. */
 export const setFilamentColor = (slot, colours, gradient = false) => change('Change Filament', async () => {
   const list = [colours].flat().map((c) => c.toUpperCase());
-  await keepingFlush('color', () => keepingColours(() => engine.call('set_color', { slot, color: list[0] }), (n) => (n === slot ? null : n)));
-  if (list.length < 2) return;
-  const { filament_multi_colour: many, filament_colour_type: types } = await engine.call('config', { scope: 'project' });
-  await engine.call('set_options', { scope: 'project', values: { filament_multi_colour: many.map((c, i) => (i === slot ? list.join(' ') : c)), filament_colour_type: types.map((v, i) => (i === slot ? (gradient ? '0' : '1') : v)) } });
+  await engine.call('set_color', list.length < 2 ? { slot, color: list[0] } : { slot, colors: list, gradient });
 }, { objects: false });
 /** The colours of a slot: { colors: ['#RRGGBB', …], gradient } */
-export function slotColours(slot) {
-  const many = S.cfg.project.filament_multi_colour?.[slot]?.trim().split(/\s+/).filter(Boolean) ?? [], one = S.es.colors[slot];
-  return many.length > 1 && many[0].toUpperCase() === one?.toUpperCase() ? { colors: many, gradient: S.cfg.project.filament_colour_type?.[slot] === '0' } : { colors: [one ?? '#FFFFFF'], gradient: false };
-}
+export const slotColours = (slot) => ({ colors: S.es.multi_colors?.[slot] ?? [S.es.colors[slot] ?? '#FFFFFF'], gradient: S.es.gradients?.[slot] ?? false });
 
-/** What the engine would calculate for these colours, without keeping it: a list as long as flush_volumes_matrix. Null while it slices. */
-export const flushDefaults = () => queued(async () => {
-  const { flush_volumes_matrix: matrix, flush_multiplier } = S.cfg.project;
-  await rescue(); // the engine forgets its sliced plate
-  await keepingColours(async () => { for (const [slot, color] of S.es.colors.entries()) await engine.call('set_color', { slot, color }); });
-  const made = (await engine.call('config', { scope: 'project' })).flush_volumes_matrix;
-  await engine.call('set_options', { scope: 'project', values: { flush_volumes_matrix: matrix, flush_multiplier } });
-  return made.map(Number);
-}).then((list) => list || null);
-const MEASURED = [26, 60, 90]; // the smallest value in each file of resources/flush, by nozzle_flush_dataset
-/** The least that has to be flushed at a nozzle: what is in it, less what is pulled out before the cut (get_min_flush_volumes). */
-export function leastFlush(nozzle) {
-  const at = (list, i, otherwise) => { const v = Number([list].flat()[i] ?? [list].flat()[0]); return Number.isFinite(v) ? v : otherwise; }, p = S.cfg.printer, level = Number(first(p.enable_long_retraction_when_cut) ?? 0);
-  const printer = level && at(p.long_retractions_when_cut, nozzle, 0) === 1 ? at(p.retraction_distances_when_cut, nozzle, 18) : 0;
-  return Math.min(MEASURED[at(p.nozzle_flush_dataset, nozzle, 0)] ?? Infinity, ...S.es.filaments.map((name) => {
-    const own = profileValue('filament', name, 'filament_long_retractions_when_cut'), pull = !own ? printer : at(own, 0, 0) !== 1 ? 0 : level === 2 ? at(profileValue('filament', name, 'filament_retraction_distances_when_cut'), 0, printer || 18) : printer;
-    return Math.max(0, Math.trunc(at(p.nozzle_volume, nozzle, 0) - Math.trunc(Math.PI * 1.75 * 1.75 / 4 * pull)));
-  }));
-}
+/** The preference "Auto flush after changing…": the engine works the table out by itself, and does not keep the preference. now: the whole table, once. */
+const FLUSH = { all: 'all', 'color change': 'color', disabled: 'disabled' };
+export const autoFlush = (now = false) => engine.call('auto_flush', { mode: FLUSH[pref('auto_calculate_flush')] ?? 'all', now });
+on('prefs', ({ key }) => { if (key === 'auto_calculate_flush' && S.engineReady) queued(autoFlush); });
+/** What the engine would calculate for these filaments, without setting it: { nozzles: [{ matrix, least }], max }; null while it slices. */
+export const flushDefaults = () => ask('flush_defaults').catch((e) => { if (e.code !== 'busy') console.warn(e); return null; });
 export const setFlush = (matrix, factors) => change('Change flushing volumes', () => engine.call('set_options', { scope: 'project', values: { flush_volumes_matrix: matrix.map(String), flush_multiplier: factors.map(String) } }).then(() => true), { objects: false });
 
 const NEXT = ['#FF8F4A', '#F4E2C1', '#ED1C24', '#FFB07A', '#F26722', '#FFEB31', '#7841CE', '#115877', '#ED1E79', '#2EBDEF', '#345B2F', '#800080', '#FA8173', '#800000', '#F7B763', '#A4C41E'];
+export const nextColour = () => NEXT[turn++ % NEXT.length];
 let turn = 0; // goes on for as long as the page is open (Plater::get_next_color_for_filament)
-export const maxFilaments = () => S.es?.printer.max_filaments ?? 16;
+export const maxFilaments = () => S.es?.printer.max_filaments ?? 64;
 /** One more slot: the preset of the last one and the next colour. */
 export const addFilament = () => afterOthers(() => {
   const count = S.es.filaments.length;
   if (count >= maxFilaments()) return false;
-  return change('Add Filament', () => keepingColours(async () => {
+  return change('Add Filament', async () => {
     await engine.call('set_filament_count', { count: count + 1 });
-    await engine.call('set_color', { slot: count, color: NEXT[turn++ % NEXT.length] });
-  }));
+    await engine.call('set_color', { slot: count, color: nextColour() });
+  });
 });
 
-/** Colour painting names slots, and the engine cannot rename them yet: with it only the last slot can go. */
-export const canRemove = (slot) => S.es.filaments.length > 1 && (slot === S.es.filaments.length - 1 || !S.objects.some((o) => o.volumes.some((v) => v.painted?.color)));
-/** Flush volumes without one filament. nozzles tables of n x n. */
-export function withoutSlot(matrix, n, slot) {
-  const size = n * n;
-  return matrix.filter((_, i) => { const at = i % size; return Math.floor(at / n) !== slot && at % n !== slot; });
-}
-/** Takes a slot out; what used it goes to slot `into`, without one to the first. The slots behind it move up. */
-export const removeFilament = (slot, into = 0) => afterOthers(async () => {
+/** Each nozzle keeps a filament. */
+export const canRemove = () => S.es.filaments.length > Math.max(1, S.es.printer.nozzles.length);
+/** Takes a slot out, the last one without a number; what used it (parts, paint, changes in the G-code) goes to slot `into`, without one to the
+ *  first. The slots behind it move up. */
+export const removeFilament = (slot, into) => afterOthers(async () => {
   slot ??= S.es.filaments.length - 1;
-  if (!canRemove(slot)) return false;
-  const n = S.es.filaments.length, names = S.es.filaments.filter((_, i) => i !== slot), colours = S.es.colors.filter((_, i) => i !== slot), edited = S.slot === slot ? Math.max(0, names.indexOf(S.es.filament)) : S.slot - (S.slot > slot);
-  const renumber = (id, gone) => (id === slot + 1 ? gone : id > slot + 1 ? id - 1 : id), target = into > slot ? into : into + 1;
+  if (!canRemove()) return false;
+  const names = S.es.filaments.filter((_, i) => i !== slot), edited = S.slot === slot ? Math.max(0, names.indexOf(S.es.filament)) : S.slot - (S.slot > slot);
   const unsaved = names[edited] === S.es.filament ? Object.fromEntries(S.es.dirty.filament.changed.map((k) => [k, S.cfg.filament[k]])) : {};
   return change('Delete Filament', async () => {
-    const matrix = withoutSlot(S.cfg.project.flush_volumes_matrix, n, slot);
-    for (const o of S.objects) for (const v of [null, ...o.volumes]) {
-      const old = Number((v ?? o).config.extruder ?? 0), now = renumber(old, target);
-      if (now !== old) await engine.call('set_object_options', { object: o.id, ...(v && { volume: v.id }), values: { extruder: String(now) } });
-    }
-    const moved = {}, reset = [];
-    for (const [key, value] of Object.entries(S.cfg.print)) if (/_filament$/.test(key) && Number(value) > slot) { if (Number(value) === slot + 1) reset.push(key); else moved[key] = String(Number(value) - 1); }
-    if (reset.length) await engine.call('reset_options', { scope: 'print', keys: reset });
-    if (Object.keys(moved).length) await engine.call('set_options', { scope: 'print', values: moved, force: true });
-    await keepingColours(async () => {
-      if (slot < n - 1) for (let i = slot; i < n - 1; i++) {
-        if (S.es.filaments[i] !== names[i]) await engine.call('select_filament', { slot: i, name: names[i] });
-        await engine.call('set_color', { slot: i, color: colours[i] });
-      }
-      await engine.call('set_filament_count', { count: n - 1 });
-    }, (i) => (i >= slot ? i + 1 : i));
-    if (matrix.length) await engine.call('set_options', { scope: 'project', values: { flush_volumes_matrix: matrix } });
+    await engine.call('remove_filament', { slot, ...(into !== undefined && { into }) });
     S.slot = edited;
     await engine.call('select_filament', { slot: edited });
     if (Object.keys(unsaved).length) await engine.call('set_options', { scope: 'filament', values: unsaved, force: true });
+    repaint(); // painted places have other numbers now
   });
 });
 
@@ -451,16 +456,25 @@ export async function restoreOwn() {
   known = (await store.get('presets')) ?? known;
   readOwn(known);
   await engine.send('restoreUserFiles', { files: known });
+  await autoFlush();
 }
 
-async function presetsChanged() {
+/** After the engine has made, taken or deleted presets. Inside an action only. */
+export async function presetsChanged() {
   await keepPresets();
   await readConfig(); await readPresets();
   syncPrinter(); syncSlot();
 }
-/** names: { print?, filament?, printer? }. Rejects with bad_name, system_name … */
+/** names: { print?, filament?, printer? }, each a name or { name, project: inside the project, without a file; detach: without a parent }.
+ *  Rejects with bad_name, system_name … */
 export const savePresets = (names) => inTurn(async () => {
-  for (const [scope, name] of Object.entries(names)) await engine.call('save_preset', { scope, name, ...(scope === 'filament' ? { slot: S.slot } : {}) });
+  for (const [scope, to] of Object.entries(names)) {
+    const { name, project, detach } = to.name ? to : { name: to }, was = S.es.filament, known = S.presets[scope].some((p) => p.name === name);
+    await engine.call('save_preset', { scope, name, ...(project && { in_project: true }), ...(detach && { detach: true }), ...(scope === 'filament' ? { slot: S.slot } : {}) });
+    // A new name goes to every slot with the filament of before (Sidebar::update_presets_from_to).
+    if (scope === 'filament' && !known) for (const [slot, old] of S.es.filaments.entries()) if (old === was && slot !== S.slot) await engine.call('select_filament', { slot, name });
+    if (scope === 'filament') await engine.call('select_filament', { slot: S.slot });
+  }
   await presetsChanged();
   forgetPurpose();
   emit('job', { what: ['presets', 'config'], plates: [] });

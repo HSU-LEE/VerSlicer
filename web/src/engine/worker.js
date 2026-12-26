@@ -1,5 +1,5 @@
 // Runs libslic3r (WebAssembly) off the main thread. One request at a time, answered in order.
-let engine = null;
+let engine = null, going = ''; // going: an address of the page that is gone when the running slice is to stop
 
 const post = (msg, transfer) => self.postMessage(msg, transfer ?? []);
 
@@ -25,13 +25,14 @@ const ops = {
         return {};
       },
       onProgress: (percent, text) => post({ event: 'progress', percent, text }),
+      shouldStop: () => going && !reachable(going),
       print: () => {},
       printErr: (text) => console.warn('[engine]', text),
     });
     return { module: wasmModule ? null : module, version: call('version') };
   },
 
-  call: ({ name, args }) => call(name, args),
+  call({ name, args, going: url = '' }) { going = url; try { return call(name, args); } finally { going = ''; } },
 
   // files: { "BBL.json": {...}, "BBL/machine/….json": {...} } as built by scripts/build-data.mjs
   vendor({ files }) {
@@ -41,7 +42,7 @@ const ops = {
   // The user's own presets, stored by the page between visits.
   userFiles() {
     const out = {};
-    walk('/data/user', (path) => { out[path] = engine.FS.readFile(path, { encoding: 'utf8' }); });
+    walk('/data/user', (path) => { out[path] = /\.(json|info)$/.test(path) ? engine.FS.readFile(path, { encoding: 'utf8' }) : engine.FS.readFile(path); }); // pictures and models of beds as bytes
     return out;
   },
   restoreUserFiles({ files }) { for (const [path, text] of Object.entries(files)) if (path.startsWith('/data/user/')) write(path, text); },
@@ -56,8 +57,13 @@ const ops = {
   mesh({ object, volume }) { return share(engine.mesh(object, volume)); },
   painted({ object, volume, kind, state }) { return share(engine.painted(object, volume, kind, state)); },
   toolpaths() { return share(engine.toolpaths()); },
+  /** names: 'acceleration,jerk' … (spec/ENGINE-3.md, 7): one number for each move of toolpaths(). */
+  toolpathValues({ names }) { return share(engine.toolpathValues(names)); },
   thumbnail({ width, height, pixels }) { engine.setThumbnail(width, height, pixels); },
 
+  /** A file for a command that reads one: add_part_file, load_gcode … Give its bytes away with the transfer list. */
+  write({ path, bytes }) { write(path, new Uint8Array(bytes)); },
+  remove({ paths }) { for (const path of paths) try { engine.FS.unlink(path); } catch { /* already gone */ } },
   read({ path, remove }) {
     const bytes = engine.FS.readFile(path);
     if (remove) engine.FS.unlink(path);
@@ -69,11 +75,17 @@ const ops = {
   },
 };
 
+/** Asked in the middle of a computation, so it has to be answered at once. */
+function reachable(url) {
+  const x = new self.XMLHttpRequest();
+  try { x.open('GET', url, false); x.send(); return x.status !== 404; } catch { return false; }
+}
+
 function call(name, args = {}) {
   const answer = JSON.parse(engine.call(name, JSON.stringify(args)));
   if (answer.ok) return answer.result;
   const error = new Error(answer.error);
-  error.code = answer.out_of_memory ? 'out_of_memory' : answer.error;
+  error.code = answer.out_of_memory ? 'out_of_memory' : answer.error; // 'canceled' when a slice was stopped
   throw error;
 }
 

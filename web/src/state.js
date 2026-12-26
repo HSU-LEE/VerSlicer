@@ -12,9 +12,10 @@ export const S = {
   es: null,                                 // the engine's state()
   cfg: { print: {}, filament: {}, printer: {}, project: {} }, base: { print: {}, filament: {}, printer: {} },
   presets: { print: [], filament: [], printer: [] }, installed: null, slot: 0,
-  objects: [], plate: 0, plates: [''],
-  project: { name: '', dirty: false, handle: null, only: null }, // only: 'gcode' while just a G-code file is open
+  objects: [], plate: 0, plates: [''], plateInfo: [], // plateInfo: what each plate has of its own, { locked, values, gcodes }
+  project: { name: '', titled: false, dirty: false, handle: null, only: null }, // titled: named after a model file that was imported; only: 'gcode' while just a G-code file is open
   selected: [], selKind: 'plate',           // [{ object, instance, volume? }]; 'object', 'part' or, without a selection, 'plate'
+  layers: null,                             // height ranges chosen in the object list: { object, ranges: [[from, to]], root }; core/actions.js chosenLayers()
   phase: 'idle',                            // idle | slicing | error
   progress: { percent: 0, text: '' }, error: null, wantSlice: false,
   results: {},                              // plate -> { summary, moves, stale, seconds, previous, gcode() }

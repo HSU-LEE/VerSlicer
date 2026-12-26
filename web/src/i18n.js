@@ -22,7 +22,7 @@ export const TEXT = {
   badFile: ['‘{n}’은(는) 열 수 없습니다. STL, 3MF, STEP, OBJ, AMF, DRC, SVG 파일을 쓸 수 있습니다.', '“{n}” cannot be opened. STL, 3MF, STEP, OBJ, AMF, DRC and SVG files work.'], brokenFile: ['‘{n}’을(를) 읽지 못했습니다: {e}', '“{n}” could not be read: {e}'],
   reading: ['‘{n}’ 읽는 중', 'Reading “{n}”'], foreignPrinter: ['이 프로젝트의 프린터를 몰라서 모델만 가져왔습니다. 설정은 지금 프린터 것을 씁니다.', 'This project’s printer is not known here. Only the models were opened, with the settings of your printer.'],
   saved: ['파일을 저장했습니다', 'File saved'], linkOpened: ['링크의 설정 {n}개를 가져왔습니다', '{n} settings came with the link'], loadingPrinter: ['프린터 프로필 여는 중', 'Loading the printer profile'], autoFlat: ['알아서 눕히기', 'Best side down'],
-  fitBed: ['플레이트에 맞게', 'Fit to plate'], splitOne: ['나눌 곳이 없는 한 덩어리입니다', 'It is a single piece'], leftOut: ['{n}개는 자리가 없어 그대로 두었습니다', '{n} did not fit and stayed where they were'],
+  fitBed: ['플레이트에 맞게', 'Fit to plate'], splitOne: ['나눌 곳이 없는 한 덩어리입니다', 'It is a single piece'],
 };
 
 /** index: 0 Korean, 1 English; engine: the desktop's catalogue of that language, loaded with the other data. */
@@ -58,6 +58,8 @@ export function trMessage(text) {
   }
   return text;
 }
+/** Several texts of the engine, one in a line; a single text of the catalogue can have several lines, too. */
+export const trLines = (text) => (lang.engine[text] ?? lang.engine[text.trim()] ?? text.trim().split('\n').map(trMessage).join('\n')).trim();
 
 // Codes the engine reports after slicing. null: the desktop app keeps it to itself too.
 export const WARNINGS = {

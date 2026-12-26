@@ -40,7 +40,7 @@ function key(e) {
 const roleName = (id) => (id === 10 ? 'Internal bridge' : id === 0 ? 'Unknown' : id === 19 ? 'Mixed' : ROLES.find(([r]) => r === id)?.[1] ?? 'Unknown');
 /** What a view type tells about a move, in the second line. */
 function detail(paths, i) {
-  const { moves, gcode } = paths, solid = paths.isExtrusion(i), na = tr('N/A'), of = (label, v) => `${tr(label)}${v}`;
+  const { moves } = paths, solid = paths.isExtrusion(i), na = tr('N/A'), of = (label, v) => `${tr(label)}${v}`;
   switch (P.type) {
     case 'FeatureType': return solid ? tr(roleName(moves.role[i])) : moves.type[i] ? tr(MOVES[moves.type[i]] ?? 'Unknown') : na;
     case 'Height': return of('Height: ', solid ? moves.height[i].toFixed(2) : na);
@@ -50,18 +50,18 @@ function detail(paths, i) {
     case 'Temperature': return of('Temperature: ', moves.temp[i].toFixed(0));
     case 'LayerTime': case 'LayerTimeLog': return of('Layer Time: ', paths.value('LayerTime', i).toFixed(1));
     case 'ColorPrint': return of('Color: ', moves.extruder[i] + 1);
-    case 'Acceleration': return of('Acceleration: ', (gcode?.acceleration[i] ?? 0).toFixed(0));
-    case 'Jerk': return of('Jerk: ', (gcode?.jerk[i] ?? 0).toFixed(1));
-    case 'Advance': return of('PA: ', (gcode?.advance[i] ?? 0).toFixed(4));
+    case 'Acceleration': return of('Acceleration: ', moves.acceleration[i].toFixed(0));
+    case 'Jerk': return of('Jerk: ', moves.jerk[i].toFixed(1));
+    case 'Advance': return of('PA: ', moves.pressure_advance[i].toFixed(4));
     default: return '';
   }
 }
 function properties(paths, i) {
-  const { moves, gcode } = paths, solid = paths.isExtrusion(i), na = tr('N/A'), mm = tr('mm'), of = (v, digits, unit) => (v === undefined ? '…' : `${v.toFixed(digits)} ${unit}`);
+  const { moves } = paths, solid = paths.isExtrusion(i), na = tr('N/A'), mm = tr('mm'), of = (v, digits, unit) => `${v.toFixed(digits)} ${unit}`;
   return [
     ['Type', tr(MOVES[moves.type[i]] ?? 'Unknown')], ['Line Type', solid ? tr(roleName(moves.role[i])) : na], ['Width', solid ? of(moves.width[i], 3, mm) : na], ['Height', solid ? of(moves.height[i], 3, mm) : na], ['Layer', String(moves.layer[i] + 1)],
-    ['Speed', of(gcode?.speed[i], 1, tr('mm/s'))], ['Acceleration', of(gcode?.acceleration[i], 0, tr('mm/s²'))], ['Jerk', of(gcode?.jerk[i], 1, tr('mm/s'))], ['Flow rate', solid ? of(gcode ? paths.value('Flow', i) : undefined, 3, tr('mm³/s')) : na],
-    ['Fan speed', of(moves.fan[i], 0, '%')], ['Temperature', of(moves.temp[i], 0, tr('°C'))], ['Pressure Advance', gcode ? gcode.advance[i].toFixed(4) : '…'], ['Time', `${longTime(paths.timeAt(i))} (${moves.time[i].toFixed(3)}s)`],
+    ['Speed', of(moves.feedrate[i], 1, tr('mm/s'))], ['Acceleration', of(moves.acceleration[i], 0, tr('mm/s²'))], ['Jerk', of(moves.jerk[i], 1, tr('mm/s'))], ['Flow rate', solid ? of(paths.value('Flow', i), 3, tr('mm³/s')) : na],
+    ['Fan speed', of(moves.fan[i], 0, '%')], ['Temperature', of(moves.temp[i], 0, tr('°C'))], ['Pressure Advance', moves.pressure_advance[i].toFixed(4)], ['Time', `${longTime(paths.timeAt(i))} (${moves.time[i].toFixed(3)}s)`],
   ];
 }
 function drawBox() {
@@ -77,7 +77,7 @@ function drawBox() {
   setIcon(foldButton.firstChild, P.unfolded ? 'im_unfold' : 'im_fold');
   foldButton.setAttribute('aria-expanded', String(P.unfolded));
   xyz.forEach((v, k) => { value.children[k].lastChild.textContent = v.toFixed(digits); });
-  name.firstChild.lastChild.textContent = `${tr('Speed: ')}${(paths.gcode?.speed[i] ?? paths.moves.feed[i]).toFixed(0)}`;
+  name.firstChild.lastChild.textContent = `${tr('Speed: ')}${paths.moves.feedrate[i].toFixed(0)}`;
   name.lastChild.textContent = detail(paths, i);
   profile.hidden = !P.unfolded || !P.profile || type[i] < 8;
   if (!profile.hidden) drawProfile(paths, i);

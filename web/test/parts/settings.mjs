@@ -78,7 +78,7 @@ try {
   step('Printer settings');
 
   await page.locator('[data-control=compare]').click(); await page.locator('.vs-dlg-diff-pair').nth(2).locator('.vs-combo').nth(1).click(); await page.locator('.vs-list-row', { hasText: '0.20mm Standard' }).click();
-  assert.ok(await page.locator('.vs-dlg-diff-row[data-id="print/wall_loops"]').isVisible()); await page.locator('.vs-dlg-diff-foot input').check(); await picture('compare');
+  await page.locator('.vs-dlg-diff-row[data-id="print/wall_loops"]').waitFor(); /* the values come from the engine */ await page.locator('.vs-dlg-diff-foot input').check(); await picture('compare');
   await page.locator('.vs-dlg-diff-foot .vs-button').first().click(); await idle();
   assert.deepEqual(await S('[S.es.print.startsWith("0.20mm Standard"), S.cfg.print.wall_loops, S.es.dirty.print.changed.length > 0]'), [true, '6', true]);
   step('compare and transfer');
@@ -99,10 +99,10 @@ try {
   await tab('Basic information', win); await type(line('printable_height', win), '200'); await idle(); await line('printable_height', win).locator('.vs-set-reset').click(); await idle(); await page.keyboard.press('Escape'); await win.waitFor({ state: 'detached' });
   step('one window at a time, Esc also after an arrow');
 
-  const wrong = () => load('dialogs/compare.js', `const { places } = await import('/src/dialogs/unsaved.js'), { sameValue } = await import('/src/words.js'), out = [];
-    for (const scope of ['printer', 'filament', 'print']) for (const key of Object.keys(places(scope))) { const now = S.base[scope][key]; if (now === undefined || !(key in S.defs) || /^compatible_|^extruder_printable/.test(key)) continue;
-      const a = [m.presetValue(scope, scope === 'printer' ? S.es.printer.name : S.es[scope], key)].flat(), b = [now].flat(); if (!Array.from({ length: Math.max(a.length, b.length) }).every((_, i) => sameValue(a[i] ?? a[0], b[i] ?? b[0]))) out.push(key + ': ' + a + ' | ' + b); } return out;`);
-  assert.deepEqual(await wrong(), [], 'the profiles say what the engine says');
+  // What the tables compare is what the pages show
+  const wrong = () => load('core/engine.js', `const { sameValue } = await import('/src/words.js'), out = [];
+    for (const scope of ['printer', 'filament', 'print']) { const { values } = await m.engine.call('preset_values', { scope, name: scope === 'printer' ? S.es.printer.name : S.es[scope] }); for (const [key, now] of Object.entries(S.cfg[scope])) if (!sameValue([values[key]].flat().join(), [now].flat().join())) out.push(key); } return out;`);
+  assert.deepEqual(await wrong(), []);
   await load('core/presets.js', "await m.choosePrinter('BBL', 'Bambu Lab H2D')"); await idle(); assert.deepEqual(await wrong(), []);
   load('settings/window.js', "return m.openWindow('printer', 'Extruder 1')").catch(() => {}); await win.waitFor(); await type(line('nozzle_diameter', win), '0.6'); await button('yes'); await idle(); assert.deepEqual(await S('S.cfg.printer.nozzle_diameter'), ['0.6', '0.6']);
   await line('nozzle_diameter', win).locator('.vs-set-reset').click(); await idle(); assert.deepEqual(await S('S.cfg.printer.nozzle_diameter'), ['0.4', '0.4'], 'nozzles that must be alike go back together'); await page.keyboard.press('Escape'); await win.waitFor({ state: 'detached' });
