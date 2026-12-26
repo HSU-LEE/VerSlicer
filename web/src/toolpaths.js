@@ -17,7 +17,11 @@ export function rampColor(t, out = new THREE.Color()) {
   return out.copy(RAMP[i]).lerp(RAMP[i + 1], x - i);
 }
 
-/** Splits the engine's move list into segments and layers. Pure, so it can be tested without WebGL. */
+/**
+ * Splits the engine's move list into segments and layers. Pure, so it can be tested without WebGL.
+ * Layers are the ones the engine marked in the G-code, as in the desktop preview (src/libvgcode/src/Layers.cpp):
+ * heights do not tell them apart when a purge line is as high as the first layer, or in a vase that rises all the time.
+ */
 export function buildSegments(moves) {
   const n = moves.type.length;
   let count = 0, travels = 0;
@@ -33,34 +37,25 @@ export function buildSegments(moves) {
   const zs = [];          // print height of each layer, in print order
   const firstOf = [];     // first segment of each layer
   const firstTravel = [];
-  let k = 0, t = 0, z = -1, travelStart = 0;
+  let k = 0, t = 0;
   for (let i = 1; i < n; i++) {
     const p = moves.pos, type = moves.type[i];
+    while (count && zs.length <= moves.layer[i]) { zs.push(0); firstOf.push(k); firstTravel.push(t); }
+    const layer = Math.max(0, zs.length - 1);
     if (type === MOVE.extrude) {
       const top = p[3 * i + 2];
-      // Start-up lines (custom G-code) belong to the first layer; elsewhere a new height is a new layer.
-      const custom = moves.role[i] === 18;
-      if (!zs.length || (!custom && Math.abs(top - z) > 1e-3)) {
-        if (!(zs.length === 1 && zs.custom && !custom)) { zs.push(top); firstOf.push(k); firstTravel.push(travelStart); }
-        else zs[0] = top;
-        zs.custom = custom;
-        z = top;
-      }
+      if (moves.role[i] !== 18) zs[layer] = top; // start-up lines (custom G-code) do not say how high a layer is
       seg.a.set([p[3 * i - 3], p[3 * i - 2], p[3 * i - 1]], 3 * k);
       seg.b.set([p[3 * i], p[3 * i + 1], top], 3 * k);
       seg.size[2 * k] = moves.width[i] || 0.4;
       seg.size[2 * k + 1] = moves.height[i] || 0.2;
       seg.move[k] = i;
-      seg.layer[k] = zs.length - 1;
-      k++;
-      travelStart = t;
+      seg.layer[k++] = layer;
     } else if (type === MOVE.travel || type === MOVE.wipe) {
       seg.travel.set([p[3 * i - 3], p[3 * i - 2], p[3 * i - 1], p[3 * i], p[3 * i + 1], p[3 * i + 2]], 6 * t);
-      seg.travelLayer[t] = Math.max(0, zs.length - 1);
-      t++;
+      seg.travelLayer[t++] = layer;
     }
   }
-  delete zs.custom;
   return { ...seg, zs: Float32Array.from(zs), firstOf: Uint32Array.from([...firstOf, count]), firstTravel: Uint32Array.from([...firstTravel, travels]) };
 }
 

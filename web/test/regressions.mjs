@@ -1,4 +1,5 @@
 // Defects found in review, each as the shortest way to hit it. Every one printed or lost something wrong.
+import { buildSegments } from '../src/toolpaths.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -421,6 +422,24 @@ const wanted = process.argv[2], cases = {
       }
       slice(e);
     }
+  },
+  async 'the preview shows the layers of the G-code'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle');
+    const count = (what) => {
+      slice(e);
+      const { zs } = buildSegments(e.m.toolpaths()), gcode = e.m.FS.readFile('/work/plate.gcode', { encoding: 'utf8' });
+      assert.equal(zs.length, Number(/^; total layer number: (\d+)/m.exec(gcode)[1]), what);
+      return [...zs];
+    };
+    cube(e, 20, 1, [80, 80]);
+    const zs = count('plain');
+    assert.equal(zs.length, 100); assert.ok(Math.abs(zs[0] - 0.2) < 1e-3 && Math.abs(zs.at(-1) - 20) < 1e-3);
+    e.call('set_options', { scope: 'print', values: { spiral_mode: true, enable_support: false } });
+    count('vase');
+    e.call('reset_options', { scope: 'print' });
+    cube(e, 10, 1, [180, 180]);
+    e.call('set_options', { scope: 'print', values: { print_sequence: 'by object' } });
+    count('one model after the other');
   },
 };
 const first = (v) => (Array.isArray(v) ? v[0] : v);
