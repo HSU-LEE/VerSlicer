@@ -1,0 +1,774 @@
+{
+ "ro": {
+  "zhop": {
+   "type": "coFloat",
+   "label": "Current Z-hop",
+   "tooltip": "Contains Z-hop present at the beginning of the custom G-code block."
+  }
+ },
+ "rw": {
+  "e_position": {
+   "type": "coFloats",
+   "label": "Absolute E position",
+   "tooltip": "Current position of the extruder axis. Only used with absolute extruder addressing."
+  },
+  "e_restart_extra": {
+   "type": "coFloats",
+   "label": "Extra de-retraction",
+   "tooltip": "Currently planned extra extruder priming after de-retraction."
+  },
+  "e_retracted": {
+   "type": "coFloats",
+   "label": "Retraction",
+   "tooltip": "Retraction state at the beginning of the custom G-code block. If the custom G-code moves the extruder axis, it should write to this variable so VerSlicer de-retracts correctly when it gets control back."
+  },
+  "position": {
+   "type": "coFloats",
+   "label": "Position",
+   "tooltip": "Position of the extruder at the beginning of the custom G-code block. If the custom G-code travels somewhere else, it should write to this variable so VerSlicer knows where it travels from when it gets control back."
+  }
+ },
+ "slicing_state": {
+  "current_extruder": {
+   "type": "coInt",
+   "label": "Current extruder",
+   "tooltip": "Zero-based index of currently used extruder."
+  },
+  "current_object_idx": {
+   "type": "coInt",
+   "label": "Current object index",
+   "tooltip": "Specific for sequential printing. Zero-based index of currently printed object."
+  },
+  "has_wipe_tower": {
+   "type": "coBool",
+   "label": "Has wipe tower",
+   "tooltip": "Whether or not wipe tower is being generated in the print."
+  },
+  "in_head_wrap_detect_zone": {
+   "type": "coBool",
+   "label": "In head wrap detect zone",
+   "tooltip": "Indicates if the first layer overlaps with the head wrap zone."
+  },
+  "initial_extruder": {
+   "type": "coInt",
+   "label": "Initial extruder",
+   "tooltip": "Zero-based index of the first extruder used in the print. Same as initial_tool."
+  },
+  "initial_no_support_extruder": {
+   "type": "coInt",
+   "label": "Initial no support extruder",
+   "tooltip": "Zero-based index of the first extruder used for printing without support. Same as initial_no_support_tool."
+  },
+  "initial_tool": {
+   "type": "coInt",
+   "label": "Initial tool",
+   "tooltip": "Zero-based index of the first extruder used in the print. Same as initial_extruder."
+  },
+  "is_extruder_used": {
+   "type": "coBools",
+   "label": "Is extruder used?",
+   "tooltip": "Vector of booleans stating whether a given extruder is used in the print."
+  },
+  "num_extruders": {
+   "type": "coInt",
+   "label": "Number of extruders",
+   "tooltip": "Total number of extruders, regardless of whether they are used in the current print."
+  }
+ },
+ "statistics": {
+  "extruded_volume": {
+   "type": "coFloats",
+   "label": "Volume per extruder",
+   "tooltip": "Total filament volume extruded per extruder during the entire print."
+  },
+  "extruded_volume_total": {
+   "type": "coFloat",
+   "label": "Total volume",
+   "tooltip": "Total volume of filament used during the entire print."
+  },
+  "extruded_weight": {
+   "type": "coFloats",
+   "label": "Weight per extruder",
+   "tooltip": "Weight per extruder extruded during the entire print. Calculated from filament_density value in Filament Settings."
+  },
+  "extruded_weight_total": {
+   "type": "coFloat",
+   "label": "Total weight",
+   "tooltip": "Total weight of the print. Calculated from filament_density value in Filament Settings."
+  },
+  "normal_print_time": {
+   "type": "coString",
+   "label": "Print time (normal mode)",
+   "tooltip": "Estimated print time when printed in normal mode (i.e. not in silent mode). Same as print_time."
+  },
+  "print_time": {
+   "type": "coString",
+   "label": "Print time (normal mode)",
+   "tooltip": "Estimated print time when printed in normal mode (i.e. not in silent mode). Same as normal_print_time."
+  },
+  "print_time_sec": {
+   "type": "coString",
+   "label": "Print time (seconds)",
+   "tooltip": "Total estimated print time in seconds. Replaced with actual value during post-processing."
+  },
+  "silent_print_time": {
+   "type": "coString",
+   "label": "Print time (silent mode)",
+   "tooltip": "Estimated print time when printed in silent mode."
+  },
+  "total_cost": {
+   "type": "coFloat",
+   "label": "Total cost",
+   "tooltip": "Total cost of all material used in the print. Calculated from filament_cost value in Filament Settings."
+  },
+  "total_layer_count": {
+   "type": "coInt",
+   "label": "Total layer count",
+   "tooltip": "Number of layers in the entire print."
+  },
+  "total_toolchanges": {
+   "type": "coInt",
+   "label": "Total tool changes",
+   "tooltip": "Number of tool changes during the print."
+  },
+  "total_weight": {
+   "type": "coFloat",
+   "label": "Total weight",
+   "tooltip": "Total weight of the print. Calculated from filament_density value in Filament Settings."
+  },
+  "total_wipe_tower_cost": {
+   "type": "coFloat",
+   "label": "Total wipe tower cost",
+   "tooltip": "Total cost of the material wasted on the wipe tower. Calculated from filament_cost value in Filament Settings."
+  },
+  "total_wipe_tower_filament": {
+   "type": "coFloat",
+   "label": "Wipe tower volume",
+   "tooltip": "Total filament volume extruded on the wipe tower."
+  },
+  "used_filament": {
+   "type": "coFloat",
+   "label": "Used filament",
+   "tooltip": "Total length of filament used in the print."
+  },
+  "used_filament_length": {
+   "type": "coString",
+   "label": "Filament length (meters)",
+   "tooltip": "Total filament length used in meters. Replaced with actual value during post-processing."
+  }
+ },
+ "objects": {
+  "input_filename": {
+   "type": "coString",
+   "label": "Full input filename",
+   "tooltip": "Source filename of the first object."
+  },
+  "input_filename_base": {
+   "type": "coString",
+   "label": "Input filename without extension",
+   "tooltip": "Source filename of the first object, without extension."
+  },
+  "num_instances": {
+   "type": "coInt",
+   "label": "Number of instances",
+   "tooltip": "Total number of object instances in the print, summed over all objects."
+  },
+  "num_objects": {
+   "type": "coInt",
+   "label": "Number of objects",
+   "tooltip": "Total number of objects in the print."
+  },
+  "plate_name": {
+   "type": "coString",
+   "label": "Plate name",
+   "tooltip": "Name of the plate sliced."
+  },
+  "scale": {
+   "type": "coStrings",
+   "label": "Scale per object",
+   "tooltip": "Contains a string with the information about what scaling was applied to the individual objects. Indexing of the objects is zero-based (first object has index 0).\nExample: 'x:100% y:50% z:100%'."
+  }
+ },
+ "dimensions": {
+  "first_layer_center_no_wipe_tower": {
+   "type": "coFloats",
+   "label": "First layer center without wipe tower",
+   "tooltip": "The vector has two elements: X and Y coordinate of the point. Values in mm."
+  },
+  "first_layer_height": {
+   "type": "coFloat",
+   "label": "First layer height",
+   "tooltip": "Height of the first layer."
+  },
+  "first_layer_print_convex_hull": {
+   "type": "coPoints",
+   "label": "First layer convex hull",
+   "tooltip": "Vector of points of the first layer convex hull. Each element has the following format:'[x, y]' (x and y are floating-point numbers in mm)."
+  },
+  "first_layer_print_max": {
+   "type": "coFloats",
+   "label": "Top-right corner of the first layer bounding box",
+   "tooltip": "The vector has two elements: X and Y coordinate of the point. Values in mm."
+  },
+  "first_layer_print_min": {
+   "type": "coFloats",
+   "label": "Bottom-left corner of the first layer bounding box",
+   "tooltip": "The vector has two elements: X and Y coordinate of the point. Values in mm."
+  },
+  "first_layer_print_size": {
+   "type": "coFloats",
+   "label": "Size of the first layer bounding box",
+   "tooltip": "The vector has two elements: X and Y dimension of the bounding box. Values in mm."
+  },
+  "print_bed_max": {
+   "type": "coFloats",
+   "label": "Top-right corner of print bed bounding box",
+   "tooltip": "The vector has two elements: X and Y coordinate of the point. Values in mm."
+  },
+  "print_bed_min": {
+   "type": "coFloats",
+   "label": "Bottom-left corner of print bed bounding box",
+   "tooltip": "The vector has two elements: X and Y coordinate of the point. Values in mm."
+  },
+  "print_bed_size": {
+   "type": "coFloats",
+   "label": "Size of the print bed bounding box",
+   "tooltip": "The vector has two elements: X and Y dimension of the bounding box. Values in mm."
+  }
+ },
+ "temperatures": {
+  "bed_temperature": {
+   "type": "coInts",
+   "label": "Bed temperature",
+   "tooltip": "Vector of bed temperatures for each extruder/filament."
+  },
+  "bed_temperature_initial_layer": {
+   "type": "coInts",
+   "label": "First layer bed temperature",
+   "tooltip": "Vector of first layer bed temperatures for each extruder/filament. Provides the same value as first_layer_bed_temperature."
+  },
+  "bed_temperature_initial_layer_single": {
+   "type": "coInt",
+   "label": "First layer bed temperature (initial extruder)",
+   "tooltip": "First layer bed temperature for the initial extruder. Same as bed_temperature_initial_layer[initial_extruder]"
+  },
+  "chamber_temperature": {
+   "type": "coInts",
+   "label": "Chamber temperature",
+   "tooltip": "Vector of chamber temperatures for each extruder/filament."
+  },
+  "first_layer_bed_temperature": {
+   "type": "coInts",
+   "label": "First layer bed temperature",
+   "tooltip": "Vector of first layer bed temperatures for each extruder/filament. Provides the same value as bed_temperature_initial_layer."
+  },
+  "first_layer_temperature": {
+   "type": "coInts",
+   "label": "First layer temperature",
+   "tooltip": "Vector of first layer temperatures for each extruder/filament."
+  },
+  "overall_chamber_temperature": {
+   "type": "coInt",
+   "label": "Overall chamber temperature",
+   "tooltip": "Overall chamber temperature. This value is the maximum chamber temperature of any extruder/filament used."
+  }
+ },
+ "timestamps": {
+  "day": {
+   "type": "coInt",
+   "label": "Day",
+   "tooltip": ""
+  },
+  "hour": {
+   "type": "coInt",
+   "label": "Hour",
+   "tooltip": ""
+  },
+  "minute": {
+   "type": "coInt",
+   "label": "Minute",
+   "tooltip": ""
+  },
+  "month": {
+   "type": "coInt",
+   "label": "Month",
+   "tooltip": ""
+  },
+  "second": {
+   "type": "coInt",
+   "label": "Second",
+   "tooltip": ""
+  },
+  "timestamp": {
+   "type": "coString",
+   "label": "Timestamp",
+   "tooltip": "String containing current time in yyyyMMdd-hhmmss format."
+  },
+  "year": {
+   "type": "coInt",
+   "label": "Year",
+   "tooltip": ""
+  }
+ },
+ "presets_other": {
+  "filament_preset": {
+   "type": "coString",
+   "label": "Filament preset name",
+   "tooltip": "Names of the filament presets used for slicing. The variable is a vector containing one name for each extruder."
+  },
+  "physical_printer_preset": {
+   "type": "coString",
+   "label": "Physical printer name",
+   "tooltip": "Name of the physical printer used for slicing."
+  },
+  "print_preset": {
+   "type": "coString",
+   "label": "Print preset name",
+   "tooltip": "Name of the print preset used for slicing."
+  },
+  "printer_preset": {
+   "type": "coString",
+   "label": "Printer preset name",
+   "tooltip": "Name of the printer preset used for slicing."
+  }
+ },
+ "specific": {
+  "change_filament_gcode": {
+   "type": "coString",
+   "label": "Change filament G-code",
+   "tooltip": "Processed filament change G-code inserted into a toolchange."
+  },
+  "curr_physical_extruder_id": {
+   "type": "coInt",
+   "label": "Current physical extruder",
+   "tooltip": "Zero-based physical extruder index that is active when the custom G-code runs."
+  },
+  "current_hotend": {
+   "type": "coInt",
+   "label": "Current hotend",
+   "tooltip": "Zero-based hotend index that is unloading."
+  },
+  "extrusion_role": {
+   "type": "coString",
+   "label": "Extrusion role",
+   "tooltip": "The new extrusion role/type that is going to be used\nPossible Values:\n[\"Perimeter\", \"ExternalPerimeter\", \"OverhangPerimeter\", \"InternalInfill\", \"SolidInfill\", \"TopSolidInfill\", \"BottomSurface\", \"BridgeInfill\", \"GapFill\", \"Ironing\", \"Skirt\", \"Brim\", \"SupportMaterial\", \"SupportMaterialInterface\", \"SupportTransition\", \"WipeTower\", \"Mixed\"]"
+  },
+  "fan_speed": {
+   "type": "coNone",
+   "label": "",
+   "tooltip": ""
+  },
+  "filament_cooling_before_tower": {
+   "type": "coFloats",
+   "label": "Cooling before tower",
+   "tooltip": "Per-filament cooling distance before the prime tower."
+  },
+  "filament_end_gcode": {
+   "type": "coString",
+   "label": "Filament end G-code",
+   "tooltip": "Processed filament end G-code inserted into a toolchange."
+  },
+  "filament_extruder_id": {
+   "type": "coInt",
+   "label": "Filament extruder ID",
+   "tooltip": "The current extruder ID. The same as current_extruder."
+  },
+  "filament_start_gcode": {
+   "type": "coString",
+   "label": "Filament start G-code",
+   "tooltip": "Processed filament start G-code inserted into a toolchange."
+  },
+  "filament_tower_interface_print_temp": {
+   "type": "coInt",
+   "label": "Tower interface print temperature",
+   "tooltip": "Nozzle temperature used while printing the prime-tower interface."
+  },
+  "filament_tower_interface_purge_volume": {
+   "type": "coFloat",
+   "label": "Tower interface purge volume",
+   "tooltip": "Extra purge volume used for the prime-tower interface."
+  },
+  "first_flush_volume": {
+   "type": "coFloat",
+   "label": "First flush volume",
+   "tooltip": "The first flush volume."
+  },
+  "first_layer_temperature": {
+   "type": "coInts",
+   "label": "First layer temperature",
+   "tooltip": "Per-extruder first-layer nozzle temperature override for this filament start."
+  },
+  "flush_length": {
+   "type": "coFloat",
+   "label": "Flush length",
+   "tooltip": "Total length of filament to purge during this toolchange."
+  },
+  "flush_length_1": {
+   "type": "coFloat",
+   "label": "Flush Length 1",
+   "tooltip": "The first flush length."
+  },
+  "flush_length_2": {
+   "type": "coFloat",
+   "label": "Flush Length 2",
+   "tooltip": "The second flush length."
+  },
+  "flush_length_3": {
+   "type": "coFloat",
+   "label": "Flush Length 3",
+   "tooltip": "The third flush length."
+  },
+  "flush_length_4": {
+   "type": "coFloat",
+   "label": "Flush Length 4",
+   "tooltip": "The fourth flush length."
+  },
+  "flush_temperatures": {
+   "type": "coInts",
+   "label": "Flush temperatures",
+   "tooltip": "Per-filament nozzle temperature used while purging."
+  },
+  "flush_volumetric_speeds": {
+   "type": "coFloats",
+   "label": "Flush volumetric speeds",
+   "tooltip": "Per-filament volumetric speed used while purging."
+  },
+  "has_timelapse_safe_pos": {
+   "type": "coBool",
+   "label": "Has timelapse safe position",
+   "tooltip": "True when a safe timelapse position was found for this layer."
+  },
+  "is_prime_tower_interface": {
+   "type": "coBool",
+   "label": "Prime tower interface",
+   "tooltip": "True when this toolchange is printing the prime-tower interface."
+  },
+  "last_extrusion_role": {
+   "type": "coString",
+   "label": "Last extrusion role",
+   "tooltip": "The previously used extrusion role/type\nPossible Values:\nPossible Values:\n[\"Perimeter\", \"ExternalPerimeter\", \"OverhangPerimeter\", \"InternalInfill\", \"SolidInfill\", \"TopSolidInfill\", \"BottomSurface\", \"BridgeInfill\", \"GapFill\", \"Ironing\", \"Skirt\", \"Brim\", \"SupportMaterial\", \"SupportMaterialInterface\", \"SupportTransition\", \"WipeTower\", \"Mixed\"]"
+  },
+  "layer_num": {
+   "type": "coInt",
+   "label": "Layer number",
+   "tooltip": "Index of the current layer. One-based (i.e. first layer is number 1)."
+  },
+  "layer_z": {
+   "type": "coFloat",
+   "label": "Layer Z",
+   "tooltip": "Height of the current layer above the print bed, measured to the top of the layer."
+  },
+  "long_retraction_when_cut": {
+   "type": "coBool",
+   "label": "Long retraction when cut",
+   "tooltip": "True when a long retraction is used for a filament cut."
+  },
+  "max_layer_z": {
+   "type": "coFloat",
+   "label": "Maximal layer Z",
+   "tooltip": "Height of the last layer above the print bed."
+  },
+  "most_used_physical_extruder_id": {
+   "type": "coInt",
+   "label": "Most used physical extruder",
+   "tooltip": "Zero-based physical extruder index used for most of this layer."
+  },
+  "new_filament_e_feedrate": {
+   "type": "coInt",
+   "label": "New filament e feedrate",
+   "tooltip": "The new filament extruder feedrate."
+  },
+  "new_filament_temp": {
+   "type": "coInt",
+   "label": "New filament temp",
+   "tooltip": "The new filament temp."
+  },
+  "new_retract_length": {
+   "type": "coFloat",
+   "label": "New retract length",
+   "tooltip": "The retraction lenght of the new filament."
+  },
+  "new_retract_length_toolchange": {
+   "type": "coFloat",
+   "label": "New retract length toolchange",
+   "tooltip": "The toolchange retraction length of the new filament."
+  },
+  "next_extruder": {
+   "type": "coInt",
+   "label": "Next extruder",
+   "tooltip": "Index of the extruder that is being loaded. The index is zero based (first extruder has index 0)."
+  },
+  "next_hotend": {
+   "type": "coInt",
+   "label": "Next hotend",
+   "tooltip": "Zero-based hotend index that is loading."
+  },
+  "nozzle_temperature": {
+   "type": "coInts",
+   "label": "Nozzle temperature",
+   "tooltip": "Per-extruder nozzle temperature override for this filament start."
+  },
+  "nozzle_temperature_initial_layer": {
+   "type": "coInts",
+   "label": "Nozzle temperature initial layer",
+   "tooltip": "Per-extruder initial-layer nozzle temperature override for this filament start."
+  },
+  "old_filament_e_feedrate": {
+   "type": "coInt",
+   "label": "Old filament e feedrate",
+   "tooltip": "The old filament extruder feedrate."
+  },
+  "old_filament_temp": {
+   "type": "coInt",
+   "label": "Old filament temp",
+   "tooltip": "The old filament temp."
+  },
+  "old_retract_length": {
+   "type": "coFloat",
+   "label": "Old retract length",
+   "tooltip": "The retraction length of the previous filament."
+  },
+  "old_retract_length_toolchange": {
+   "type": "coFloat",
+   "label": "Old retract length toolchange",
+   "tooltip": "The toolchange retraction length of the previous filament."
+  },
+  "outer_wall_volumetric_speed": {
+   "type": "coFloat",
+   "label": "Outer wall volumetric speed",
+   "tooltip": "Outer-wall volumetric speed of the filament being loaded."
+  },
+  "previous_extruder": {
+   "type": "coInt",
+   "label": "Previous extruder",
+   "tooltip": "Index of the extruder that is being unloaded. The index is zero based (first extruder has index 0)."
+  },
+  "relative_e_axis": {
+   "type": "coBool",
+   "label": "Relative e-axis",
+   "tooltip": "Indicates if relative positioning is being used."
+  },
+  "retraction_distance_when_cut": {
+   "type": "coFloat",
+   "label": "Retraction distance when cut",
+   "tooltip": "Retraction length used when the filament is cut."
+  },
+  "second_flush_volume": {
+   "type": "coFloat",
+   "label": "Second flush volume",
+   "tooltip": "The second flush volume."
+  },
+  "temperature": {
+   "type": "coInts",
+   "label": "Temperature",
+   "tooltip": "Per-extruder nozzle temperature override for this filament start."
+  },
+  "timelapse_pos_x": {
+   "type": "coInt",
+   "label": "Timelapse position X",
+   "tooltip": "X coordinate picked for the timelapse photo, in scaled coordinates."
+  },
+  "timelapse_pos_y": {
+   "type": "coInt",
+   "label": "Timelapse position Y",
+   "tooltip": "Y coordinate picked for the timelapse photo, in scaled coordinates."
+  },
+  "toolchange_count": {
+   "type": "coInt",
+   "label": "Toolchange count",
+   "tooltip": "The number of toolchanges throught the print."
+  },
+  "toolchange_z": {
+   "type": "coFloat",
+   "label": "Toolchange Z",
+   "tooltip": "Z height at which the filament change runs."
+  },
+  "travel_point_1_x": {
+   "type": "coFloat",
+   "label": "Travel point 1 X",
+   "tooltip": "The travel point 1 X."
+  },
+  "travel_point_1_y": {
+   "type": "coFloat",
+   "label": "Travel point 1 Y",
+   "tooltip": "The travel point 1 Y."
+  },
+  "travel_point_2_x": {
+   "type": "coFloat",
+   "label": "Travel point 2 X",
+   "tooltip": "The travel point 2 X."
+  },
+  "travel_point_2_y": {
+   "type": "coFloat",
+   "label": "Travel point 2 Y",
+   "tooltip": "The travel point 2 Y."
+  },
+  "travel_point_3_x": {
+   "type": "coFloat",
+   "label": "Travel point 3 X",
+   "tooltip": "The travel point 3 X."
+  },
+  "travel_point_3_y": {
+   "type": "coFloat",
+   "label": "Travel point 3 Y",
+   "tooltip": "The travel point 3 Y."
+  },
+  "wipe_avoid_perimeter": {
+   "type": "coBool",
+   "label": "Wipe avoid perimeter",
+   "tooltip": "True when the travel after a toolchange should avoid perimeters."
+  },
+  "wipe_avoid_pos_x": {
+   "type": "coFloat",
+   "label": "Wipe avoid position X",
+   "tooltip": "X coordinate used when routing the post-toolchange travel around the model."
+  },
+  "x_after_toolchange": {
+   "type": "coFloat",
+   "label": "X after toolchange",
+   "tooltip": "The X pos after toolchange."
+  },
+  "y_after_toolchange": {
+   "type": "coFloat",
+   "label": "Y after toolchange",
+   "tooltip": "The Y pos after toolchange."
+  },
+  "z_after_toolchange": {
+   "type": "coFloat",
+   "label": "Z after toolchange",
+   "tooltip": "The Z pos after toolchange."
+  }
+ },
+ "specific_by_gcode": {
+  "file_start_gcode": [],
+  "machine_start_gcode": [],
+  "machine_end_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "filament_extruder_id"
+  ],
+  "before_layer_change_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z"
+  ],
+  "layer_change_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "most_used_physical_extruder_id"
+  ],
+  "timelapse_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "most_used_physical_extruder_id",
+   "curr_physical_extruder_id",
+   "timelapse_pos_x",
+   "timelapse_pos_y",
+   "has_timelapse_safe_pos"
+  ],
+  "wrapping_detection_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "most_used_physical_extruder_id",
+   "curr_physical_extruder_id"
+  ],
+  "change_filament_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "next_extruder",
+   "previous_extruder",
+   "fan_speed",
+   "first_flush_volume",
+   "flush_length",
+   "flush_length_1",
+   "flush_length_2",
+   "flush_length_3",
+   "flush_length_4",
+   "flush_temperatures",
+   "flush_volumetric_speeds",
+   "filament_cooling_before_tower",
+   "new_filament_e_feedrate",
+   "new_filament_temp",
+   "new_retract_length",
+   "new_retract_length_toolchange",
+   "old_filament_e_feedrate",
+   "old_filament_temp",
+   "old_retract_length",
+   "old_retract_length_toolchange",
+   "relative_e_axis",
+   "second_flush_volume",
+   "toolchange_count",
+   "toolchange_z",
+   "current_hotend",
+   "next_hotend",
+   "outer_wall_volumetric_speed",
+   "wipe_avoid_perimeter",
+   "wipe_avoid_pos_x",
+   "is_prime_tower_interface",
+   "filament_tower_interface_purge_volume",
+   "filament_tower_interface_print_temp",
+   "temperature",
+   "first_layer_temperature",
+   "nozzle_temperature",
+   "nozzle_temperature_initial_layer",
+   "travel_point_1_x",
+   "travel_point_1_y",
+   "travel_point_2_x",
+   "travel_point_2_y",
+   "travel_point_3_x",
+   "travel_point_3_y",
+   "x_after_toolchange",
+   "y_after_toolchange",
+   "z_after_toolchange"
+  ],
+  "change_extrusion_role_gcode": [
+   "layer_num",
+   "layer_z",
+   "extrusion_role",
+   "last_extrusion_role"
+  ],
+  "filament_change_extrusion_role_gcode": [
+   "layer_num",
+   "layer_z",
+   "extrusion_role",
+   "last_extrusion_role"
+  ],
+  "process_change_extrusion_role_gcode": [
+   "layer_num",
+   "layer_z",
+   "extrusion_role",
+   "last_extrusion_role"
+  ],
+  "printing_by_object_gcode": [],
+  "machine_pause_gcode": [],
+  "template_custom_gcode": [],
+  "filament_start_gcode": [
+   "filament_extruder_id",
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "retraction_distance_when_cut",
+   "long_retraction_when_cut",
+   "temperature",
+   "nozzle_temperature",
+   "first_layer_temperature",
+   "nozzle_temperature_initial_layer"
+  ],
+  "tcr_rotated_gcode": [
+   "filament_end_gcode",
+   "change_filament_gcode",
+   "filament_start_gcode"
+  ],
+  "filament_end_gcode": [
+   "layer_num",
+   "layer_z",
+   "max_layer_z",
+   "filament_extruder_id"
+  ]
+ }
+}

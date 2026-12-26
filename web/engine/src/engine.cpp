@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -90,7 +91,7 @@ struct Snapshot
     std::vector<PlateOwn>    plate_own;
     int                      plate = 0;
     std::string              printer, print, filament;
-    std::vector<std::string> filament_presets;
+    std::vector<std::string> filament_presets, filament_parents;
     DynamicPrintConfig       printer_cfg, print_cfg, filament_cfg, project_cfg;
 };
 
@@ -353,7 +354,7 @@ private:
     }
 
     // A new object: dropped on the bed; moved to the plate centre when it brings no position of its own.
-    void finish_new_objects(const ModelObjectPtrs& objs, bool center)
+    void finish_new_objects(const ModelObjectPtrs& objs, bool center, bool sunk = false) // sunk: a model may stay sunk into the plate
     {
         const BoundingBoxf bed = bed_box();
         for (ModelObject* o : objs) {
@@ -364,11 +365,20 @@ private:
                 o->center_around_origin();
                 for (ModelInstance* i : o->instances) i->set_offset(Vec3d(bed.center().x(), bed.center().y(), i->get_offset(Z)));
             }
-            o->ensure_on_bed();
+            o->ensure_on_bed(sunk);
             for (ModelInstance* i : o->instances) m_plate_of[i->id().id] = m_plate;
         }
         touch();
     }
+
+    // Puts one copy on the plate by itself, as the program does after moving and turning it (GLCanvas3D::do_rotate).
+    // before: its lowest point until now; what was sunk into the plate stays sunk.
+    static void put_down(ModelObject* o, size_t copy, double before = 0.)
+    {
+        const double z = o->get_instance_min_z(copy);
+        if (o->instances[copy]->auto_drop && z != 0. && (before >= SINKING_Z_THRESHOLD || z > SINKING_Z_THRESHOLD)) o->translate_instance(copy, Vec3d(0, 0, -z));
+    }
+    static void put_down_all(ModelObject* o) { for (size_t k = 0; k < o->instances.size(); ++k) put_down(o, k); }
 
     PresetCollection& collection(const std::string& scope)
     {
@@ -376,6 +386,17 @@ private:
         if (scope == "filament") return m_bundle.filaments;
         if (scope == "printer") return m_bundle.printers;
         fail("Unknown preset kind: " + scope);
+    }
+
+    // The options read a number as far as they understand it: "1e3" became 1 where whole numbers are asked for.
+    static bool only_numbers(ConfigOptionType type, const std::string& text)
+    {
+        static const std::regex whole(R"(\s*([+-]?\d+(\.\d*)?\s*%?|nil)?\s*)"), any(R"(\s*([+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*%?|nil)?\s*)");
+        const auto t = ConfigOptionType(type & ~coVectorType);
+        if (t != coInt && t != coFloat && t != coPercent && t != coFloatOrPercent) return true;
+        std::vector<std::string> items;
+        boost::split(items, text, boost::is_any_of(","));
+        return std::all_of(items.begin(), items.end(), [t](const std::string& s) { return std::regex_match(s, t == coInt ? whole : any); });
     }
 
     static void set_option(ConfigBase& cfg, const std::string& key, const json& value, int index)
@@ -394,6 +415,8 @@ private:
                 text += v.is_string() ? v.get<std::string>() : v.is_boolean() ? (v.get<bool>() ? "1" : "0") : v.dump();
             }
         } else fail("Unsupported value for " + key);
+
+        if (!only_numbers(def->type, text)) fail("Invalid value for " + key + ": " + text);
 
         ConfigOption* opt = cfg.optptr(key, true);
         if (index >= 0 && opt && opt->is_vector()) {
@@ -727,8 +750,14 @@ private:
         json                      info    = {{"project", false}};
 
         LoadStrategy strategy = LoadStrategy::LoadModel | LoadStrategy::LoadConfig | LoadStrategy::AddDefaultInstances;
-        Model        loaded   = Model::read_from_file(path, &config, &subst, strategy, &plates, &project_presets, &own_3mf, &version);
+        Model        loaded;
         NoBackup     cleanup{loaded};
+        if (boost::iends_with(path, ".3mf")) { // as Model::read_from_file(), which leaves the temporary folder to that thread when a file is broken
+            if (!load_bbs_3mf(path.c_str(), &config, &subst, &loaded, &plates, &project_presets, &own_3mf, nullptr, &version, nullptr, strategy)) fail("Loading of a model file failed.");
+            for (ModelObject* o : loaded.objects) o->input_file = path;
+            loaded.add_default_instances();
+            for (auto& [_, gcode] : loaded.plates_custom_gcodes) CustomGCode::check_mode_for_custom_gcode_per_print_z(gcode);
+        } else loaded = Model::read_from_file(path, &config, &subst, strategy, &plates, &project_presets, &own_3mf, &version);
         if (loaded.objects.empty()) fail("no_model_in_file");
 
         const auto* plate_type = config.option<ConfigOptionEnum<BedType>>("curr_bed_type");
@@ -776,7 +805,7 @@ private:
             m_plate_names.resize(first + count);
             m_plate_own.resize(first + count);
             for (int p = 0; p < count; ++p) m_plate_names[first + p] = plates[p]->plate_name;
-        }
+        } else if (is_project && fresh && !plates.empty()) m_plate_names[0] = plates[0]->plate_name;
         if (is_project)
             for (int p = 0; p < count && p < int(plates.size()); ++p) {
                 PlateOwn& own = m_plate_own[first + p];
@@ -801,7 +830,7 @@ private:
             ModelObject* o   = m_model.add_object(*src);
             if (o->name.empty() || !has_positions) o->name = boost::filesystem::path(name).stem().string();
             if (unit != 1.0) o->scale(unit);
-            finish_new_objects({o}, !has_positions);
+            finish_new_objects({o}, !has_positions, is_project);
             for (size_t ii = 0; ii < o->instances.size(); ++ii) {
                 int p = 0;
                 const json known = a.value("plates_of", json::array()); // the page knows it for the job it kept, also beside a plate
@@ -879,12 +908,18 @@ private:
 
     json transform(const json& a)
     {
-        ModelObject* o = find_object(a.at("object"));
+        ModelObject*        o = find_object(a.at("object"));
+        std::vector<double> before;
+        for (size_t k = 0; k < o->instances.size(); ++k) before.push_back(o->get_instance_min_z(k));
+        std::vector<size_t> changed; // copies
         if (a.contains("volume")) {
             ModelVolume* v = find_volume(o, a["volume"]);
             v->set_transformation(matrix_from(a.at("matrix")));
+            for (size_t k = 0; k < before.size(); ++k) changed.push_back(k);
         } else {
             ModelInstance* i = find_instance(o, a.at("instance"));
+            changed.push_back(std::find(o->instances.begin(), o->instances.end(), i) - o->instances.begin());
+            if (!a.contains("matrix") && !a.contains("offset") && !a.contains("rotation") && !a.contains("scale") && !a.contains("mirror")) before[changed[0]] = 0; // nothing but "drop"
             if (a.contains("matrix")) i->set_transformation(Geometry::Transformation(matrix_from(a["matrix"])));
             if (a.contains("offset")) i->set_offset(to_vec3(a["offset"]));
             if (a.contains("rotation")) i->set_rotation(to_vec3(a["rotation"]));
@@ -894,7 +929,7 @@ private:
             if (a.contains("plate")) { const int from = plate_of(i); m_plate_of[i->id().id] = a["plate"]; forget_empty_plate(from); }
         }
         o->invalidate_bounding_box();
-        if (a.value("drop", true)) o->ensure_on_bed();
+        if (a.value("drop", true)) for (size_t k : changed) put_down(o, k, before[k]);
         touch();
         return object_json(o);
     }
@@ -926,7 +961,7 @@ private:
         }
         for (ModelObject* p : parts) {
             for (ModelInstance* i : p->instances) m_plate_of[i->id().id] = plate;
-            p->ensure_on_bed();
+            put_down_all(p);
         }
         m_model.delete_object(o);
         touch();
@@ -952,7 +987,7 @@ private:
         double shift = 0;
         for (ModelObject* src : made) {
             ModelObject* n = m_model.add_object(*src);
-            n->ensure_on_bed();
+            put_down_all(n);
             for (ModelInstance* i : n->instances) {
                 m_plate_of[i->id().id] = plate;
                 if (shift > 0) i->set_offset(X, i->get_offset(X) + shift); // side by side, not stacked
@@ -971,28 +1006,27 @@ private:
         ModelObject* o = find_object(a.at("object"));
         for (ModelInstance* i : o->instances) orientation::orient(i);
         o->invalidate_bounding_box();
-        o->ensure_on_bed();
+        put_down_all(o);
         touch();
         return object_json(o);
     }
 
-    // Lay the model on the face the user picked (normal in plate coordinates).
+    // Lay the model on the face the user picked (normal in plate coordinates). The other copies follow, each with its own
+    // turn on the plate (Selection::synchronize_unselected_instances).
     json lay_flat(const json& a)
     {
         ModelObject*   o = find_object(a.at("object"));
         ModelInstance* i = find_instance(o, a.at("instance"));
         const Vec3d    n = to_vec3(a.at("normal")).normalized();
         const Eigen::Quaterniond q  = Eigen::Quaterniond::FromTwoVectors(n, -Vec3d::UnitZ());
-        const Vec3d              at = i->get_offset();
-        Transform3d              t  = i->get_matrix();
-        t.translation() = Vec3d::Zero();
-        Transform3d r = Transform3d::Identity();
-        r.rotate(q);
-        t = r * t;
-        t.translation() = at;
-        i->set_transformation(Geometry::Transformation(t));
+        const Matrix3d           old = i->get_matrix().linear(), turn = old.inverse() * q.toRotationMatrix() * old;
+        for (ModelInstance* c : o->instances) {
+            Transform3d t = c->get_matrix();
+            t.linear() = c->get_matrix().linear() * turn;
+            c->set_transformation(Geometry::Transformation(t));
+        }
         o->invalidate_bounding_box();
-        o->ensure_on_bed();
+        put_down_all(o);
         touch();
         return object_json(o);
     }
@@ -1457,15 +1491,18 @@ private:
             const double rho = e < m_result.filament_densities.size() ? m_result.filament_densities[e] : 1.24;
             const double price = e < m_result.filament_costs.size() ? m_result.filament_costs[e] : 0.;
             const double m = 0.001 * vol / (PI * sqr(0.5 * d)), g = vol * rho * 0.001;
-            filaments.push_back({{"extruder", e}, {"m", m}, {"g", g}, {"cost", g * price * 0.001}});
+            const auto   part = [&, e = e, vol = vol](const std::map<size_t, double>& volumes) { const auto it = volumes.find(e); const double share = it == volumes.end() || vol <= 0 ? 0. : it->second / vol; return json::array({m * share, g * share}); };
+            filaments.push_back({{"extruder", e}, {"m", m}, {"g", g}, {"cost", g * price * 0.001}, {"model", part(st.model_volumes_per_extruder)}, {"support", part(st.support_volumes_per_extruder)},
+                                 {"flush", part(st.flush_per_filament)}, {"tower", part(st.wipe_tower_volumes_per_extruder)}});
             grams += g; meters += m; cost += g * price * 0.001;
         }
+        cost += m_print->config().time_cost.getFloat() * st.modes[0].time / 3600.; // the printer costs, too (GCode.cpp update_print_estimated_stats)
         size_t layers = 0;
         for (const PrintObject* o : m_print->objects()) layers = std::max(layers, o->total_layer_count());
         boost::system::error_code ec;
         return {{"done", true}, {"time", st.modes[0].time}, {"prepare_time", st.modes[0].prepare_time}, {"grams", grams}, {"meters", meters},
                 {"cost", cost}, {"filaments", filaments}, {"roles", roles}, {"types", types}, {"layers", layers},
-                {"filament_changes", st.total_filament_changes}, {"moves", m_result.moves.size()}, {"supports", m_print->is_support_used()},
+                {"filament_changes", st.total_filament_changes}, {"extruder_changes", st.total_extruder_changes}, {"moves", m_result.moves.size()}, {"supports", m_print->is_support_used()},
                 {"wipe_tower", m_print->has_wipe_tower()}, {"warnings", m_warnings}, {"gcode", m_gcode_path},
                 {"gcode_size", double(boost::filesystem::file_size(m_gcode_path, ec))},
                 {"outside", m_result.toolpath_outside}, {"file_name", boost::filesystem::path(m_print->output_filename("")).filename().string()}, {"total_weight", ps.total_weight}};
@@ -1616,6 +1653,7 @@ private:
         s.print    = m_bundle.prints.get_selected_preset_name();
         s.filament = m_bundle.filaments.get_selected_preset_name();
         s.filament_presets = m_bundle.filament_presets;
+        for (const std::string& f : s.filament_presets) { const Preset* p = m_bundle.filaments.find_preset(f); s.filament_parents.push_back(p ? p->inherits() : ""); }
         s.printer_cfg  = m_bundle.printers.get_edited_preset().config;
         s.print_cfg    = m_bundle.prints.get_edited_preset().config;
         s.filament_cfg = m_bundle.filaments.get_edited_preset().config;
@@ -1625,13 +1663,21 @@ private:
     void restore(const Snapshot& s)
     {
         m_model = s.model; m_plate_of = s.plate_of; m_plate_names = s.plate_names; m_plate_own = s.plate_own; m_plate = s.plate;
-        m_bundle.printers.select_preset_by_name(s.printer, true);
-        m_bundle.prints.select_preset_by_name(s.print, true);
-        m_bundle.filaments.select_preset_by_name(s.filament, true);
-        m_bundle.printers.get_edited_preset().config  = s.printer_cfg;
-        m_bundle.prints.get_edited_preset().config    = s.print_cfg;
-        m_bundle.filaments.get_edited_preset().config = s.filament_cfg;
+        // A preset that was deleted since: its parent, or the one that is chosen now, with the values of that time.
+        const auto known  = [](PresetCollection& c, const std::string& name, const std::string& parent) { return c.find_preset(name) ? name : c.find_preset(parent) ? parent : c.get_selected_preset_name(); };
+        const auto select = [&known](PresetCollection& c, const std::string& name, DynamicPrintConfig config, const char* id) {
+            const std::string now = known(c, name, Preset::inherits(config));
+            c.select_preset_by_name(now, true);
+            if (now != name)
+                for (const char* key : {"inherits", id})
+                    if (const ConfigOption* own = c.get_selected_preset().config.option(key)) config.set_key_value(key, own->clone()); else config.erase(key);
+            c.get_edited_preset().config = std::move(config);
+        };
+        select(m_bundle.printers, s.printer, s.printer_cfg, "printer_settings_id");
+        select(m_bundle.prints, s.print, s.print_cfg, "print_settings_id");
+        select(m_bundle.filaments, s.filament, s.filament_cfg, "filament_settings_id");
         m_bundle.filament_presets = s.filament_presets;
+        for (size_t i = 0; i < s.filament_presets.size(); ++i) m_bundle.filament_presets[i] = known(m_bundle.filaments, s.filament_presets[i], s.filament_parents[i]);
         m_bundle.project_config   = s.project_cfg;
         m_bundle.update_compatible(PresetSelectCompatibleType::Never);
         for (PresetCollection* c : {(PresetCollection*) &m_bundle.printers, (PresetCollection*) &m_bundle.prints, (PresetCollection*) &m_bundle.filaments})
@@ -1795,7 +1841,7 @@ private:
         };
         c["duplicate"] = [this](const json& a) {
             ModelObject*   o     = find_object(a.at("object"));
-            const int      n     = std::clamp(a.value("count", 1), 1, 200);
+            const int      n     = std::clamp(a.value("count", 1), 1, 1000);
             ModelInstance* first = a.contains("instance") ? find_instance(o, a["instance"]) : o->instances.front();
             const int      plate = plate_of(first);
             const double   step  = o->instance_bounding_box(0).size().x() + 5.;

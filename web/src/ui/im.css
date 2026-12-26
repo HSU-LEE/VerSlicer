@@ -1,0 +1,66 @@
+/* The panels on the 3D view (im.js). */
+.vs-im { display: grid; grid-template-columns: max-content max-content max-content; gap: 10px 12px; align-items: center; justify-content: start; width: max-content; max-width: 100%; padding: 13px 20px 12px; border-radius: 0 0 3px 3px; background: var(--vs-im-bg); color: var(--vs-im-text); font: var(--vs-im-font); user-select: none; -webkit-user-select: none; }
+.vs-im-tight { row-gap: 6px; }
+.vs-im > * { grid-column: 1 / -1; }
+.vs-im-row { display: flex; align-items: center; gap: 12px; }
+.vs-im-line { height: 1px; margin: 0 -10px; background: var(--vs-im-line); }
+.vs-im-slide { display: grid; grid-template-columns: subgrid; align-items: center; }
+.vs-im-box { display: flex; align-items: center; gap: 6px; }
+.vs-im-table { display: grid; gap: 6px 7px; align-items: center; }
+.vs-im-cell { display: flex; align-items: center; justify-content: center; min-height: 21px; }
+.vs-im-left { justify-content: flex-start; }
+.vs-im-x { color: var(--vs-x); } .vs-im-y { color: var(--vs-y); } .vs-im-z { color: var(--vs-z); }
+.vs-im-number { height: 21px; padding: 0 4px; border: 1px solid var(--vs-im-border); border-radius: 2px; background: none; color: inherit; font: inherit; cursor: ew-resize; }
+.vs-im-number:hover:not(:disabled) { background: var(--vs-im-input-hover); }
+.vs-im-number:focus { cursor: text; background: none; border-color: var(--vs-brand); outline: none; user-select: text; -webkit-user-select: text; }
+.vs-im-slider { --edge: 7px; position: relative; display: block; height: 21px; }
+.vs-im-slider::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: var(--vs-im-track); }
+.vs-im-fill { position: absolute; left: 0; top: 9px; height: 2px; width: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--at)); background: var(--vs-legacy-teal); }
+.vs-im-thumb { position: absolute; top: 12px; left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--at)); width: 12px; height: 10px; margin-left: -6px; background: var(--vs-legacy-teal); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.vs-im-slider input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.vs-im-slider:has(:focus-visible) { outline: 2px solid var(--vs-brand); outline-offset: 1px; }
+.vs-im-slider:has(:disabled) { opacity: .4; }
+.vs-im-check { display: inline-flex; align-items: center; gap: 4px; min-height: 21px; position: relative; cursor: default; }
+.vs-im-check input { position: absolute; left: 0; width: 16px; height: 16px; margin: 0; opacity: 0; }
+.vs-im-tick { flex: none; display: block; width: 16px; height: 16px; border: 1px solid var(--vs-im-border); border-radius: 2px; }
+.vs-im-tick svg { display: block; margin: -1px; fill: none; stroke: none; stroke-width: 2.4; }
+.vs-im-check:hover :enabled + .vs-im-tick { background: var(--vs-im-input-hover); }
+.vs-im-check :checked + .vs-im-tick, .vs-im-check:hover :checked + .vs-im-tick { background: var(--vs-legacy-teal); border-color: var(--vs-legacy-teal); }
+.vs-im-check :checked + .vs-im-tick svg { stroke: #FFFFFF; }
+.vs-im-check :focus-visible + .vs-im-tick { outline: 2px solid var(--vs-brand); outline-offset: 1px; }
+.vs-im-check:has(:disabled) { opacity: .4; }
+.vs-im-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 23px; padding: 0 5px; border: 1px solid var(--vs-im-border); border-radius: 2px; background: var(--vs-im-btn); white-space: nowrap; }
+.vs-im-button:hover:not(:disabled) { background: var(--vs-im-hover); }
+.vs-im-button:active:not(:disabled) { background: var(--vs-im-active); }
+.vs-im-button:disabled { opacity: .4; }
+.vs-im-primary { background: var(--vs-brand); border-color: var(--vs-brand); color: #FFFFFF; }
+.vs-im-primary:hover:not(:disabled) { background: var(--vs-brand-hover); }
+[data-theme="dark"] .vs-im-primary:hover:not(:disabled) { background: #FF9F5A; }
+.vs-im-icon { display: inline-flex; } .vs-im-icon:disabled { opacity: .4; }
+.vs-im-combo { display: inline-flex; align-items: center; height: 21px; padding: 0 5px 0 0; border: 1px solid var(--vs-im-border); background: none; }
+.vs-im-combo:focus-visible { border-color: var(--vs-brand); outline: 1px solid var(--vs-brand); outline-offset: 0; }
+.vs-im-arrow { flex: none; align-self: stretch; width: 20px; margin-right: 5px; background: var(--vs-im-hover); display: grid; place-items: center; }
+.vs-im-arrow::before { content: ""; width: 10px; height: 4px; border: 1px solid currentColor; border-width: 0 0 1.2px; border-radius: 0 0 50% 50%; }
+.vs-im-combo:disabled { opacity: .4; }
+.vs-im-list { color: var(--vs-im-text); font: var(--vs-im-font); background: var(--vs-im-bg); padding: 7px 4px; margin-top: -6px; }
+.vs-im-list::after { border-color: var(--vs-im-border); }
+.vs-im-list .vs-list-row { height: 21px; padding: 0; }
+.vs-im-list .vs-list-row::before { inset: 0; border: 0; }
+.vs-im-list .vs-list-row[aria-selected="true"]::before { background: var(--vs-im-chosen); }
+.vs-im-list .vs-list-row.vs-active:not([aria-selected="true"])::before { background: var(--vs-im-hover); }
+.vs-im-list .vs-list-check { display: none; }
+.vs-im-tools { display: flex; gap: 8px; }
+.vs-im-tool { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 3px; }
+.vs-im-tool:hover:not(:disabled) { background: rgba(153, 153, 153, .2); }
+.vs-im-tool[aria-checked="true"] { background: rgba(0, 150, 135, .25); border-color: #FF8F4A; }
+.vs-im-tool:disabled { opacity: .4; }
+.vs-im-tabs .vs-im-tool { width: auto; padding: 0 8px; }
+.vs-im-help { position: relative; display: block; flex: none; width: 19px; height: 25px; overflow: hidden; }
+.vs-im-help .vs-icon { position: absolute; left: 0; top: 0; }
+.vs-im-help .vs-icon + .vs-icon, .vs-im-help:is(:hover, :focus-visible) .vs-icon:first-child { opacity: 0; }
+.vs-im-help:is(:hover, :focus-visible) .vs-icon + .vs-icon { opacity: 1; }
+.vs-im-keys { display: grid; grid-template-columns: max-content max-content; gap: 4px 25px; }
+.vs-im-keys > :nth-child(odd) { color: #ACACAC; }
+.vs-im-unit { white-space: nowrap; }
+.vs-im-list.vs-sheet { margin-top: 0; }
+.vs-im-list.vs-sheet .vs-list-row { height: 44px; padding: 0 16px; }

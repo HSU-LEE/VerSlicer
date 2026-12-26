@@ -1,0 +1,3 @@
+/* smart/, role K. Classes start with vs-smart-; colours and sizes are tokens of ui/tokens.css. */
+.vs-smart-result .vs-dialog-body { min-width: 320px; font: var(--vs-body-13); }
+.vs-smart-result .vs-dialog-body > :last-child { padding: 14px 0 6px; }

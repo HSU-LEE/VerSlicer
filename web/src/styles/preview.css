@@ -1,0 +1,228 @@
+/* preview/, role I. Classes start with vs-pv-; colours and sizes are tokens of ui/tokens.css, the rest are the numbers of
+   GCodeViewer.cpp and IMSlider.cpp. The dark windows look the same in both themes. */
+/* The canvas of the program counts a letter from its top to its bottom: 15 px in Korean, 16.5 in English, where its unit is larger (k). */
+:root { --vs-pv-orange: #FF8F4A; --vs-pv-k: 1.1; --vs-pv-fs: 14.1px; --vs-pv-line: 16.5px; --vs-pv-row: 22px; --vs-pv-text: 20px; }
+:root:lang(ko) { --vs-pv-k: 1; --vs-pv-fs: 13.05px; --vs-pv-line: 15px; --vs-pv-row: 21px; --vs-pv-text: 19px; }
+.vs-pv-dark { position: absolute; border-radius: 8px; background: var(--vs-legend); color: #FFFFFF; font: 400 var(--vs-pv-fs)/var(--vs-pv-line) var(--vs-font); user-select: none; -webkit-user-select: none; }
+.vs-pv-dark b { font-weight: 700; }
+.vs-pv-dark hr { height: 1px; margin: 0; border: 0; background: rgba(255, 255, 255, .6); }
+.vs-pv-tool { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; }
+.vs-pv-tool:hover, .vs-pv-tool:active { background: #54545A; }
+
+/* legend */
+.vs-pv-legend { right: 98.4px; top: 4px; min-width: calc(71px + 199px * var(--vs-pv-k)); max-height: calc(100% - 46px); overflow: hidden auto; scrollbar-width: auto; scrollbar-color: auto; }
+.vs-pv-legend::-webkit-scrollbar { width: 15px; }
+.vs-pv-legend::-webkit-scrollbar-track { background: rgba(5, 5, 5, .53); }
+.vs-pv-legend::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 8px; background: #6B6B6B content-box; }
+.vs-pv-legend::-webkit-scrollbar-thumb:hover { background-color: #EDEDED; }
+.vs-pv-scroll .vs-pv-bar, .vs-pv-scroll .vs-pv-body { padding-right: 0; }
+.vs-pv-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; }
+.vs-pv-bar .vs-pv-tool { margin-top: -4px; }
+.vs-pv-combo { display: flex; align-items: center; width: calc(199px * var(--vs-pv-k)); height: var(--vs-pv-row); border: 1px solid transparent; border-radius: 3px; background: rgba(0, 0, 0, .3); white-space: nowrap; }
+.vs-pv-combo:hover:not([aria-expanded="true"]) { border-color: var(--vs-legacy-teal); }
+.vs-pv-combo::before { content: ""; flex: none; width: 12px; height: 5px; margin: 0 8px 0 5px; background: linear-gradient(20deg, transparent 46%, #FFFFFF 47% 60%, transparent 61%) 0 0 / 6px 5px no-repeat, linear-gradient(-20deg, transparent 46%, #FFFFFF 47% 60%, transparent 61%) 6px 0 / 6px 5px no-repeat; }
+.vs-pv-list { padding: 5px 0; background: rgba(0, 0, 0, .8); color: #FFFFFF; font: 400 var(--vs-pv-fs)/var(--vs-pv-text) var(--vs-font); }
+.vs-pv-list > div { position: relative; padding: 0 26px; }
+.vs-pv-list > [aria-selected="true"] { background: linear-gradient(var(--vs-legacy-teal) 0 0) center / calc(100% - 16px) 100% no-repeat; }
+.vs-pv-list > .vs-pv-over:not([aria-selected="true"])::before { content: ""; position: absolute; inset: 0 8px; border: 1px solid var(--vs-legacy-teal); }
+.vs-pv-body { padding-bottom: 5px; }
+.vs-pv-scroll .vs-pv-foot { position: sticky; bottom: 0; padding-bottom: 5px; background: #333333; }
+.vs-pv-folded { height: 58px; overflow: hidden; }
+.vs-pv-name { display: block; padding: 3px 8px 0; height: var(--vs-pv-row); }
+.vs-pv-line, .vs-pv-times > span { height: var(--vs-pv-text); line-height: var(--vs-pv-text); white-space: pre; }
+.vs-pv-line { display: flex; gap: 8px; padding: 0 12px; }
+.vs-pv-title { height: var(--vs-pv-text); padding: 1px 12px 0; border-bottom: 1px solid rgba(255, 255, 255, .6); white-space: nowrap; }
+.vs-pv-when { margin-top: 11px; }
+.vs-pv-line + .vs-pv-when { margin-top: 10px; }
+.vs-pv-options { margin-top: 6px; }
+.vs-pv-name + .vs-pv-line { margin-top: -1px; }
+.vs-pv-filaments + .vs-pv-line { margin-top: 1px; }
+.vs-pv-row { position: relative; display: grid; grid-template-columns: 31px 1fr; align-items: start; min-height: var(--vs-pv-row); padding: 2.5px 12px 2.5px 0; line-height: var(--vs-pv-line); white-space: pre; text-align: left; }
+.vs-pv-row > i { width: 10px; height: 10px; margin: 2.5px 0 0 12px; }
+.vs-pv-rows > .vs-pv-row { width: 100%; }
+.vs-pv-rows > .vs-pv-row:first-child, .vs-pv-head + .vs-pv-row { margin-top: 2px; }
+.vs-pv-act { width: 100%; }
+.vs-pv-act:hover::after, .vs-pv-act:focus-visible::after { content: ""; position: absolute; inset: 0 9px; border: 1px solid var(--vs-legacy-teal); pointer-events: none; }
+.vs-pv-act:focus-visible { outline: none; }
+.vs-pv-rows > .vs-pv-act { grid-template-columns: 31px 1fr 16px; }
+.vs-pv-rows > .vs-pv-plain { grid-template-columns: 1fr 16px; padding-left: 12px; }
+.vs-pv-eye { align-self: center; }
+.vs-pv-types { display: grid; grid-template-columns: 31px auto auto auto auto auto 18px 10px; }
+.vs-pv-types > * { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; padding-right: 0; }
+.vs-pv-types .vs-pv-row > span { padding-right: 12px; }
+.vs-pv-types .vs-pv-row > span:first-of-type { padding-right: 10px; }
+.vs-pv-types .vs-pv-act[data-row="travel"] > span { width: 0; } /* the program does not count it for the columns */
+.vs-pv-types .vs-pv-eye { grid-column: 7; }
+.vs-pv-head { height: var(--vs-pv-text); padding: 1px 0 0; border-bottom: 1px solid rgba(255, 255, 255, .6); white-space: nowrap; }
+.vs-pv-types .vs-pv-head b:first-child { grid-column: 1 / 3; padding-left: 12px; }
+.vs-pv-types .vs-pv-wide { grid-column: span 2; }
+.vs-pv-filaments { display: grid; grid-template-columns: 31px minmax(53px, auto) repeat(var(--columns), minmax(calc(58px * var(--vs-pv-k)), auto)) minmax(12px, 1fr); }
+.vs-pv-filaments > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; padding-right: 0; }
+.vs-pv-filaments > hr { grid-column: 1 / -1; margin: 1px 12px 2px; }
+.vs-pv-filaments .vs-pv-head b { padding-right: 12px; }
+.vs-pv-filaments .vs-pv-head b:first-child { grid-column: 1 / 3; padding-left: 12px; }
+.vs-pv-filaments .vs-pv-row > span { padding-right: 12px; }
+.vs-pv-filaments .vs-pv-sum > span:first-child { grid-column: 1 / 3; padding-left: 12px; }
+.vs-pv-filaments[style*="--columns: 1"] { grid-template-columns: 31px 66px 1fr 12px; }
+.vs-pv-times { display: grid; grid-template-columns: max-content 1fr; column-gap: 5px; padding: 3px 12px 0; }
+.vs-pv-times span + span { margin-left: 0; }
+.vs-pv-times > span > span { display: inline-block; min-width: 60px; }
+
+/* the two sliders: drawn at 0.6 of their size, hence the fractions */
+.vs-pv-strip { position: absolute; border: 3.6px solid var(--vs-slider); border-radius: 7.2px; background: var(--vs-slider-groove); }
+.vs-pv-range { position: absolute; background: var(--vs-pv-orange); }
+.vs-pv-thumb { position: absolute; width: 0; height: 0; }
+.vs-pv-thumb > i { position: absolute; left: -7.2px; top: -7.2px; width: 14.4px; height: 14.4px; border: 1.2px solid var(--vs-slider); border-radius: 50%; background: var(--vs-pv-orange); }
+.vs-pv-thumb:focus-visible { outline: none; } .vs-pv-thumb:focus-visible > i { outline: 2px solid var(--vs-brand); outline-offset: 1px; }
+.vs-pv-active > i::before, .vs-pv-active > i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7.2px; height: 1px; background: var(--vs-slider); transform: translate(-50%, -50%); }
+.vs-pv-active > i::after { width: 1px; height: 7.2px; }
+.vs-pv-label, .vs-pv-number { position: absolute; border-radius: 1.2px; background: var(--vs-slider); color: var(--vs-pv-orange); font: 400 var(--vs-pv-fs)/var(--vs-pv-line) var(--vs-font); white-space: pre; user-select: none; -webkit-user-select: none; }
+.vs-pv-layers { position: absolute; right: 0; top: 10%; width: 98.4px; height: 80%; touch-action: none; }
+.vs-pv-layers .vs-pv-strip { right: 13.2px; width: 14.4px; top: calc(36px * var(--vs-pv-k) - 3.6px); bottom: calc(36px * var(--vs-pv-k) - 3.6px); }
+.vs-pv-layers .vs-pv-range { right: 16.8px; width: 7.2px; }
+.vs-pv-layers .vs-pv-thumb { right: 20.4px; }
+.vs-pv-active { z-index: 1; }
+.vs-pv-label { right: 12.6px; bottom: 0; width: 63px; padding: 1.2px 0; text-align: center; }
+.vs-pv-low .vs-pv-label { top: 0; bottom: auto; }
+.vs-pv-label::after { content: ""; position: absolute; left: calc(100% - 1.2px); bottom: 0; width: 5.4px; height: 4.8px; background: inherit; clip-path: polygon(0 0, 100% 100%, 0 100%); }
+.vs-pv-low .vs-pv-label::after { top: 0; bottom: auto; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.vs-pv-single .vs-pv-range { display: none; }
+.vs-pv-single .vs-pv-thumb { right: 36px; }
+.vs-pv-single .vs-pv-thumb::after { content: ""; position: absolute; left: 7.2px; top: -.6px; width: 16.8px; height: 1.2px; background: var(--vs-pv-orange); }
+.vs-pv-single .vs-pv-label { right: 7.2px; bottom: auto; top: 0; width: 53.4px; transform: translateY(-50%); }
+.vs-pv-single .vs-pv-label::after { display: none; }
+.vs-pv-ticks { position: absolute; right: 20.4px; width: 0; pointer-events: none; }
+.vs-pv-ticks::before, .vs-pv-ticks::after { content: ""; position: absolute; top: -1px; left: -13.2px; width: 4.8px; height: 1px; background: #909090; }
+.vs-pv-ticks::after { left: 8.4px; }
+.vs-pv-tip { position: absolute; padding: 1.8px 3.6px; border-radius: 1.8px; background: var(--vs-tip); color: #FFFFFF; font: 400 var(--vs-pv-fs)/var(--vs-pv-line) var(--vs-font); white-space: nowrap; pointer-events: none; z-index: 2; }
+.vs-pv-one { position: absolute; right: 12px; bottom: 12px; width: 33.6px; height: 33.6px; }
+.vs-pv-one .vs-icon { display: block; }
+.vs-pv-moves { position: absolute; left: max(67.8px, 20%); right: max(67.8px, 20%); bottom: 0; height: 38.4px; touch-action: none; }
+.vs-pv-moves .vs-pv-strip { left: 2.4px; right: calc(42px * var(--vs-pv-k) + 2.4px); height: 14.4px; top: 10.8px; }
+.vs-pv-moves .vs-pv-range { left: 6px; height: 7.2px; top: 14.4px; border-radius: 3.6px; }
+.vs-pv-moves .vs-pv-thumb { top: 18px; }
+.vs-pv-number { left: 12px; top: 0; padding: 1.2px 3px; transform: translateY(-50%); }
+.vs-pv-number::before { content: ""; position: absolute; right: 100%; top: calc(50% - 2.1px); width: 3.6px; height: 4.2px; background: inherit; clip-path: polygon(100% 0, 100% 100%, 0 50%); }
+/* the menu on the plus and "Jump to Layer" */
+.vs-pv-menu { min-width: 169px; padding: 3px 0; border-radius: 2.4px; background: var(--vs-im-bg); color: var(--vs-im-text); font: 400 var(--vs-pv-fs)/var(--vs-pv-row) var(--vs-font); box-shadow: 0 0 2px rgba(0, 0, 0, .1); }
+.vs-pv-menu > button { display: block; width: 100%; padding: 0 6px; white-space: nowrap; }
+.vs-pv-menu > button:hover:not([aria-disabled]), .vs-pv-menu > button:focus-visible:not([aria-disabled]) { background: var(--vs-legacy-teal); color: #FFFFFF; outline: none; }
+.vs-pv-menu > button:focus-visible { outline-offset: -2px; }
+.vs-pv-menu > [aria-disabled] { color: #ACACAC; }
+.vs-pv-more::after { content: "▶"; float: right; margin-left: 12px; font-size: 9px; }
+.vs-pv-veil { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(204, 204, 204, .35); }
+.vs-pv-jump { min-width: 288px; background: var(--vs-im-bg); color: var(--vs-im-text); font: 400 var(--vs-pv-fs)/var(--vs-pv-line) var(--vs-font); }
+.vs-pv-jump h2 { height: 20px; padding: 1.5px 6px 0; border-bottom: 1px solid #B6B6BF; background: #F5F5F5; }
+.vs-pv-jump > div { display: grid; gap: 3px; padding: 7px 12px 5px; }
+.vs-pv-jump input { width: 100%; height: 20px; padding: 0 6px; border: 1px solid #B6B6BF; border-radius: 7.2px; background: none; user-select: text; -webkit-user-select: text; }
+.vs-pv-jump input:focus-visible { outline: none; }
+.vs-pv-buttons { display: flex; justify-content: center; gap: 6px; }
+.vs-pv-buttons button { height: 20px; padding: 0 6px; border: 1px solid #323A3D; border-radius: 7.2px; }
+.vs-pv-buttons .vs-pv-ok { border-color: var(--vs-brand); background: var(--vs-brand); color: #FFFFFF; }
+.vs-pv-buttons .vs-pv-ok:hover { background: var(--vs-brand-hover); }
+.vs-pv-buttons .vs-pv-ok:disabled { border-color: #CECECE; background: #CECECE; }
+[data-theme="dark"] .vs-pv-jump h2 { background: #36363C; border-color: #54545B; }
+[data-theme="dark"] .vs-pv-buttons button { border-color: var(--vs-im-text); }
+[data-theme="dark"] .vs-pv-buttons .vs-pv-ok { border-color: #E67A2E; background: #E67A2E; }
+[data-theme="dark"] .vs-pv-buttons .vs-pv-ok:disabled { border-color: transparent; background: none; color: #818183; }
+
+/* the place of the nozzle, its speed profile and the G-code */
+.vs-pv-windows { position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%); }
+.vs-pv-position { position: static; padding: 10px; }
+.vs-pv-place { display: flex; gap: 8px; }
+.vs-pv-place .vs-pv-tool { margin: 0 0 0 0; width: 20px; }
+.vs-pv-place > div { line-height: var(--vs-pv-line); }
+.vs-pv-xyz { display: grid; grid-template-columns: repeat(3, auto); margin-bottom: 4px; }
+.vs-pv-xyz > span, .vs-pv-detail > span:first-child { position: relative; white-space: pre; }
+.vs-pv-xyz i, .vs-pv-detail i { visibility: hidden; font-style: normal; }
+.vs-pv-xyz b { position: absolute; left: 0; font-weight: 400; }
+.vs-pv-xyz span span { position: absolute; left: 14px; }
+.vs-pv-x b { color: var(--vs-x); } .vs-pv-y b { color: var(--vs-y); } .vs-pv-z b { color: var(--vs-z); }
+.vs-pv-detail { display: flex; white-space: pre; min-height: var(--vs-pv-line); }
+.vs-pv-detail > span:first-child > span { position: absolute; left: 0; }
+.vs-pv-properties dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 7px; margin: 1px 0 5px; line-height: var(--vs-pv-text); white-space: nowrap; }
+.vs-pv-properties dt { color: var(--vs-pv-orange); } .vs-pv-properties dd { margin: 0; }
+.vs-pv-speed { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; white-space: nowrap; }
+.vs-pv-speed button { display: grid; justify-items: center; min-width: 52px; padding: 3px 8px; border-radius: 3px; background: var(--vs-brand); color: #FFFFFF; }
+.vs-pv-speed button > * { grid-area: 1 / 1; } .vs-pv-speed button > :last-child { visibility: hidden; }
+.vs-pv-speed button:hover { background: var(--vs-brand-hover); }
+.vs-pv-speed button:disabled { background: #6B6B6B; color: #ACACAC; }
+[data-theme="dark"] .vs-pv-speed button:not(:disabled) { background: #E67A2E; }
+.vs-pv-properties hr { margin: 0 -5px 10px; }
+.vs-pv-profile { bottom: 0; right: calc(100% + 5px); width: 242px; min-height: 100%; max-height: calc(100vh - 120px); padding: 10px; overflow: auto; }
+.vs-pv-profile svg { display: block; width: 222px; height: 135px; border: 1px solid rgba(110, 110, 128, .5); background: rgba(74, 74, 74, .54); }
+.vs-pv-profile table { width: 100%; border-collapse: collapse; line-height: var(--vs-pv-line); }
+.vs-pv-profile :is(th, td) { width: 50%; padding: 1px 9px; border: 1px solid #4F4F59; font-weight: 400; text-align: left; white-space: nowrap; }
+.vs-pv-profile th { background: #303033; }
+.vs-pv-profile td { background: rgba(51, 51, 51, .25); }
+.vs-pv-inner td { background: rgba(255, 143, 74, .15); }
+.vs-pv-hot td { color: var(--vs-pv-orange); }
+.vs-pv-code { right: 98.4px; padding: 16px 0 0; overflow: hidden; font: 400 var(--vs-pv-fs)/var(--vs-pv-text) var(--vs-font); pointer-events: none; }
+.vs-pv-code > div { display: flex; gap: 9px; margin: 0 4px; padding: 0 4px; white-space: pre; border: 1px solid transparent; line-height: calc(var(--vs-pv-text) - 2px); }
+.vs-pv-code > .vs-pv-now { border-color: #C16737; }
+.vs-pv-code span:first-child { color: #EB8143; }
+.vs-pv-code b { color: #CCCC00; font-weight: 400; } .vs-pv-code i { color: #B3B3B3; font-style: normal; }
+
+/* plates */
+.vs-pv-plates { position: absolute; left: 5px; top: var(--top, 0); display: flex; flex-direction: column; gap: 4px; width: 126px; max-height: calc(100% - var(--top, 0px) - var(--below, 133px)); padding: 8px; border-radius: 14px; background: rgba(255, 255, 255, .7); color: #4D4D4D; overflow: hidden auto; scrollbar-width: none; user-select: none; -webkit-user-select: none; }
+[data-theme="dark"] .vs-pv-plates { background: rgba(33, 33, 38, .5); color: #E6E6E6; }
+.vs-pv-plate { flex: none; width: 110px; height: 110px; padding: 3px; border: 2px solid transparent; border-radius: 5px; }
+.vs-pv-plate:hover { border-color: #ABABAB; }
+.vs-pv-plate.vs-pv-chosen { border-color: #99999E; }
+[data-theme="dark"] .vs-pv-plate:hover { border-color: rgba(171, 171, 171, .6); }
+[data-theme="dark"] .vs-pv-plate.vs-pv-chosen { border-color: #808085; }
+.vs-pv-plate > span { position: relative; display: block; width: 100px; height: 100px; background: rgba(0, 0, 0, .04); overflow: hidden; }
+[data-theme="dark"] .vs-pv-plate > span { background: rgba(255, 255, 255, .04); }
+.vs-pv-plate canvas { display: block; width: 100px; height: 100px; }
+.vs-pv-plate b { position: absolute; left: 4px; top: 2px; font: 400 18px/20px var(--vs-font); }
+.vs-pv-plate > span > i { position: absolute; inset: 0; }
+:is(.vs-pv-unsliced, .vs-pv-slicing) > span > i { background: rgba(224, 224, 230, .85); }
+[data-theme="dark"] :is(.vs-pv-unsliced, .vs-pv-slicing) > span > i { background: rgba(51, 51, 56, .75); }
+.vs-pv-failed > span > i { background: radial-gradient(circle 2px at 50% 58px, #CABABA 98%, transparent), linear-gradient(#CABABA, #CABABA) 50% 40px / 4px 14px no-repeat, radial-gradient(circle 14px at 50% 50%, #E14A4A 97%, transparent), rgba(64, 1, 1, .25); }
+.vs-pv-all b { left: 0; right: 0; top: 60px; font: 400 var(--vs-pv-fs)/16px var(--vs-font); text-align: center; }
+.vs-pv-all > span > i { inset: auto 4px 4px; height: 5px; border-radius: 3px; background: #808080; overflow: hidden; }
+.vs-pv-all > span > i > i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--vs-pv-orange); }
+.vs-pv-all.vs-pv-bad > span > i > i { background: #E14A4A; }
+.vs-pv-stats { left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 374px; padding: 10px 0; }
+.vs-pv-stats .vs-pv-filaments[style*="--columns: 1"] { grid-template-columns: 31px 156px 1fr 12px; }
+
+/* phones (PLAN 7): the legend is a sheet at the bottom that starts as its bar, the plates are a row at the top, thumbs are easy to hit */
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  .vs-pv-legend { top: auto; right: 0; left: 0; bottom: 48px; z-index: 4; min-width: 0; max-height: 50%; border-radius: 8px 8px 0 0; background: #1A1A1A; } /* a sheet covers what it lies on */
+  .vs-pv-legend.vs-pv-folded { left: 8px; right: 60px; height: 44px; border-radius: 8px; }
+  .vs-pv-folded .vs-pv-body { display: none; }
+  .vs-pv-scroll .vs-pv-foot { position: static; background: none; }
+  .vs-pv-bar { position: sticky; top: 0; z-index: 1; height: 44px; background: #1A1A1A; }
+  .vs-pv-bar .vs-pv-tool { width: 36px; height: 44px; margin: 0; }
+  .vs-pv-combo { flex: 1; width: auto; height: 32px; }
+  .vs-pv-list { font-size: 16px; line-height: 44px; background: #1A1A1A; }
+  .vs-pv-row { min-height: 32px; padding-block: 7px; } .vs-pv-row > i { margin-top: 3px; }
+  :root:root { --vs-pv-fs: 14.1px; --vs-pv-line: 16.5px; --vs-pv-text: 20px; --vs-pv-row: 22px; }
+  .vs-pv-types { grid-template-columns: 31px 1fr auto auto auto auto 18px 10px; }
+  .vs-pv-types .vs-pv-row > span { padding-right: 8px; }
+  .vs-pv-layers { top: 116px; bottom: 100px; height: auto; }
+  .vs-pv-layers .vs-pv-thumb > i::before, .vs-pv-moves .vs-pv-thumb > i::before { box-sizing: content-box; }
+  .vs-pv-one { right: 8px; bottom: 54px; }
+  .vs-pv-moves { left: 0; right: 0; height: 44px; }
+  .vs-pv-moves .vs-pv-strip { top: 14px; } .vs-pv-moves .vs-pv-range { top: 17.6px; } .vs-pv-moves .vs-pv-thumb { top: 21.2px; }
+  .vs-pv-windows { left: 8px; right: 60px; bottom: 100px; transform: none; }
+  .vs-pv-position { width: max-content; max-width: 100%; }
+  .vs-pv-profile, .vs-pv-speed { display: none; } /* no room for it, so no button either */
+  #overlay:has(> .vs-pv-moves:not([hidden])) > :is(.vs-cv-corner, .vs-cv-cube) { bottom: 164px; } /* the bottom belongs to the sliders */
+  .vs-pv-code { left: 0; right: 0; bottom: 96px; height: 45%; z-index: 5; padding: 8px 0 0; background: #1A1A1A; pointer-events: auto; overflow: auto; }
+  .vs-pv-plates { flex-direction: row; left: 8px; right: 8px; top: 4px; width: auto; max-width: max-content; max-height: none; padding: 4px; overflow: auto hidden; }
+  .vs-pv-plate, .vs-pv-plate > span, .vs-pv-plate canvas { width: 76px; height: 76px; } .vs-pv-plate > span, .vs-pv-plate canvas { width: 66px; height: 66px; }
+  .vs-pv-plate { box-sizing: border-box; }
+  .vs-pv-all .vs-icon { width: 66px !important; height: 66px !important; } .vs-pv-all b { top: 34px; font-size: 11px; line-height: 12px; }
+  .vs-pv-failed > span > i { background: rgba(225, 74, 74, .45); }
+  .vs-pv-stats { min-width: 0; width: max-content; max-width: calc(100% - 16px); }
+  .vs-pv-jump { min-width: min(300px, calc(100vw - 24px)); }
+  .vs-pv-jump input { height: 40px; font-size: 16px; } .vs-pv-buttons button { height: 40px; padding: 0 20px; }
+  .vs-pv-menu > button { padding: 0 12px; line-height: 44px; }
+}
+/* a phone on its side: the slider gets the whole height, and the cube the room between plates and legend */
+@media (max-height: 489.98px) {
+  .vs-pv-layers { top: 4px; }
+  .vs-pv-windows { left: 170px; }
+  #overlay:has(> .vs-pv-moves:not([hidden])) > :is(.vs-cv-corner, .vs-cv-cube) { bottom: 100px; }
+}

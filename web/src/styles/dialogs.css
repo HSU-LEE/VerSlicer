@@ -1,0 +1,2 @@
+/* dialogs/, what several dialogs share: role B. The look of one dialog goes into the stylesheet of the role that owns it
+   (save-preset: settings.css). Classes start with vs-dlg-; colours and sizes are tokens of ui/tokens.css. */

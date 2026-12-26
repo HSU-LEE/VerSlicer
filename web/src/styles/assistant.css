@@ -1,0 +1,101 @@
+/* assistant/, role K. Classes start with vs-ai-; colours and sizes are tokens of ui/tokens.css. */
+/* The pane: 340 wide, measured in the running program at 1440 x 900. */
+#assistant { display: flex; min-height: 0; background: var(--vs-bg); color: var(--vs-text); }
+.vs-ai-sash { flex: none; width: 5px; background: #DDDCDA; cursor: ew-resize; touch-action: none; }
+.vs-ai-sash:focus-visible { outline-offset: -1px; }
+.vs-ai-pane { display: flex; flex-direction: column; width: max(300px, min(var(--vs-ai-width, 340px), 100vw - 700px)); min-height: 0; padding-bottom: 14px; } /* the plate keeps room when the window gets smaller */
+.vs-ai-caption { display: flex; flex: none; height: 17px; margin-bottom: 14px; }
+.vs-ai-caption h2 { flex: 1 1 auto; padding-left: 3px; font: var(--vs-body-10); line-height: 16px; color: var(--vs-text-faint); }
+.vs-ai-close { position: relative; width: 20px; }
+.vs-ai-close::before, .vs-ai-close::after { content: ""; position: absolute; left: 5px; top: 8px; width: 10px; height: 1px; background: var(--vs-text-faint); rotate: 45deg; }
+.vs-ai-close::after { rotate: -45deg; }
+.vs-ai-close:hover::before, .vs-ai-close:hover::after { background: var(--vs-text); }
+.vs-ai-close:focus-visible { outline-offset: -2px; }
+
+.vs-ai-row { display: flex; flex: none; align-items: center; margin: 0 14px; }
+.vs-ai-small.vs-button { min-width: 0; height: 28px; padding: 0 10px; border-radius: var(--vs-r-compact); font: var(--vs-body-13); }
+.vs-ai-sign.vs-button { flex: 1 1 auto; height: 28px; }
+.vs-ai-sign.vs-ai-small { flex: none; min-width: 64px; }
+.vs-ai-account { flex: 1 1 auto; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--vs-body-13); color: var(--vs-text-label); }
+.vs-ai-modes { margin-top: 8px; }
+.vs-ai-mode.vs-button { flex: 1 1 0; min-width: 64px; height: 28px; padding: 0 4px; font: var(--vs-body-13); }
+.vs-ai-modes > .vs-ai-mode + .vs-ai-mode { margin-right: 16px; }
+.vs-ai-modes > .vs-combo { flex: 3 1 0; min-width: 88px; margin: 0 8px 0 -8px; }
+
+.vs-ai-list { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 6px 6px 14px; padding: 10px 4px 0; border-top: 1px solid var(--vs-separator); overflow: hidden auto; overscroll-behavior: contain; }
+.vs-ai-list:focus-visible { outline-offset: -2px; }
+.vs-ai-space { flex: 1 1 auto; }
+.vs-ai-rows { display: flex; flex: none; flex-direction: column; align-items: flex-start; padding: 0 14px 0 11px; }
+.vs-ai-bubble { max-width: calc((100% - 5px) * .7 + 2px); padding: 8px 12px; border: 1px solid var(--vs-separator); border-radius: 8px; background: var(--vs-bg); color: var(--vs-text-label); font: var(--vs-body-14); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.vs-ai-bubble > span { display: block; }
+.vs-ai-user { align-self: flex-end; border-color: var(--vs-bg-focus); background: var(--vs-bg-focus); }
+.vs-ai-system { border-color: transparent; font: var(--vs-body-13); color: var(--vs-text-faint); }
+.vs-ai-progress { margin-left: -4px; padding-block: 4px; border-color: transparent; font: var(--vs-body-12); color: var(--vs-text-faint); }
+.vs-ai-error { border-color: #E58600; }
+.vs-ai-quick { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 14px 14px; }
+.vs-ai-quick:empty { padding: 0 0 8px; }
+.vs-ai-quick .vs-button { max-width: 100%; padding: 0 11px; }
+
+.vs-ai-ask { gap: 8px; }
+.vs-ai-ask .vs-input { flex: 1 1 0; min-width: 0; border-radius: 6px; }
+.vs-ai-ask input { text-overflow: ellipsis; }
+.vs-ai-ask input::placeholder { text-overflow: ellipsis; }
+.vs-ai-mic.vs-button { min-width: 52px; height: 32px; }
+.vs-ai-send.vs-button { min-width: 64px; height: 32px; padding: 0 13px; }
+.vs-ai-status { flex: none; margin: 6px 14px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--vs-body-13); color: var(--vs-text-faint); }
+
+/* "Apply these changes?" */
+.vs-ai-review { width: 602px; height: 490px; }
+.vs-ai-review .vs-dialog-body { display: flex; flex-direction: column; overflow: hidden; }
+.vs-ai-review header { flex: none; padding: 15px 15px 8px; }
+.vs-ai-review h2 { display: flex; align-items: center; gap: 8px; font: var(--vs-head-14); color: var(--vs-text-label); }
+.vs-ai-review h2::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--vs-separator); }
+.vs-ai-review header p { padding-top: 6px; font: var(--vs-body-13); color: var(--vs-text-faint); }
+.vs-ai-review-body { flex: 1 1 auto; min-height: 0; padding: 0 12px 12px; overflow: hidden auto; }
+.vs-ai-card { margin-top: 12px; padding: 12px 12px 8px; border: 1px solid var(--vs-separator); font: var(--vs-body-13); color: var(--vs-text-label); }
+.vs-ai-card h3 { padding-bottom: 10px; font: var(--vs-head-14); }
+.vs-ai-card ul { margin: 0; padding: 0; list-style: none; }
+.vs-ai-card li { padding: 0 0 4px 1em; text-indent: -1em; overflow-wrap: anywhere; }
+.vs-ai-card li::before { content: "•"; display: inline-block; width: 1em; text-indent: 0; }
+.vs-ai-muted li { color: var(--vs-text-faint); }
+.vs-ai-warning { margin-top: 12px; padding: 12px 12px 12px 28px; background: linear-gradient(#E58600, #E58600) 12px 12px / 4px calc(100% - 24px) no-repeat #FFF8E6; font: var(--vs-body-13); color: #E58600; }
+[data-theme="dark"] .vs-ai-warning { background-color: #3A3028; }
+.vs-ai-review footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 10px; border-top: 1px solid var(--vs-separator); }
+.vs-ai-review footer .vs-button { min-width: 88px; height: 35px; padding: 0 25px; }
+.vs-ai-key p, .vs-ai-key label { font: var(--vs-body-13); }
+.vs-ai-key label { display: grid; gap: 6px; padding: 14px 0 6px; }
+.vs-ai-wrong { padding-bottom: 6px; color: var(--vs-alert); }
+.vs-ai-consent .vs-ask-text { max-width: 500px; }
+
+/* Phones: the pane covers the page, as a sheet (PLAN 7). */
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  #assistant { position: fixed; inset: 0; z-index: 5; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .vs-ai-sash { display: none; }
+  .vs-ai-pane { width: 100%; }
+  .vs-ai-caption { height: 44px; margin-bottom: 4px; }
+  .vs-ai-caption h2 { padding-left: 14px; font: var(--vs-head-15); line-height: 44px; color: var(--vs-text); }
+  .vs-ai-close { width: 44px; }
+  .vs-ai-close::before, .vs-ai-close::after { left: 15px; top: 22px; width: 14px; background: var(--vs-text); }
+  .vs-ai-sign.vs-button, .vs-ai-mode.vs-button, .vs-ai-small.vs-button, .vs-ai-ask .vs-button, .vs-ai-ask .vs-input { height: 44px !important; }
+  .vs-ai-ask input { font-size: 16px; }
+  .vs-ai-review { height: auto; max-height: 90dvh; }
+}
+
+/* dialogs/drop-project.js, dialogs/zip.js */
+.vs-dlg-drop .vs-dialog-body { min-width: 338px; padding: 15px 20px 10px; color: var(--vs-text-label); }
+.vs-dlg-drop p { max-width: 300px; padding-bottom: 10px; overflow-wrap: anywhere; }
+.vs-dlg-again { padding-top: 12px; }
+.vs-dlg-loading p { padding-bottom: 14px; font: var(--vs-body-13); overflow-wrap: anywhere; }
+.vs-dlg-loading .vs-dialog-body { padding-bottom: 20px; }
+.vs-dlg-zip { width: 450px; height: 376px; }
+.vs-dlg-zip .vs-dialog-body { display: flex; padding: 10px 10px 0; }
+.vs-dlg-zip .vs-dialog-buttons { padding-top: 18px; }
+.vs-dlg-zip-list { flex: 1 1 auto; overflow: auto; border: 1px solid var(--vs-border); font: var(--vs-body-13); }
+.vs-dlg-zip-row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; white-space: nowrap; }
+.vs-dlg-zip-head { position: sticky; top: 0; z-index: 1; height: 26px; padding: 0; gap: 0; background: var(--vs-bg); border-bottom: 1px solid var(--vs-border); color: var(--vs-text-off); }
+.vs-dlg-zip-head span { padding: 0 8px; line-height: 25px; }
+.vs-dlg-zip-head span:first-child { width: 70px; text-align: center; border-right: 1px solid var(--vs-border); }
+.vs-dlg-zip-fold { flex: none; width: 24px; height: 24px; }
+.vs-dlg-zip-fold::before { content: ""; display: block; width: 0; margin: 9px 0 0 4px; border: solid transparent; border-width: 6px 5px 0; border-top-color: var(--vs-text); }
+.vs-dlg-zip-fold[aria-expanded="false"]::before { rotate: -90deg; }
+.vs-dlg-zip-file::before { display: none; }

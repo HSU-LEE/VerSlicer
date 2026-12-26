@@ -5,119 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>VerSlicer</title>
 <meta name="description" content="브라우저에서 바로 쓰는 3D 프린트 슬라이서. 설치도 가입도 업로드도 없이, 약한 곳을 먼저 알려 줍니다. A 3D print slicer that runs in your browser: nothing to install, no account, no upload.">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#253540" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#3B4446" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2D2D30" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="VerSlicer">
 <meta property="og:description" content="Say what you want to print. The slicer runs in your browser and your files stay on your device.">
 <meta property="og:type" content="website">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<script>try { const s = JSON.parse(localStorage.getItem('vs.theme')); document.documentElement.dataset.theme = s || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch { document.documentElement.dataset.theme = 'light'; }</script>
-<link rel="stylesheet" href="/src/style.css">
+<script>
+  // As followTheme() of main.js, before the first picture.
+  let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  try { dark ||= localStorage.getItem('vs.pref.dark_color_mode') === '"1"'; } catch { /* storage refused */ }
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+</script>
 </head>
 <body>
-<svg hidden aria-hidden="true">
-  <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7 4 3.5 7.5 7 11M4 7.5h7.5a4.5 4.5 0 0 1 0 9H8"/></symbol>
-  <symbol id="i-theme" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5v13A6.5 6.5 0 0 0 10 3.5Z" fill="currentColor"/></symbol>
-  <symbol id="i-help" viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="10.5" rx="2"/><path d="M5 8.5h.01M8.3 8.5h.01M11.6 8.5h.01M15 8.5h.01M6.5 12.2h7"/></symbol>
-  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></symbol>
-  <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>
-  <symbol id="i-chat" viewBox="0 0 20 20"><path d="M3 4.5h14v9.5H9.5L6 17v-3H3Z"/><path d="M6.5 8h7M6.5 10.8h4"/></symbol>
-  <symbol id="i-send" viewBox="0 0 20 20"><path d="M10 16V4.5M5 9.5l5-5 5 5"/></symbol>
-  <symbol id="i-mic" viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5"/></symbol>
-  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
-  <symbol id="i-move" viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15M8 4.5l2-2 2 2M8 15.5l2 2 2-2M4.5 8l-2 2 2 2M15.5 8l2 2-2 2"/></symbol>
-  <symbol id="i-rotate" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-2-4.5M14.5 2.5v3.3h-3.3"/></symbol>
-  <symbol id="i-scale" viewBox="0 0 20 20"><path d="M3 9v8h8V9ZM11 3h6v6M17 3l-7 7"/></symbol>
-  <symbol id="i-flat" viewBox="0 0 20 20"><path d="M2.5 16.5h15M5 13.5h10V9H5ZM10 2v4.5M8 4.8l2 2 2-2"/></symbol>
-  <symbol id="i-arrange" viewBox="0 0 20 20"><path d="M3 3h6v6H3ZM11.5 3H17v3.500h-5.500ZM11.500 9H17v8h-5.500ZM3 11.500h6V17H3Z"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 20 20"><path d="M3.500 5.500h13M8 5V3h4v2M5 5.500 6 17h8l1-11.500M8.500 8.500v5.500M11.500 8.500v5.500"/></symbol>
-  <symbol id="i-fit" viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
-  <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4 10h12"/></symbol>
-  <symbol id="i-redo" viewBox="0 0 20 20"><path d="m13 4 3.500 3.500L13 11M16 7.500H8.500a4.500 4.500 0 0 0 0 9H12"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3 5.500h14M3 10h14M3 14.500h14"/></symbol>
-  <symbol id="i-cut" viewBox="0 0 20 20"><path d="M2.500 10h15M5 6.500V3h10v3.500M5 13.500V17h10v-3.500" /></symbol>
-  <symbol id="i-paint" viewBox="0 0 20 20"><path d="M16.500 3.500 9 11M9 11c-2-.8-4 .5-4 2.700 0 1.500-.8 2.300-2 2.800 3.500 1.200 7 .2 7-2.900 0-1.200-.4-2.100-1-2.600Z"/></symbol>
-  <symbol id="i-objects" viewBox="0 0 20 20"><path d="M10 2.500 16.500 6v8L10 17.500 3.500 14V6ZM3.500 6 10 9.500 16.500 6M10 9.500v8"/></symbol>
-  <symbol id="i-top" viewBox="0 0 20 20"><path d="M3.500 3.500h13v13h-13ZM3.500 10h13M10 3.500v13"/></symbol>
-</svg>
-
-<a class="skip" href="#job" data-t="skip"></a>
-<div class="app" id="app">
-  <header class="bar">
-    <button type="button" class="btn-icon" id="menu" data-t-label="menu" aria-haspopup="menu" aria-expanded="false"><svg class="icon"><use href="#i-menu"/></svg></button>
-    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#ff7a00"/><path d="M4 7.500h4.200l3.700 7.600L20.500 3.600v5L13.600 20h-3.700Z" fill="#fff"/></svg><b>VerSlicer</b></div>
-    <span class="bar-file" id="fileName"></span>
-    <nav class="seg" data-t-label="modes"><button type="button" data-view="prepare" data-t="prepare"></button><button type="button" data-view="preview" data-t="preview"></button></nav>
-    <div class="bar-tools">
-      <button type="button" class="btn-icon" id="undo" data-t-label="undo"><svg class="icon"><use href="#i-undo"/></svg></button>
-      <button type="button" class="btn-icon wide" id="redo" data-t-label="redo"><svg class="icon"><use href="#i-redo"/></svg></button>
-      <button type="button" class="btn-icon wide" id="help" data-t-label="keys"><svg class="icon"><use href="#i-help"/></svg></button>
-      <button type="button" class="btn-icon" id="theme" data-t-label="theme"><svg class="icon"><use href="#i-theme"/></svg></button>
-      <button type="button" class="lang" id="lang"></button>
-    </div>
-  </header>
-
-  <main class="job" id="job" data-t-label="job">
-    <div class="job-scroll">
-      <fieldset class="feedback" id="feedback" hidden><legend data-t="fbTitle"></legend><div id="fbList"></div></fieldset>
-      <h1 class="sentence" id="sentence"></h1>
-      <form class="ask ask-inline" data-ask><label class="sr" for="askInline" data-t="askLabel"></label><input id="askInline" autocomplete="off" data-t-ph="askPh"><button type="button" class="btn-icon" data-mic data-t-label="mic"><svg class="icon"><use href="#i-mic"/></svg></button><button class="btn-icon" data-t-label="send"><svg class="icon"><use href="#i-send"/></svg></button></form>
-      <button type="button" class="all-settings" data-open="settings"><svg class="icon"><use href="#i-sliders"/></svg><span data-t="allSettings"></span><kbd>/</kbd></button>
-      <section class="checks" id="checks" aria-live="polite"></section>
-      <section class="result" id="result"></section>
-    </div>
-    <div class="job-foot" id="foot"></div>
+<div id="app">
+  <header id="topbar"></header>
+  <nav id="tabs"></nav>
+  <main>
+    <section id="page-editor">
+      <aside id="sidebar"></aside>
+      <div id="stage"><canvas id="view" tabindex="0"></canvas><div id="overlay"></div></div>
+      <aside id="assistant" hidden></aside>
+    </section>
+    <section id="page-home" hidden></section>
+    <section id="page-device" hidden></section>
+    <section id="page-multi" hidden></section>
+    <section id="page-calibration" hidden></section>
+    <section id="page-smart" hidden></section>
   </main>
-
-  <section class="stage" id="stage" data-t-label="stage">
-    <canvas id="view" role="img"></canvas>
-    <div class="model-tag" id="modelTag"></div>
-    <div class="tools" id="tools" role="toolbar" data-t-label="tools"></div>
-    <div class="tool-panel" id="toolPanel" hidden></div>
-    <div class="plates" id="plates" role="group" hidden></div>
-    <div id="pins"></div>
-    <div class="drop" id="drop"><h2 data-t="dropTitle"></h2><p data-t="dropText"></p><div class="drop-actions"><button type="button" class="btn" data-pickfile data-t="pickFile"></button><button type="button" class="btn" data-sample data-t="sample"></button></div></div>
-    <div class="stage-note" id="note" role="status"></div>
-    <div class="view-tools" role="group" data-t-label="viewTools"><button type="button" class="btn-icon" data-zoom="1.15" data-t-label="zoomIn"><svg class="icon"><use href="#i-plus"/></svg></button><button type="button" class="btn-icon" data-zoom="0.87" data-t-label="zoomOut"><svg class="icon"><use href="#i-minus"/></svg></button><button type="button" class="btn-icon" data-zoom="0" data-t-label="fit"><svg class="icon"><use href="#i-fit"/></svg></button><button type="button" class="btn-icon" data-look="top" data-t-label="top"><svg class="icon"><use href="#i-top"/></svg></button></div>
-    <div class="layers" id="layers"><output id="layerOut" for="layer"></output><input type="range" id="layer" min="1" data-t-label="layerLabel"></div>
-    <div class="moves" id="moves"><input type="range" id="move" min="0" max="1000" value="1000" data-t-label="moveLabel"><code id="codeLine"></code></div>
-  </section>
-
-  <aside class="drawer" id="settings" aria-labelledby="setTitle" hidden>
-    <div class="drawer-head"><h2 id="setTitle" data-t="setTitle"></h2><button type="button" class="btn-icon" data-close data-t-label="close"><svg class="icon"><use href="#i-close"/></svg></button></div>
-    <div class="search"><svg class="icon"><use href="#i-search"/></svg><label class="sr" for="q" data-t="setPh"></label><input id="q" type="search" autocomplete="off" data-t-ph="setPh"></div>
-    <div class="cats" id="cats" role="group" data-t-label="cats"></div>
-    <div class="scope" id="scope" hidden></div>
-    <div class="set-bar"><span id="hits" role="status"></span><label><input type="checkbox" id="onlyChanged"><span data-t="onlyChanged"></span></label></div>
-    <div class="opts" id="opts"></div>
-    <div class="set-foot" id="setFoot"></div>
-  </aside>
-
-  <aside class="drawer" id="assistant" aria-labelledby="aiTitle" hidden>
-    <div class="drawer-head"><h2 id="aiTitle" data-t="aiTitle"></h2><div class="seg" role="group" data-t-label="aiMode"><button type="button" data-aimode="tell" data-t="tell"></button><button type="button" data-aimode="change" data-t="change"></button></div><button type="button" class="btn-icon" data-close data-t-label="close"><svg class="icon"><use href="#i-close"/></svg></button></div>
-    <div class="talk" id="talk" role="log"></div>
-    <div class="talk-foot"><form class="ask" data-ask><label class="sr" for="askMain" data-t="askLabel"></label><input id="askMain" autocomplete="off" data-t-ph="askPh"><button type="button" class="btn-icon" data-mic data-t-label="mic"><svg class="icon"><use href="#i-mic"/></svg></button><button class="btn-icon" data-t-label="send"><svg class="icon"><use href="#i-send"/></svg></button></form><p><span id="aiNote"></span><button type="button" class="btn-text" id="connect"></button></p></div>
-  </aside>
-
-  <aside class="drawer" id="objects" aria-labelledby="objTitle" hidden>
-    <div class="drawer-head"><h2 id="objTitle" data-t="objTitle"></h2><button type="button" class="btn-icon" data-close data-t-label="close"><svg class="icon"><use href="#i-close"/></svg></button></div>
-    <div class="obj-list" id="objList"></div>
-  </aside>
-
-  <footer class="dock" id="dock"></footer>
+  <footer id="phonebar" hidden></footer>
 </div>
-
-<div class="pop-scrim" id="scrim" hidden></div>
-<div class="pop" id="pop" role="dialog" aria-labelledby="popTitle" hidden></div>
-<div class="toast" id="toast" role="status" hidden></div>
-<ul class="menu" id="menuList" role="menu" hidden></ul>
-<dialog class="sheet-dialog" id="export" aria-labelledby="exTitle"><header><h2 id="exTitle" data-t="exTitle"></h2><form method="dialog"><button class="btn-icon" data-t-label="close"><svg class="icon"><use href="#i-close"/></svg></button></form></header><div class="dialog-body" id="exBody"></div></dialog>
-<dialog class="sheet-dialog" id="keysDialog" aria-labelledby="kTitle"><header><h2 id="kTitle" data-t="keys"></h2><form method="dialog"><button class="btn-icon" data-t-label="close"><svg class="icon"><use href="#i-close"/></svg></button></form></header><div class="dialog-body"><dl class="keys" id="keys"></dl><label class="tick"><input type="checkbox" id="singleKeys"><span data-t="shortcutsOn"></span></label></div></dialog>
-<dialog class="sheet-dialog" id="infoDialog" aria-labelledby="infoTitle"><header><h2 id="infoTitle"></h2><form method="dialog"><button class="btn-icon" data-t-label="close"><svg class="icon"><use href="#i-close"/></svg></button></form></header><div class="dialog-body" id="infoBody"></div></dialog>
-<input type="file" id="file" multiple hidden accept=".stl,.3mf,.step,.stp,.obj,.amf,.drc,.svg">
-<script type="module" src="/src/app.js"></script>
+<div id="layers"></div>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>

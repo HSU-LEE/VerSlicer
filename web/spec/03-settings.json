@@ -1,0 +1,7978 @@
+[
+ {
+  "tab": "print",
+  "page": "Quality",
+  "icon": "custom-gcode_quality",
+  "groups": [
+   {
+    "title": "Layer height",
+    "icon": "param_layer_height",
+    "lines": [
+     {
+      "options": [
+       "layer_height"
+      ],
+      "path": "quality_settings_layer_height"
+     },
+     {
+      "options": [
+       "initial_layer_print_height"
+      ],
+      "path": "quality_settings_layer_height"
+     }
+    ]
+   },
+   {
+    "title": "Line width",
+    "icon": "param_line_width",
+    "lines": [
+     {
+      "options": [
+       "line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "initial_layer_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "outer_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "inner_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "top_surface_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "sparse_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "internal_solid_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "support_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     }
+    ]
+   },
+   {
+    "title": "Seam",
+    "icon": "param_seam",
+    "lines": [
+     {
+      "options": [
+       "seam_position"
+      ],
+      "path": "quality_settings_seam#seam-position"
+     },
+     {
+      "options": [
+       "staggered_inner_seams"
+      ],
+      "path": "quality_settings_seam#staggered-inner-seams"
+     },
+     {
+      "options": [
+       "seam_gap"
+      ],
+      "path": "quality_settings_seam#seam-gap"
+     },
+     {
+      "options": [
+       "seam_slope_type"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_conditional"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_angle_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_overhang_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_speed"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_start_height"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_entire_loop"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_min_length"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_steps"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_flow_ratio"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_inner_walls"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "role_based_wipe_speed"
+      ],
+      "path": "quality_settings_seam#role-based-wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_speed"
+      ],
+      "path": "quality_settings_seam#wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_on_loops"
+      ],
+      "path": "quality_settings_seam#wipe-on-loop-inward-movement"
+     },
+     {
+      "options": [
+       "wipe_before_external_loop"
+      ],
+      "path": "quality_settings_seam#wipe-before-external"
+     }
+    ]
+   },
+   {
+    "title": "Precision",
+    "icon": "param_precision",
+    "lines": [
+     {
+      "options": [
+       "slice_closing_radius"
+      ],
+      "path": "quality_settings_precision#slice-gap-closing-radius"
+     },
+     {
+      "options": [
+       "resolution"
+      ],
+      "path": "quality_settings_precision#resolution"
+     },
+     {
+      "options": [
+       "enable_arc_fitting"
+      ],
+      "path": "quality_settings_precision#arc-fitting"
+     },
+     {
+      "options": [
+       "xy_hole_compensation"
+      ],
+      "path": "quality_settings_precision#x-y-compensation"
+     },
+     {
+      "options": [
+       "xy_contour_compensation"
+      ],
+      "path": "quality_settings_precision#x-y-compensation"
+     },
+     {
+      "options": [
+       "elefant_foot_compensation"
+      ],
+      "path": "quality_settings_precision#elephant-foot-compensation"
+     },
+     {
+      "options": [
+       "elefant_foot_layers_density"
+      ],
+      "path": "quality_settings_precision#elephant-foot-compensation-density"
+     },
+     {
+      "options": [
+       "elefant_foot_compensation_layers"
+      ],
+      "path": "quality_settings_precision#elephant-foot-compensation"
+     },
+     {
+      "options": [
+       "precise_outer_wall"
+      ],
+      "path": "quality_settings_precision#precise-wall"
+     },
+     {
+      "options": [
+       "precise_z_height"
+      ],
+      "path": "quality_settings_precision#precise-z-height"
+     },
+     {
+      "options": [
+       "hole_to_polyhole"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_threshold"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_twisted"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     }
+    ]
+   },
+   {
+    "title": "Ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "ironing_type"
+      ],
+      "path": "quality_settings_ironing#type"
+     },
+     {
+      "options": [
+       "ironing_pattern"
+      ],
+      "path": "quality_settings_ironing#pattern"
+     },
+     {
+      "options": [
+       "ironing_flow"
+      ],
+      "path": "quality_settings_ironing#flow"
+     },
+     {
+      "options": [
+       "ironing_spacing"
+      ],
+      "path": "quality_settings_ironing#line-spacing"
+     },
+     {
+      "options": [
+       "ironing_inset"
+      ],
+      "path": "quality_settings_ironing#inset"
+     },
+     {
+      "options": [
+       "ironing_angle"
+      ],
+      "path": "quality_settings_ironing#angle-offset"
+     },
+     {
+      "options": [
+       "ironing_angle_fixed"
+      ],
+      "path": "quality_settings_ironing#fixed-angle"
+     }
+    ]
+   },
+   {
+    "title": "Z Contouring",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "zaa_enabled"
+      ],
+      "path": "quality_settings_z_contouring"
+     },
+     {
+      "options": [
+       "zaa_minimize_perimeter_height"
+      ],
+      "path": "quality_settings_z_contouring#minimize-wall-height-angle"
+     },
+     {
+      "options": [
+       "zaa_min_z"
+      ],
+      "path": "quality_settings_z_contouring#minimum-z-height"
+     },
+     {
+      "options": [
+       "zaa_dont_alternate_fill_direction"
+      ],
+      "path": "quality_settings_z_contouring#dont-alternate-fill-direction"
+     }
+    ]
+   },
+   {
+    "title": "Wall generator",
+    "icon": "param_wall_generator",
+    "lines": [
+     {
+      "options": [
+       "wall_generator"
+      ],
+      "path": "quality_settings_wall_generator"
+     },
+     {
+      "options": [
+       "wall_transition_angle"
+      ],
+      "path": "quality_settings_wall_generator#wall-transitioning-threshhold-angle"
+     },
+     {
+      "options": [
+       "wall_transition_filter_deviation"
+      ],
+      "path": "quality_settings_wall_generator#wall-transitioning-filter-margin"
+     },
+     {
+      "options": [
+       "wall_transition_length"
+      ],
+      "path": "quality_settings_wall_generator#wall-transitioning-length"
+     },
+     {
+      "options": [
+       "wall_distribution_count"
+      ],
+      "path": "quality_settings_wall_generator#wall-distribution-count"
+     },
+     {
+      "options": [
+       "initial_layer_min_bead_width"
+      ],
+      "path": "quality_settings_wall_generator#first-layer-minimum-wall-width"
+     },
+     {
+      "options": [
+       "min_bead_width"
+      ],
+      "path": "quality_settings_wall_generator#minimum-wall-width"
+     },
+     {
+      "options": [
+       "min_feature_size"
+      ],
+      "path": "quality_settings_wall_generator#minimum-feature-size"
+     },
+     {
+      "options": [
+       "min_length_factor"
+      ],
+      "path": "quality_settings_wall_generator#minimum-wall-length"
+     },
+     {
+      "options": [
+       "wall_maximum_resolution"
+      ],
+      "path": "quality_settings_wall_generator#maximum-wall-resolution"
+     },
+     {
+      "options": [
+       "wall_maximum_deviation"
+      ],
+      "path": "quality_settings_wall_generator#maximum-wall-deviation"
+     }
+    ]
+   },
+   {
+    "title": "Walls and surfaces",
+    "icon": "param_wall_surface",
+    "lines": [
+     {
+      "options": [
+       "wall_sequence"
+      ],
+      "path": "quality_settings_wall_and_surfaces#walls-printing-order"
+     },
+     {
+      "options": [
+       "is_infill_first"
+      ],
+      "path": "quality_settings_wall_and_surfaces#print-infill-first"
+     },
+     {
+      "options": [
+       "wall_direction"
+      ],
+      "path": "quality_settings_wall_and_surfaces#wall-loop-direction"
+     },
+     {
+      "options": [
+       "print_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "top_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "bottom_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "set_other_flow_ratios"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "first_layer_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "outer_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "inner_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "overhang_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "sparse_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "internal_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "gap_fill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "support_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "support_interface_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "only_one_wall_first_layer"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "only_one_wall_top"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "min_width_top_surface"
+      ],
+      "path": "quality_settings_wall_and_surfaces#threshold"
+     },
+     {
+      "options": [
+       "reduce_crossing_wall"
+      ],
+      "path": "quality_settings_wall_and_surfaces#avoid-crossing-walls"
+     },
+     {
+      "options": [
+       "max_travel_detour_distance"
+      ],
+      "path": "quality_settings_wall_and_surfaces#max-detour-length"
+     },
+     {
+      "options": [
+       "small_area_infill_flow_compensation"
+      ],
+      "path": "quality_settings_wall_and_surfaces#small-area-flow-compensation"
+     },
+     {
+      "options": [
+       "small_area_infill_flow_compensation_model"
+      ],
+      "path": "quality_settings_wall_and_surfaces#small-area-flow-compensation",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ]
+   },
+   {
+    "title": "Bridging",
+    "icon": "param_bridge",
+    "lines": [
+     {
+      "options": [
+       "bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "internal_bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "bridge_density"
+      ],
+      "path": "quality_settings_bridging#bridge-density"
+     },
+     {
+      "options": [
+       "internal_bridge_density"
+      ],
+      "path": "quality_settings_bridging#bridge-density"
+     },
+     {
+      "options": [
+       "thick_bridges"
+      ],
+      "path": "quality_settings_bridging#thick-bridges"
+     },
+     {
+      "options": [
+       "thick_internal_bridges"
+      ],
+      "path": "quality_settings_bridging#thick-bridges"
+     },
+     {
+      "options": [
+       "enable_extra_bridge_layer"
+      ],
+      "path": "quality_settings_bridging#extra-bridge-layers"
+     },
+     {
+      "options": [
+       "dont_filter_internal_bridges"
+      ],
+      "path": "quality_settings_bridging#filter-out-small-internal-bridges"
+     },
+     {
+      "options": [
+       "counterbore_hole_bridging"
+      ],
+      "path": "quality_settings_bridging#bridge-counterbore-hole"
+     }
+    ]
+   },
+   {
+    "title": "Overhangs",
+    "icon": "param_overhang",
+    "lines": [
+     {
+      "options": [
+       "detect_overhang_wall"
+      ],
+      "path": "quality_settings_overhangs#detect-overhang-wall"
+     },
+     {
+      "options": [
+       "make_overhang_printable"
+      ],
+      "path": "quality_settings_overhangs#make-overhang-printable"
+     },
+     {
+      "options": [
+       "make_overhang_printable_angle"
+      ],
+      "path": "quality_settings_overhangs#maximum-angle"
+     },
+     {
+      "options": [
+       "make_overhang_printable_hole_size"
+      ],
+      "path": "quality_settings_overhangs#hole-area"
+     },
+     {
+      "options": [
+       "extra_perimeters_on_overhangs"
+      ],
+      "path": "quality_settings_overhangs#extra-perimeters-on-overhangs"
+     },
+     {
+      "options": [
+       "overhang_reverse"
+      ],
+      "path": "quality_settings_overhangs#reverse-on-even"
+     },
+     {
+      "options": [
+       "overhang_reverse_internal_only"
+      ],
+      "path": "quality_settings_overhangs#reverse-internal-only"
+     },
+     {
+      "options": [
+       "overhang_reverse_threshold"
+      ],
+      "path": "quality_settings_overhangs#reverse-threshold"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "print",
+  "page": "Strength",
+  "icon": "custom-gcode_strength",
+  "groups": [
+   {
+    "title": "Walls",
+    "icon": "param_wall",
+    "lines": [
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls#wall-loops"
+     },
+     {
+      "options": [
+       "alternate_extra_wall"
+      ],
+      "path": "strength_settings_walls#alternate-extra-wall"
+     },
+     {
+      "options": [
+       "detect_thin_wall"
+      ],
+      "path": "strength_settings_walls#detect-thin-wall"
+     }
+    ]
+   },
+   {
+    "title": "Top/bottom shells",
+    "icon": "param_shell",
+    "lines": [
+     {
+      "options": [
+       "top_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "top_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "top_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "top_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "bottom_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "bottom_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "bottom_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "bottom_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "top_bottom_infill_wall_overlap"
+      ],
+      "path": "strength_settings_top_bottom_shells#infillwall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Infill",
+    "icon": "param_infill",
+    "lines": [
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "fill_multiline"
+      ],
+      "path": "strength_settings_infill#fill-multiline"
+     },
+     {
+      "options": [
+       "sparse_infill_pattern"
+      ],
+      "path": "strength_settings_infill#sparse-infill-pattern"
+     },
+     {
+      "options": [
+       "infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "sparse_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "skin_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "infill_lock_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "symmetric_infill_y_axis"
+      ],
+      "path": "strength_settings_infill#symmetric-infill-y-axis"
+     },
+     {
+      "options": [
+       "infill_shift_step"
+      ],
+      "path": "strength_settings_patterns#cross-hatch"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_1"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_2"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "infill_overhang_angle"
+      ],
+      "path": "strength_settings_patterns#lateral-honeycomb"
+     },
+     {
+      "options": [
+       "infill_anchor_max"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "infill_anchor"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "internal_solid_infill_pattern"
+      ],
+      "path": "strength_settings_infill#internal-solid-infill"
+     },
+     {
+      "options": [
+       "solid_infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "solid_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "gap_fill_target"
+      ],
+      "path": "strength_settings_infill#apply-gap-fill"
+     },
+     {
+      "options": [
+       "filter_out_gap_fill"
+      ],
+      "path": "strength_settings_infill#filter-out-tiny-gaps"
+     },
+     {
+      "options": [
+       "infill_wall_overlap"
+      ],
+      "path": "strength_settings_infill#infill-wall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "align_infill_direction_to_model"
+      ],
+      "path": "strength_settings_advanced#align-infill-direction-to-model"
+     },
+     {
+      "options": [
+       "extra_solid_infills"
+      ],
+      "path": "strength_settings_infill#extra-solid-infill"
+     },
+     {
+      "options": [
+       "bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "internal_bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "minimum_sparse_infill_area"
+      ],
+      "path": "strength_settings_advanced#minimum-sparse-infill-threshold"
+     },
+     {
+      "options": [
+       "infill_combination"
+      ],
+      "path": "strength_settings_advanced#infill-combination"
+     },
+     {
+      "options": [
+       "infill_combination_max_layer_height"
+      ],
+      "path": "strength_settings_advanced#max-layer-height"
+     },
+     {
+      "options": [
+       "detect_narrow_internal_solid_infill"
+      ],
+      "path": "strength_settings_advanced#detect-narrow-internal-solid-infill"
+     },
+     {
+      "options": [
+       "ensure_vertical_shell_thickness"
+      ],
+      "path": "strength_settings_advanced#ensure-vertical-shell-thickness"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "print",
+  "page": "Speed",
+  "icon": "custom-gcode_speed",
+  "groups": [
+   {
+    "title": "First layer speed",
+    "icon": "param_speed_first",
+    "lines": [
+     {
+      "options": [
+       "initial_layer_speed"
+      ],
+      "path": "speed_settings_initial_layer_speed#initial-layer"
+     },
+     {
+      "options": [
+       "initial_layer_infill_speed"
+      ],
+      "path": "speed_settings_initial_layer_speed#initial-layer-infill"
+     },
+     {
+      "options": [
+       "initial_layer_travel_speed"
+      ],
+      "path": "speed_settings_initial_layer_speed#initial-layer-travel-speed"
+     },
+     {
+      "options": [
+       "slow_down_layers"
+      ],
+      "path": "speed_settings_initial_layer_speed#number-of-slow-layers"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Other layers speed",
+    "icon": "param_speed",
+    "lines": [
+     {
+      "options": [
+       "outer_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#inner-wall"
+     },
+     {
+      "options": [
+       "small_perimeter_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters"
+     },
+     {
+      "options": [
+       "small_perimeter_threshold"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters-threshold"
+     },
+     {
+      "options": [
+       "sparse_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#sparse-infill"
+     },
+     {
+      "options": [
+       "internal_solid_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#internal-solid-infill"
+     },
+     {
+      "options": [
+       "top_surface_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#top-surface"
+     },
+     {
+      "options": [
+       "gap_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#gap-infill"
+     },
+     {
+      "options": [
+       "ironing_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#ironing-speed"
+     },
+     {
+      "options": [
+       "support_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#support"
+     },
+     {
+      "options": [
+       "support_interface_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#support-interface"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Overhang speed",
+    "icon": "param_overhang_speed",
+    "lines": [
+     {
+      "options": [
+       "enable_overhang_speed"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-overhang"
+     },
+     {
+      "options": [
+       "slowdown_for_curled_perimeters"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-curled-perimeters"
+     },
+     {
+      "label": "Overhang speed",
+      "tooltip": "This is the speed for various overhang degrees. Overhang degrees are expressed as a percentage of line width. 0 speed means no slowing down for the overhang degree range and wall speed is used",
+      "options": [
+       "overhang_1_4_speed",
+       "overhang_2_4_speed",
+       "overhang_3_4_speed",
+       "overhang_4_4_speed"
+      ],
+      "path": "speed_settings_overhang_speed#speed"
+     },
+     {
+      "separator": true,
+      "options": []
+     },
+     {
+      "label": "Bridge",
+      "tooltip": "Set speed for external and internal bridges",
+      "options": [
+       "bridge_speed",
+       "internal_bridge_speed"
+      ]
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Travel speed",
+    "icon": "param_travel_speed",
+    "lines": [
+     {
+      "options": [
+       "travel_speed"
+      ],
+      "path": "speed_settings_travel"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Acceleration",
+    "icon": "param_acceleration",
+    "lines": [
+     {
+      "options": [
+       "default_acceleration"
+      ],
+      "path": "speed_settings_acceleration#normal-printing"
+     },
+     {
+      "options": [
+       "outer_wall_acceleration"
+      ],
+      "path": "speed_settings_acceleration#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_acceleration"
+      ],
+      "path": "speed_settings_acceleration#inner-wall"
+     },
+     {
+      "options": [
+       "bridge_acceleration"
+      ],
+      "path": "speed_settings_acceleration#bridge"
+     },
+     {
+      "options": [
+       "sparse_infill_acceleration"
+      ],
+      "path": "speed_settings_acceleration#sparse-infill"
+     },
+     {
+      "options": [
+       "internal_solid_infill_acceleration"
+      ],
+      "path": "speed_settings_acceleration#internal-solid-infill"
+     },
+     {
+      "options": [
+       "initial_layer_acceleration"
+      ],
+      "path": "speed_settings_acceleration#initial-layer"
+     },
+     {
+      "options": [
+       "initial_layer_travel_acceleration"
+      ],
+      "path": "speed_settings_acceleration#initial-layer-travel"
+     },
+     {
+      "options": [
+       "top_surface_acceleration"
+      ],
+      "path": "speed_settings_acceleration#top-surface"
+     },
+     {
+      "options": [
+       "travel_acceleration"
+      ],
+      "path": "speed_settings_acceleration#travel"
+     },
+     {
+      "options": [
+       "accel_to_decel_enable"
+      ],
+      "path": "speed_settings_acceleration"
+     },
+     {
+      "options": [
+       "accel_to_decel_factor"
+      ],
+      "path": "speed_settings_acceleration"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Jerk(XY)",
+    "icon": "param_jerk",
+    "lines": [
+     {
+      "options": [
+       "default_junction_deviation"
+      ],
+      "path": "speed_settings_jerk_xy#junction-deviation"
+     },
+     {
+      "options": [
+       "default_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#default"
+     },
+     {
+      "options": [
+       "outer_wall_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#inner-wall"
+     },
+     {
+      "options": [
+       "infill_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#infill"
+     },
+     {
+      "options": [
+       "top_surface_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#top-surface"
+     },
+     {
+      "options": [
+       "initial_layer_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#initial-layer"
+     },
+     {
+      "options": [
+       "initial_layer_travel_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#initial-layer-travel"
+     },
+     {
+      "options": [
+       "travel_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#travel"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "max_volumetric_extrusion_rate_slope"
+      ],
+      "path": "speed_settings_advanced"
+     },
+     {
+      "options": [
+       "max_volumetric_extrusion_rate_slope_segment_length"
+      ],
+      "path": "speed_settings_advanced"
+     },
+     {
+      "options": [
+       "extrusion_rate_smoothing_external_perimeter_only"
+      ],
+      "path": "speed_settings_advanced"
+     }
+    ],
+    "label_width": 15
+   }
+  ]
+ },
+ {
+  "tab": "print",
+  "page": "Support",
+  "icon": "custom-gcode_support",
+  "groups": [
+   {
+    "title": "Support",
+    "icon": "param_support",
+    "lines": [
+     {
+      "options": [
+       "enable_support"
+      ],
+      "path": "support_settings_support"
+     },
+     {
+      "options": [
+       "support_type"
+      ],
+      "path": "support_settings_support#type"
+     },
+     {
+      "options": [
+       "support_style"
+      ],
+      "path": "support_settings_support#style"
+     },
+     {
+      "options": [
+       "support_threshold_angle"
+      ],
+      "path": "support_settings_support#threshold-angle"
+     },
+     {
+      "options": [
+       "support_threshold_overlap"
+      ],
+      "path": "support_settings_support#threshold-overlap"
+     },
+     {
+      "options": [
+       "raft_first_layer_density"
+      ],
+      "path": "support_settings_support#initial-layer-density"
+     },
+     {
+      "options": [
+       "raft_first_layer_expansion"
+      ],
+      "path": "support_settings_support#initial-layer-expansion"
+     },
+     {
+      "options": [
+       "support_on_build_plate_only"
+      ],
+      "path": "support_settings_support#on-build-plate-only"
+     },
+     {
+      "options": [
+       "support_critical_regions_only"
+      ],
+      "path": "support_settings_support#support-critical-regions-only"
+     },
+     {
+      "options": [
+       "support_remove_small_overhang"
+      ],
+      "path": "support_settings_support#ignore-small-overhangs"
+     }
+    ]
+   },
+   {
+    "title": "Raft",
+    "icon": "param_raft",
+    "lines": [
+     {
+      "options": [
+       "raft_layers"
+      ],
+      "path": "support_settings_raft"
+     },
+     {
+      "options": [
+       "raft_contact_distance"
+      ],
+      "path": "support_settings_raft"
+     }
+    ]
+   },
+   {
+    "title": "Support filament",
+    "icon": "param_support_filament",
+    "lines": [
+     {
+      "options": [
+       "support_filament"
+      ],
+      "path": "support_settings_filament#base"
+     },
+     {
+      "options": [
+       "support_interface_filament"
+      ],
+      "path": "support_settings_filament#interface"
+     },
+     {
+      "options": [
+       "support_interface_not_for_body"
+      ],
+      "path": "support_settings_filament#avoid-interface-filament-for-base"
+     }
+    ]
+   },
+   {
+    "title": "Support ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "support_ironing"
+      ],
+      "path": "support_settings_ironing"
+     },
+     {
+      "options": [
+       "support_ironing_pattern"
+      ],
+      "path": "support_settings_ironing#pattern"
+     },
+     {
+      "options": [
+       "support_ironing_flow"
+      ],
+      "path": "support_settings_ironing#flow"
+     },
+     {
+      "options": [
+       "support_ironing_spacing"
+      ],
+      "path": "support_settings_ironing#line-spacing"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "support_top_z_distance"
+      ],
+      "path": "support_settings_advanced#z-distance"
+     },
+     {
+      "options": [
+       "support_bottom_z_distance"
+      ],
+      "path": "support_settings_advanced#z-distance"
+     },
+     {
+      "options": [
+       "tree_support_wall_count"
+      ],
+      "path": "support_settings_advanced#support-wall-loops"
+     },
+     {
+      "options": [
+       "support_base_pattern"
+      ],
+      "path": "support_settings_advanced#base-pattern"
+     },
+     {
+      "options": [
+       "support_base_pattern_spacing"
+      ],
+      "path": "support_settings_advanced#base-pattern-spacing"
+     },
+     {
+      "options": [
+       "support_angle"
+      ],
+      "path": "support_settings_advanced#pattern-angle"
+     },
+     {
+      "options": [
+       "support_interface_top_layers"
+      ],
+      "path": "support_settings_advanced#interface-layers"
+     },
+     {
+      "options": [
+       "support_interface_bottom_layers"
+      ],
+      "path": "support_settings_advanced#interface-layers"
+     },
+     {
+      "options": [
+       "support_interface_pattern"
+      ],
+      "path": "support_settings_advanced#interface-pattern"
+     },
+     {
+      "options": [
+       "support_interface_spacing"
+      ],
+      "path": "support_settings_advanced#interface-spacing"
+     },
+     {
+      "options": [
+       "support_bottom_interface_spacing"
+      ],
+      "path": "support_settings_advanced#interface-spacing"
+     },
+     {
+      "options": [
+       "support_expansion"
+      ],
+      "path": "support_settings_advanced#normal-support-expansion"
+     },
+     {
+      "options": [
+       "support_object_xy_distance"
+      ],
+      "path": "support_settings_advanced#supportobject-xy-distance"
+     },
+     {
+      "options": [
+       "support_object_first_layer_gap"
+      ],
+      "path": "support_settings_advanced#supportobject-first-layer-gap"
+     },
+     {
+      "options": [
+       "bridge_no_support"
+      ],
+      "path": "support_settings_advanced#dont-support-bridges"
+     },
+     {
+      "options": [
+       "max_bridge_length"
+      ],
+      "path": "support_settings_advanced"
+     },
+     {
+      "options": [
+       "independent_support_layer_height"
+      ],
+      "path": "support_settings_advanced#independent-support-layer-height"
+     }
+    ]
+   },
+   {
+    "title": "Tree supports",
+    "icon": "param_support_tree",
+    "lines": [
+     {
+      "options": [
+       "tree_support_tip_diameter"
+      ],
+      "path": "support_settings_tree#tip-diameter"
+     },
+     {
+      "options": [
+       "tree_support_branch_distance"
+      ],
+      "path": "support_settings_tree#branch-distance"
+     },
+     {
+      "options": [
+       "tree_support_branch_distance_organic"
+      ],
+      "path": "support_settings_tree#branch-distance"
+     },
+     {
+      "options": [
+       "tree_support_top_rate"
+      ],
+      "path": "support_settings_tree#branch-density"
+     },
+     {
+      "options": [
+       "tree_support_branch_diameter"
+      ],
+      "path": "support_settings_tree#branch-diameter"
+     },
+     {
+      "options": [
+       "tree_support_branch_diameter_organic"
+      ],
+      "path": "support_settings_tree#branch-diameter"
+     },
+     {
+      "options": [
+       "tree_support_branch_diameter_angle"
+      ],
+      "path": "support_settings_tree#branch-diameter-angle"
+     },
+     {
+      "options": [
+       "tree_support_branch_angle"
+      ],
+      "path": "support_settings_tree#branch-angle"
+     },
+     {
+      "options": [
+       "tree_support_branch_angle_organic"
+      ],
+      "path": "support_settings_tree#branch-angle"
+     },
+     {
+      "options": [
+       "tree_support_angle_slow"
+      ],
+      "path": "support_settings_tree#preferred-branch-angle"
+     },
+     {
+      "options": [
+       "tree_support_auto_brim"
+      ],
+      "path": "support_settings_tree"
+     },
+     {
+      "options": [
+       "tree_support_brim_width"
+      ],
+      "path": "support_settings_tree"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "print",
+  "page": "Multimaterial",
+  "icon": "custom-gcode_multi_material",
+  "groups": [
+   {
+    "title": "Prime tower",
+    "icon": "param_tower",
+    "lines": [
+     {
+      "options": [
+       "enable_prime_tower"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "prime_tower_skip_points"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "enable_tower_interface_features"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "enable_tower_interface_cooldown_during_tower"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "prime_tower_enable_framework"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "prime_tower_width"
+      ],
+      "path": "multimaterial_settings_prime_tower#width"
+     },
+     {
+      "options": [
+       "prime_volume"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "prime_tower_brim_width"
+      ],
+      "path": "multimaterial_settings_prime_tower#brim-width"
+     },
+     {
+      "options": [
+       "prime_tower_infill_gap"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     },
+     {
+      "options": [
+       "wipe_tower_rotation_angle"
+      ],
+      "path": "multimaterial_settings_prime_tower#wipe-tower-rotation-angle"
+     },
+     {
+      "options": [
+       "wipe_tower_bridging"
+      ],
+      "path": "multimaterial_settings_prime_tower#maximal-bridging-distance"
+     },
+     {
+      "options": [
+       "wipe_tower_extra_spacing"
+      ],
+      "path": "multimaterial_settings_prime_tower#wipe-tower-purge-lines-spacing"
+     },
+     {
+      "options": [
+       "wipe_tower_extra_flow"
+      ],
+      "path": "multimaterial_settings_prime_tower#extra-flow-for-purge"
+     },
+     {
+      "options": [
+       "wipe_tower_max_purge_speed"
+      ],
+      "path": "multimaterial_settings_prime_tower#maximum-wipe-tower-print-speed"
+     },
+     {
+      "options": [
+       "wipe_tower_wall_type"
+      ],
+      "path": "multimaterial_settings_prime_tower#wall-type"
+     },
+     {
+      "options": [
+       "wipe_tower_cone_angle"
+      ],
+      "path": "multimaterial_settings_prime_tower#stabilization-cone-apex-angle"
+     },
+     {
+      "options": [
+       "wipe_tower_extra_rib_length"
+      ],
+      "path": "multimaterial_settings_prime_tower#extra-rib-length"
+     },
+     {
+      "options": [
+       "wipe_tower_rib_width"
+      ],
+      "path": "multimaterial_settings_prime_tower#rib-width"
+     },
+     {
+      "options": [
+       "wipe_tower_fillet_wall"
+      ],
+      "path": "multimaterial_settings_prime_tower#fillet-wall"
+     },
+     {
+      "options": [
+       "wipe_tower_no_sparse_layers"
+      ],
+      "path": "multimaterial_settings_prime_tower#no-sparse-layers"
+     },
+     {
+      "options": [
+       "single_extruder_multi_material_priming"
+      ],
+      "path": "multimaterial_settings_prime_tower"
+     }
+    ]
+   },
+   {
+    "title": "Filament for Features",
+    "icon": "param_filament_for_features",
+    "lines": [
+     {
+      "options": [
+       "wall_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#walls"
+     },
+     {
+      "options": [
+       "sparse_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#infill"
+     },
+     {
+      "options": [
+       "solid_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#solid-infill"
+     },
+     {
+      "options": [
+       "wipe_tower_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#wipe-tower"
+     }
+    ]
+   },
+   {
+    "title": "Ooze prevention",
+    "icon": "param_ooze_prevention",
+    "lines": [
+     {
+      "options": [
+       "ooze_prevention"
+      ],
+      "path": "multimaterial_settings_ooze_prevention"
+     },
+     {
+      "options": [
+       "standby_temperature_delta"
+      ],
+      "path": "multimaterial_settings_ooze_prevention#temperature-variation"
+     },
+     {
+      "options": [
+       "preheat_time"
+      ],
+      "path": "multimaterial_settings_ooze_prevention#preheat-time"
+     },
+     {
+      "options": [
+       "preheat_steps"
+      ],
+      "path": "multimaterial_settings_ooze_prevention#preheat-steps"
+     }
+    ]
+   },
+   {
+    "title": "Flush options",
+    "icon": "param_flush",
+    "lines": [
+     {
+      "options": [
+       "flush_into_infill"
+      ],
+      "path": "multimaterial_settings_flush_options#flush-into-objects-infill"
+     },
+     {
+      "options": [
+       "flush_into_objects"
+      ],
+      "path": "multimaterial_settings_flush_options"
+     },
+     {
+      "options": [
+       "flush_into_support"
+      ],
+      "path": "multimaterial_settings_flush_options#flush-into-objects-support"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "advanced",
+    "lines": [
+     {
+      "options": [
+       "interlocking_beam"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-beam"
+     },
+     {
+      "options": [
+       "interface_shells"
+      ],
+      "path": "multimaterial_settings_advanced#interface-shells"
+     },
+     {
+      "options": [
+       "mmu_segmented_region_max_width"
+      ],
+      "path": "multimaterial_settings_advanced#maximum-width-of-segmented-region"
+     },
+     {
+      "options": [
+       "mmu_segmented_region_interlocking_depth"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-depth-of-segmented-region"
+     },
+     {
+      "options": [
+       "interlocking_beam_width"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-beam-width"
+     },
+     {
+      "options": [
+       "interlocking_orientation"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-direction"
+     },
+     {
+      "options": [
+       "interlocking_beam_layer_count"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-beam-layers"
+     },
+     {
+      "options": [
+       "interlocking_depth"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-depth"
+     },
+     {
+      "options": [
+       "interlocking_boundary_avoidance"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-boundary-avoidance"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "print",
+  "page": "Others",
+  "icon": "custom-gcode_other",
+  "groups": [
+   {
+    "title": "Skirt",
+    "icon": "param_skirt",
+    "lines": [
+     {
+      "options": [
+       "skirt_loops"
+      ],
+      "path": "others_settings_skirt#loops"
+     },
+     {
+      "options": [
+       "skirt_type"
+      ],
+      "path": "others_settings_skirt#type"
+     },
+     {
+      "options": [
+       "min_skirt_length"
+      ],
+      "path": "others_settings_skirt#minimum-extrusion-length"
+     },
+     {
+      "options": [
+       "skirt_distance"
+      ],
+      "path": "others_settings_skirt#distance"
+     },
+     {
+      "options": [
+       "skirt_start_angle"
+      ],
+      "path": "others_settings_skirt#start-point"
+     },
+     {
+      "options": [
+       "skirt_speed"
+      ],
+      "path": "others_settings_skirt#speed"
+     },
+     {
+      "options": [
+       "skirt_height"
+      ],
+      "path": "others_settings_skirt#height"
+     },
+     {
+      "options": [
+       "draft_shield"
+      ],
+      "path": "others_settings_skirt#shield"
+     },
+     {
+      "options": [
+       "single_loop_draft_shield"
+      ],
+      "path": "others_settings_skirt#single-loop-after-first-layer"
+     }
+    ]
+   },
+   {
+    "title": "Brim",
+    "icon": "param_adhension",
+    "lines": [
+     {
+      "options": [
+       "brim_type"
+      ],
+      "path": "others_settings_brim#type"
+     },
+     {
+      "options": [
+       "brim_width"
+      ],
+      "path": "others_settings_brim#width"
+     },
+     {
+      "options": [
+       "brim_object_gap"
+      ],
+      "path": "others_settings_brim#brim-object-gap"
+     },
+     {
+      "options": [
+       "brim_flow_ratio"
+      ],
+      "path": "others_settings_brim#brim-flow-ratio"
+     },
+     {
+      "options": [
+       "brim_use_efc_outline"
+      ],
+      "path": "others_settings_brim#brim-use-efc-outline"
+     },
+     {
+      "options": [
+       "combine_brims"
+      ],
+      "path": "others_settings_brim#combine-brims"
+     },
+     {
+      "options": [
+       "brim_ears_max_angle"
+      ],
+      "path": "others_settings_brim#ear-max-angle"
+     },
+     {
+      "options": [
+       "brim_ears_detection_length"
+      ],
+      "path": "others_settings_brim#ear-detection-radius"
+     }
+    ]
+   },
+   {
+    "title": "Special mode",
+    "icon": "param_special",
+    "lines": [
+     {
+      "options": [
+       "slicing_mode"
+      ],
+      "path": "others_settings_special_mode#slicing-mode"
+     },
+     {
+      "options": [
+       "print_sequence"
+      ],
+      "path": "others_settings_special_mode#print-sequence"
+     },
+     {
+      "options": [
+       "print_order"
+      ],
+      "path": "others_settings_special_mode#intra-layer-order"
+     },
+     {
+      "options": [
+       "spiral_mode"
+      ],
+      "path": "others_settings_special_mode#spiral-vase"
+     },
+     {
+      "options": [
+       "spiral_mode_smooth"
+      ],
+      "path": "others_settings_special_mode#smooth-spiral"
+     },
+     {
+      "options": [
+       "spiral_mode_max_xy_smoothing"
+      ],
+      "path": "others_settings_special_mode#max-xy-smoothing"
+     },
+     {
+      "options": [
+       "spiral_starting_flow_ratio"
+      ],
+      "path": "others_settings_special_mode#spiral-starting-flow-ratio"
+     },
+     {
+      "options": [
+       "spiral_finishing_flow_ratio"
+      ],
+      "path": "others_settings_special_mode#spiral-finishing-flow-ratio"
+     },
+     {
+      "options": [
+       "timelapse_type"
+      ],
+      "path": "others_settings_special_mode#timelapse"
+     },
+     {
+      "options": [
+       "enable_wrapping_detection"
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Fuzzy Skin",
+    "icon": "fuzzy_skin",
+    "lines": [
+     {
+      "options": [
+       "fuzzy_skin"
+      ],
+      "path": "others_settings_fuzzy_skin"
+     },
+     {
+      "options": [
+       "fuzzy_skin_mode"
+      ],
+      "path": "others_settings_fuzzy_skin#fuzzy-skin-mode"
+     },
+     {
+      "options": [
+       "fuzzy_skin_noise_type"
+      ],
+      "path": "others_settings_fuzzy_skin#noise-type"
+     },
+     {
+      "options": [
+       "fuzzy_skin_point_distance"
+      ],
+      "path": "others_settings_fuzzy_skin#point-distance"
+     },
+     {
+      "options": [
+       "fuzzy_skin_thickness"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-thickness"
+     },
+     {
+      "options": [
+       "fuzzy_skin_scale"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-feature-size"
+     },
+     {
+      "options": [
+       "fuzzy_skin_octaves"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-octaves"
+     },
+     {
+      "options": [
+       "fuzzy_skin_persistence"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-persistence"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripples_per_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#ripples-per-layer"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_layers_between_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#layers-between-ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_first_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#apply-fuzzy-skin-to-first-layer"
+     }
+    ]
+   },
+   {
+    "title": "G-code output",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "reduce_infill_retraction"
+      ],
+      "path": "others_settings_g_code_output#reduce-infill-retraction"
+     },
+     {
+      "options": [
+       "gcode_add_line_number"
+      ],
+      "path": "others_settings_g_code_output#add-line-number"
+     },
+     {
+      "options": [
+       "gcode_comments"
+      ],
+      "path": "others_settings_g_code_output#verbose-g-code"
+     },
+     {
+      "options": [
+       "gcode_label_objects"
+      ],
+      "path": "others_settings_g_code_output#label-objects"
+     },
+     {
+      "options": [
+       "exclude_object"
+      ],
+      "path": "others_settings_g_code_output#exclude-objects"
+     },
+     {
+      "options": [
+       "filename_format"
+      ],
+      "path": "others_settings_g_code_output#filename-format",
+      "is_code": true,
+      "multiline": true
+     }
+    ]
+   },
+   {
+    "title": "Change extrusion role G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "process_change_extrusion_role_gcode"
+      ],
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Post-processing Scripts",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "post_process"
+      ],
+      "path": "others_settings_post_processing_scripts",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Notes",
+    "icon": "note",
+    "lines": [
+     {
+      "options": [
+       "notes"
+      ],
+      "path": "others_settings_notes",
+      "full_width": true,
+      "height": 25
+     }
+    ],
+    "label_width": 0
+   }
+  ]
+ },
+ {
+  "tab": "plate",
+  "page": "Plate Settings",
+  "icon": "empty",
+  "groups": [
+   {
+    "title": "",
+    "icon": "",
+    "lines": [
+     {
+      "options": [
+       "curr_bed_type"
+      ]
+     },
+     {
+      "options": [
+       "skirt_start_angle"
+      ]
+     },
+     {
+      "options": [
+       "print_sequence"
+      ]
+     },
+     {
+      "options": [
+       "spiral_mode"
+      ]
+     },
+     {
+      "options": [
+       "first_layer_sequence_choice"
+      ]
+     },
+     {
+      "options": [
+       "other_layers_sequence_choice"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Frequent",
+  "icon": "empty",
+  "groups": [
+   {
+    "title": "",
+    "icon": "",
+    "lines": [
+     {
+      "options": [
+       "layer_height"
+      ],
+      "path": "quality_settings_layer_height"
+     },
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls"
+     },
+     {
+      "options": [
+       "enable_support"
+      ],
+      "path": "support_settings_support"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Quality",
+  "icon": "custom-gcode_quality",
+  "groups": [
+   {
+    "title": "Layer height",
+    "icon": "param_layer_height",
+    "lines": [
+     {
+      "options": [
+       "layer_height"
+      ],
+      "path": "quality_settings_layer_height"
+     }
+    ]
+   },
+   {
+    "title": "Line width",
+    "icon": "param_line_width",
+    "lines": [
+     {
+      "options": [
+       "line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "outer_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "inner_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "top_surface_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "sparse_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "internal_solid_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "support_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     }
+    ]
+   },
+   {
+    "title": "Seam",
+    "icon": "param_seam",
+    "lines": [
+     {
+      "options": [
+       "seam_position"
+      ],
+      "path": "quality_settings_seam#seam-position"
+     },
+     {
+      "options": [
+       "staggered_inner_seams"
+      ],
+      "path": "quality_settings_seam#staggered-inner-seams"
+     },
+     {
+      "options": [
+       "seam_gap"
+      ],
+      "path": "quality_settings_seam#seam-gap"
+     },
+     {
+      "options": [
+       "seam_slope_type"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_conditional"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_angle_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_overhang_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_speed"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_start_height"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_entire_loop"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_min_length"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_steps"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_flow_ratio"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_inner_walls"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "role_based_wipe_speed"
+      ],
+      "path": "quality_settings_seam#role-based-wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_speed"
+      ],
+      "path": "quality_settings_seam#wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_on_loops"
+      ],
+      "path": "quality_settings_seam#wipe-on-loop-inward-movement"
+     },
+     {
+      "options": [
+       "wipe_before_external_loop"
+      ],
+      "path": "quality_settings_seam#wipe-before-external"
+     }
+    ]
+   },
+   {
+    "title": "Precision",
+    "icon": "param_precision",
+    "lines": [
+     {
+      "options": [
+       "slice_closing_radius"
+      ],
+      "path": "quality_settings_precision#slice-gap-closing-radius"
+     },
+     {
+      "options": [
+       "xy_hole_compensation"
+      ],
+      "path": "quality_settings_precision#x-y-compensation"
+     },
+     {
+      "options": [
+       "xy_contour_compensation"
+      ],
+      "path": "quality_settings_precision#x-y-compensation"
+     },
+     {
+      "options": [
+       "elefant_foot_compensation"
+      ],
+      "path": "quality_settings_precision#elephant-foot-compensation"
+     },
+     {
+      "options": [
+       "elefant_foot_layers_density"
+      ],
+      "path": "quality_settings_precision#elephant-foot-compensation-density"
+     },
+     {
+      "options": [
+       "elefant_foot_compensation_layers"
+      ],
+      "path": "quality_settings_precision#elephant-foot-compensation"
+     },
+     {
+      "options": [
+       "precise_outer_wall"
+      ],
+      "path": "quality_settings_precision#precise-wall"
+     },
+     {
+      "options": [
+       "precise_z_height"
+      ],
+      "path": "quality_settings_precision#precise-z-height"
+     },
+     {
+      "options": [
+       "hole_to_polyhole"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_threshold"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_twisted"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     }
+    ]
+   },
+   {
+    "title": "Ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "ironing_type"
+      ],
+      "path": "quality_settings_ironing#type"
+     },
+     {
+      "options": [
+       "ironing_pattern"
+      ],
+      "path": "quality_settings_ironing#pattern"
+     },
+     {
+      "options": [
+       "ironing_flow"
+      ],
+      "path": "quality_settings_ironing#flow"
+     },
+     {
+      "options": [
+       "ironing_spacing"
+      ],
+      "path": "quality_settings_ironing#line-spacing"
+     },
+     {
+      "options": [
+       "ironing_inset"
+      ],
+      "path": "quality_settings_ironing#inset"
+     },
+     {
+      "options": [
+       "ironing_angle"
+      ],
+      "path": "quality_settings_ironing#angle-offset"
+     },
+     {
+      "options": [
+       "ironing_angle_fixed"
+      ],
+      "path": "quality_settings_ironing#fixed-angle"
+     }
+    ]
+   },
+   {
+    "title": "Z Contouring",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "zaa_enabled"
+      ],
+      "path": "quality_settings_z_contouring"
+     },
+     {
+      "options": [
+       "zaa_minimize_perimeter_height"
+      ],
+      "path": "quality_settings_z_contouring#minimize-wall-height-angle"
+     },
+     {
+      "options": [
+       "zaa_min_z"
+      ],
+      "path": "quality_settings_z_contouring#minimum-z-height"
+     },
+     {
+      "options": [
+       "zaa_dont_alternate_fill_direction"
+      ],
+      "path": "quality_settings_z_contouring#dont-alternate-fill-direction"
+     }
+    ]
+   },
+   {
+    "title": "Wall generator",
+    "icon": "param_wall_generator",
+    "lines": [
+     {
+      "options": [
+       "wall_generator"
+      ],
+      "path": "quality_settings_wall_generator"
+     },
+     {
+      "options": [
+       "wall_transition_angle"
+      ],
+      "path": "quality_settings_wall_generator#wall-transitioning-threshhold-angle"
+     },
+     {
+      "options": [
+       "wall_transition_filter_deviation"
+      ],
+      "path": "quality_settings_wall_generator#wall-transitioning-filter-margin"
+     },
+     {
+      "options": [
+       "wall_transition_length"
+      ],
+      "path": "quality_settings_wall_generator#wall-transitioning-length"
+     },
+     {
+      "options": [
+       "wall_distribution_count"
+      ],
+      "path": "quality_settings_wall_generator#wall-distribution-count"
+     },
+     {
+      "options": [
+       "initial_layer_min_bead_width"
+      ],
+      "path": "quality_settings_wall_generator#first-layer-minimum-wall-width"
+     },
+     {
+      "options": [
+       "min_bead_width"
+      ],
+      "path": "quality_settings_wall_generator#minimum-wall-width"
+     },
+     {
+      "options": [
+       "min_feature_size"
+      ],
+      "path": "quality_settings_wall_generator#minimum-feature-size"
+     },
+     {
+      "options": [
+       "min_length_factor"
+      ],
+      "path": "quality_settings_wall_generator#minimum-wall-length"
+     },
+     {
+      "options": [
+       "wall_maximum_resolution"
+      ],
+      "path": "quality_settings_wall_generator#maximum-wall-resolution"
+     },
+     {
+      "options": [
+       "wall_maximum_deviation"
+      ],
+      "path": "quality_settings_wall_generator#maximum-wall-deviation"
+     }
+    ]
+   },
+   {
+    "title": "Walls and surfaces",
+    "icon": "param_wall_surface",
+    "lines": [
+     {
+      "options": [
+       "wall_sequence"
+      ],
+      "path": "quality_settings_wall_and_surfaces#walls-printing-order"
+     },
+     {
+      "options": [
+       "is_infill_first"
+      ],
+      "path": "quality_settings_wall_and_surfaces#print-infill-first"
+     },
+     {
+      "options": [
+       "wall_direction"
+      ],
+      "path": "quality_settings_wall_and_surfaces#wall-loop-direction"
+     },
+     {
+      "options": [
+       "print_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "top_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "bottom_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "set_other_flow_ratios"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "first_layer_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "outer_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "inner_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "overhang_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "sparse_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "internal_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "gap_fill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "support_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "support_interface_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "only_one_wall_first_layer"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "only_one_wall_top"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "min_width_top_surface"
+      ],
+      "path": "quality_settings_wall_and_surfaces#threshold"
+     },
+     {
+      "options": [
+       "small_area_infill_flow_compensation"
+      ],
+      "path": "quality_settings_wall_and_surfaces#small-area-flow-compensation"
+     }
+    ]
+   },
+   {
+    "title": "Bridging",
+    "icon": "param_bridge",
+    "lines": [
+     {
+      "options": [
+       "bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "internal_bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "bridge_density"
+      ],
+      "path": "quality_settings_bridging#bridge-density"
+     },
+     {
+      "options": [
+       "internal_bridge_density"
+      ],
+      "path": "quality_settings_bridging#bridge-density"
+     },
+     {
+      "options": [
+       "thick_bridges"
+      ],
+      "path": "quality_settings_bridging#thick-bridges"
+     },
+     {
+      "options": [
+       "thick_internal_bridges"
+      ],
+      "path": "quality_settings_bridging#thick-bridges"
+     },
+     {
+      "options": [
+       "enable_extra_bridge_layer"
+      ],
+      "path": "quality_settings_bridging#extra-bridge-layers"
+     },
+     {
+      "options": [
+       "dont_filter_internal_bridges"
+      ],
+      "path": "quality_settings_bridging#filter-out-small-internal-bridges"
+     },
+     {
+      "options": [
+       "counterbore_hole_bridging"
+      ],
+      "path": "quality_settings_bridging#bridge-counterbore-hole"
+     }
+    ]
+   },
+   {
+    "title": "Overhangs",
+    "icon": "param_overhang",
+    "lines": [
+     {
+      "options": [
+       "detect_overhang_wall"
+      ],
+      "path": "quality_settings_overhangs#detect-overhang-wall"
+     },
+     {
+      "options": [
+       "make_overhang_printable"
+      ],
+      "path": "quality_settings_overhangs#make-overhang-printable"
+     },
+     {
+      "options": [
+       "make_overhang_printable_angle"
+      ],
+      "path": "quality_settings_overhangs#maximum-angle"
+     },
+     {
+      "options": [
+       "make_overhang_printable_hole_size"
+      ],
+      "path": "quality_settings_overhangs#hole-area"
+     },
+     {
+      "options": [
+       "extra_perimeters_on_overhangs"
+      ],
+      "path": "quality_settings_overhangs#extra-perimeters-on-overhangs"
+     },
+     {
+      "options": [
+       "overhang_reverse"
+      ],
+      "path": "quality_settings_overhangs#reverse-on-even"
+     },
+     {
+      "options": [
+       "overhang_reverse_internal_only"
+      ],
+      "path": "quality_settings_overhangs#reverse-internal-only"
+     },
+     {
+      "options": [
+       "overhang_reverse_threshold"
+      ],
+      "path": "quality_settings_overhangs#reverse-threshold"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Strength",
+  "icon": "custom-gcode_strength",
+  "groups": [
+   {
+    "title": "Walls",
+    "icon": "param_wall",
+    "lines": [
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls#wall-loops"
+     },
+     {
+      "options": [
+       "alternate_extra_wall"
+      ],
+      "path": "strength_settings_walls#alternate-extra-wall"
+     },
+     {
+      "options": [
+       "detect_thin_wall"
+      ],
+      "path": "strength_settings_walls#detect-thin-wall"
+     }
+    ]
+   },
+   {
+    "title": "Top/bottom shells",
+    "icon": "param_shell",
+    "lines": [
+     {
+      "options": [
+       "top_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "top_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "top_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "top_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "bottom_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "bottom_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "bottom_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "bottom_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "top_bottom_infill_wall_overlap"
+      ],
+      "path": "strength_settings_top_bottom_shells#infillwall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Infill",
+    "icon": "param_infill",
+    "lines": [
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "fill_multiline"
+      ],
+      "path": "strength_settings_infill#fill-multiline"
+     },
+     {
+      "options": [
+       "sparse_infill_pattern"
+      ],
+      "path": "strength_settings_infill#sparse-infill-pattern"
+     },
+     {
+      "options": [
+       "infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "sparse_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "skin_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "infill_lock_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "symmetric_infill_y_axis"
+      ],
+      "path": "strength_settings_infill#symmetric-infill-y-axis"
+     },
+     {
+      "options": [
+       "infill_shift_step"
+      ],
+      "path": "strength_settings_patterns#cross-hatch"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_1"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_2"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "infill_overhang_angle"
+      ],
+      "path": "strength_settings_patterns#lateral-honeycomb"
+     },
+     {
+      "options": [
+       "infill_anchor_max"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "infill_anchor"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "internal_solid_infill_pattern"
+      ],
+      "path": "strength_settings_infill#internal-solid-infill"
+     },
+     {
+      "options": [
+       "solid_infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "solid_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "gap_fill_target"
+      ],
+      "path": "strength_settings_infill#apply-gap-fill"
+     },
+     {
+      "options": [
+       "filter_out_gap_fill"
+      ],
+      "path": "strength_settings_infill#filter-out-tiny-gaps"
+     },
+     {
+      "options": [
+       "infill_wall_overlap"
+      ],
+      "path": "strength_settings_infill#infill-wall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "align_infill_direction_to_model"
+      ],
+      "path": "strength_settings_advanced#align-infill-direction-to-model"
+     },
+     {
+      "options": [
+       "extra_solid_infills"
+      ],
+      "path": "strength_settings_infill#extra-solid-infill"
+     },
+     {
+      "options": [
+       "bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "internal_bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "minimum_sparse_infill_area"
+      ],
+      "path": "strength_settings_advanced#minimum-sparse-infill-threshold"
+     },
+     {
+      "options": [
+       "infill_combination"
+      ],
+      "path": "strength_settings_advanced#infill-combination"
+     },
+     {
+      "options": [
+       "infill_combination_max_layer_height"
+      ],
+      "path": "strength_settings_advanced#max-layer-height"
+     },
+     {
+      "options": [
+       "detect_narrow_internal_solid_infill"
+      ],
+      "path": "strength_settings_advanced#detect-narrow-internal-solid-infill"
+     },
+     {
+      "options": [
+       "ensure_vertical_shell_thickness"
+      ],
+      "path": "strength_settings_advanced#ensure-vertical-shell-thickness"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Speed",
+  "icon": "custom-gcode_speed",
+  "groups": [
+   {
+    "title": "Other layers speed",
+    "icon": "param_speed",
+    "lines": [
+     {
+      "options": [
+       "outer_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#inner-wall"
+     },
+     {
+      "options": [
+       "small_perimeter_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters"
+     },
+     {
+      "options": [
+       "small_perimeter_threshold"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters-threshold"
+     },
+     {
+      "options": [
+       "sparse_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#sparse-infill"
+     },
+     {
+      "options": [
+       "internal_solid_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#internal-solid-infill"
+     },
+     {
+      "options": [
+       "top_surface_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#top-surface"
+     },
+     {
+      "options": [
+       "gap_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#gap-infill"
+     },
+     {
+      "options": [
+       "ironing_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#ironing-speed"
+     },
+     {
+      "options": [
+       "support_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#support"
+     },
+     {
+      "options": [
+       "support_interface_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#support-interface"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Overhang speed",
+    "icon": "param_overhang_speed",
+    "lines": [
+     {
+      "options": [
+       "enable_overhang_speed"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-overhang"
+     },
+     {
+      "options": [
+       "slowdown_for_curled_perimeters"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-curled-perimeters"
+     },
+     {
+      "label": "Overhang speed",
+      "tooltip": "This is the speed for various overhang degrees. Overhang degrees are expressed as a percentage of line width. 0 speed means no slowing down for the overhang degree range and wall speed is used",
+      "options": [
+       "overhang_1_4_speed",
+       "overhang_2_4_speed",
+       "overhang_3_4_speed",
+       "overhang_4_4_speed"
+      ],
+      "path": "speed_settings_overhang_speed#speed"
+     },
+     {
+      "label": "Bridge",
+      "tooltip": "Set speed for external and internal bridges",
+      "options": [
+       "bridge_speed",
+       "internal_bridge_speed"
+      ]
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Acceleration",
+    "icon": "param_acceleration",
+    "lines": [
+     {
+      "options": [
+       "default_acceleration"
+      ],
+      "path": "speed_settings_acceleration#normal-printing"
+     },
+     {
+      "options": [
+       "outer_wall_acceleration"
+      ],
+      "path": "speed_settings_acceleration#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_acceleration"
+      ],
+      "path": "speed_settings_acceleration#inner-wall"
+     },
+     {
+      "options": [
+       "bridge_acceleration"
+      ],
+      "path": "speed_settings_acceleration#bridge"
+     },
+     {
+      "options": [
+       "sparse_infill_acceleration"
+      ],
+      "path": "speed_settings_acceleration#sparse-infill"
+     },
+     {
+      "options": [
+       "internal_solid_infill_acceleration"
+      ],
+      "path": "speed_settings_acceleration#internal-solid-infill"
+     },
+     {
+      "options": [
+       "initial_layer_acceleration"
+      ],
+      "path": "speed_settings_acceleration#initial-layer"
+     },
+     {
+      "options": [
+       "top_surface_acceleration"
+      ],
+      "path": "speed_settings_acceleration#top-surface"
+     },
+     {
+      "options": [
+       "travel_acceleration"
+      ],
+      "path": "speed_settings_acceleration#travel"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Jerk(XY)",
+    "icon": "param_jerk",
+    "lines": [
+     {
+      "options": [
+       "default_junction_deviation"
+      ],
+      "path": "speed_settings_jerk_xy#junction-deviation"
+     },
+     {
+      "options": [
+       "default_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#default"
+     },
+     {
+      "options": [
+       "outer_wall_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#inner-wall"
+     },
+     {
+      "options": [
+       "infill_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#infill"
+     },
+     {
+      "options": [
+       "top_surface_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#top-surface"
+     },
+     {
+      "options": [
+       "initial_layer_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#initial-layer"
+     },
+     {
+      "options": [
+       "travel_jerk"
+      ],
+      "path": "speed_settings_jerk_xy#travel"
+     }
+    ],
+    "label_width": 15
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Support",
+  "icon": "custom-gcode_support",
+  "groups": [
+   {
+    "title": "Support",
+    "icon": "param_support",
+    "lines": [
+     {
+      "options": [
+       "enable_support"
+      ],
+      "path": "support_settings_support"
+     },
+     {
+      "options": [
+       "support_type"
+      ],
+      "path": "support_settings_support#type"
+     },
+     {
+      "options": [
+       "support_style"
+      ],
+      "path": "support_settings_support#style"
+     },
+     {
+      "options": [
+       "support_threshold_angle"
+      ],
+      "path": "support_settings_support#threshold-angle"
+     },
+     {
+      "options": [
+       "support_threshold_overlap"
+      ],
+      "path": "support_settings_support#threshold-overlap"
+     },
+     {
+      "options": [
+       "raft_first_layer_density"
+      ],
+      "path": "support_settings_support#initial-layer-density"
+     },
+     {
+      "options": [
+       "raft_first_layer_expansion"
+      ],
+      "path": "support_settings_support#initial-layer-expansion"
+     },
+     {
+      "options": [
+       "support_on_build_plate_only"
+      ],
+      "path": "support_settings_support#on-build-plate-only"
+     },
+     {
+      "options": [
+       "support_critical_regions_only"
+      ],
+      "path": "support_settings_support#support-critical-regions-only"
+     },
+     {
+      "options": [
+       "support_remove_small_overhang"
+      ],
+      "path": "support_settings_support#ignore-small-overhangs"
+     }
+    ]
+   },
+   {
+    "title": "Raft",
+    "icon": "param_raft",
+    "lines": [
+     {
+      "options": [
+       "raft_layers"
+      ],
+      "path": "support_settings_raft"
+     },
+     {
+      "options": [
+       "raft_contact_distance"
+      ],
+      "path": "support_settings_raft"
+     }
+    ]
+   },
+   {
+    "title": "Support filament",
+    "icon": "param_support_filament",
+    "lines": [
+     {
+      "options": [
+       "support_filament"
+      ],
+      "path": "support_settings_filament#base"
+     },
+     {
+      "options": [
+       "support_interface_filament"
+      ],
+      "path": "support_settings_filament#interface"
+     },
+     {
+      "options": [
+       "support_interface_not_for_body"
+      ],
+      "path": "support_settings_filament#avoid-interface-filament-for-base"
+     }
+    ]
+   },
+   {
+    "title": "Support ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "support_ironing"
+      ],
+      "path": "support_settings_ironing"
+     },
+     {
+      "options": [
+       "support_ironing_pattern"
+      ],
+      "path": "support_settings_ironing#pattern"
+     },
+     {
+      "options": [
+       "support_ironing_flow"
+      ],
+      "path": "support_settings_ironing#flow"
+     },
+     {
+      "options": [
+       "support_ironing_spacing"
+      ],
+      "path": "support_settings_ironing#line-spacing"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "support_top_z_distance"
+      ],
+      "path": "support_settings_advanced#z-distance"
+     },
+     {
+      "options": [
+       "support_bottom_z_distance"
+      ],
+      "path": "support_settings_advanced#z-distance"
+     },
+     {
+      "options": [
+       "tree_support_wall_count"
+      ],
+      "path": "support_settings_advanced#support-wall-loops"
+     },
+     {
+      "options": [
+       "support_base_pattern"
+      ],
+      "path": "support_settings_advanced#base-pattern"
+     },
+     {
+      "options": [
+       "support_base_pattern_spacing"
+      ],
+      "path": "support_settings_advanced#base-pattern-spacing"
+     },
+     {
+      "options": [
+       "support_angle"
+      ],
+      "path": "support_settings_advanced#pattern-angle"
+     },
+     {
+      "options": [
+       "support_interface_top_layers"
+      ],
+      "path": "support_settings_advanced#interface-layers"
+     },
+     {
+      "options": [
+       "support_interface_bottom_layers"
+      ],
+      "path": "support_settings_advanced#interface-layers"
+     },
+     {
+      "options": [
+       "support_interface_pattern"
+      ],
+      "path": "support_settings_advanced#interface-pattern"
+     },
+     {
+      "options": [
+       "support_interface_spacing"
+      ],
+      "path": "support_settings_advanced#interface-spacing"
+     },
+     {
+      "options": [
+       "support_bottom_interface_spacing"
+      ],
+      "path": "support_settings_advanced#interface-spacing"
+     },
+     {
+      "options": [
+       "support_expansion"
+      ],
+      "path": "support_settings_advanced#normal-support-expansion"
+     },
+     {
+      "options": [
+       "support_object_xy_distance"
+      ],
+      "path": "support_settings_advanced#supportobject-xy-distance"
+     },
+     {
+      "options": [
+       "support_object_first_layer_gap"
+      ],
+      "path": "support_settings_advanced#supportobject-first-layer-gap"
+     },
+     {
+      "options": [
+       "bridge_no_support"
+      ],
+      "path": "support_settings_advanced#dont-support-bridges"
+     },
+     {
+      "options": [
+       "max_bridge_length"
+      ],
+      "path": "support_settings_advanced"
+     }
+    ]
+   },
+   {
+    "title": "Tree supports",
+    "icon": "param_support_tree",
+    "lines": [
+     {
+      "options": [
+       "tree_support_tip_diameter"
+      ],
+      "path": "support_settings_tree#tip-diameter"
+     },
+     {
+      "options": [
+       "tree_support_branch_distance"
+      ],
+      "path": "support_settings_tree#branch-distance"
+     },
+     {
+      "options": [
+       "tree_support_branch_distance_organic"
+      ],
+      "path": "support_settings_tree#branch-distance"
+     },
+     {
+      "options": [
+       "tree_support_top_rate"
+      ],
+      "path": "support_settings_tree#branch-density"
+     },
+     {
+      "options": [
+       "tree_support_branch_diameter"
+      ],
+      "path": "support_settings_tree#branch-diameter"
+     },
+     {
+      "options": [
+       "tree_support_branch_diameter_organic"
+      ],
+      "path": "support_settings_tree#branch-diameter"
+     },
+     {
+      "options": [
+       "tree_support_branch_diameter_angle"
+      ],
+      "path": "support_settings_tree#branch-diameter-angle"
+     },
+     {
+      "options": [
+       "tree_support_branch_angle"
+      ],
+      "path": "support_settings_tree#branch-angle"
+     },
+     {
+      "options": [
+       "tree_support_branch_angle_organic"
+      ],
+      "path": "support_settings_tree#branch-angle"
+     },
+     {
+      "options": [
+       "tree_support_angle_slow"
+      ],
+      "path": "support_settings_tree#preferred-branch-angle"
+     },
+     {
+      "options": [
+       "tree_support_auto_brim"
+      ],
+      "path": "support_settings_tree"
+     },
+     {
+      "options": [
+       "tree_support_brim_width"
+      ],
+      "path": "support_settings_tree"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Multimaterial",
+  "icon": "custom-gcode_multi_material",
+  "groups": [
+   {
+    "title": "Filament for Features",
+    "icon": "param_filament_for_features",
+    "lines": [
+     {
+      "options": [
+       "wall_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#walls"
+     },
+     {
+      "options": [
+       "sparse_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#infill"
+     },
+     {
+      "options": [
+       "solid_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#solid-infill"
+     }
+    ]
+   },
+   {
+    "title": "Flush options",
+    "icon": "param_flush",
+    "lines": [
+     {
+      "options": [
+       "flush_into_infill"
+      ],
+      "path": "multimaterial_settings_flush_options#flush-into-objects-infill"
+     },
+     {
+      "options": [
+       "flush_into_objects"
+      ],
+      "path": "multimaterial_settings_flush_options"
+     },
+     {
+      "options": [
+       "flush_into_support"
+      ],
+      "path": "multimaterial_settings_flush_options#flush-into-objects-support"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "advanced",
+    "lines": [
+     {
+      "options": [
+       "interlocking_beam"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-beam"
+     },
+     {
+      "options": [
+       "interface_shells"
+      ],
+      "path": "multimaterial_settings_advanced#interface-shells"
+     },
+     {
+      "options": [
+       "mmu_segmented_region_max_width"
+      ],
+      "path": "multimaterial_settings_advanced#maximum-width-of-segmented-region"
+     },
+     {
+      "options": [
+       "mmu_segmented_region_interlocking_depth"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-depth-of-segmented-region"
+     },
+     {
+      "options": [
+       "interlocking_beam_width"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-beam-width"
+     },
+     {
+      "options": [
+       "interlocking_orientation"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-direction"
+     },
+     {
+      "options": [
+       "interlocking_beam_layer_count"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-beam-layers"
+     },
+     {
+      "options": [
+       "interlocking_depth"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-depth"
+     },
+     {
+      "options": [
+       "interlocking_boundary_avoidance"
+      ],
+      "path": "multimaterial_settings_advanced#interlocking-boundary-avoidance"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "object",
+  "page": "Others",
+  "icon": "custom-gcode_other",
+  "groups": [
+   {
+    "title": "Skirt",
+    "icon": "param_skirt",
+    "lines": [
+     {
+      "options": [
+       "skirt_start_angle"
+      ],
+      "path": "others_settings_skirt#start-point"
+     }
+    ]
+   },
+   {
+    "title": "Brim",
+    "icon": "param_adhension",
+    "lines": [
+     {
+      "options": [
+       "brim_type"
+      ],
+      "path": "others_settings_brim#type"
+     },
+     {
+      "options": [
+       "brim_width"
+      ],
+      "path": "others_settings_brim#width"
+     },
+     {
+      "options": [
+       "brim_object_gap"
+      ],
+      "path": "others_settings_brim#brim-object-gap"
+     },
+     {
+      "options": [
+       "brim_flow_ratio"
+      ],
+      "path": "others_settings_brim#brim-flow-ratio"
+     },
+     {
+      "options": [
+       "brim_use_efc_outline"
+      ],
+      "path": "others_settings_brim#brim-use-efc-outline"
+     },
+     {
+      "options": [
+       "brim_ears_max_angle"
+      ],
+      "path": "others_settings_brim#ear-max-angle"
+     },
+     {
+      "options": [
+       "brim_ears_detection_length"
+      ],
+      "path": "others_settings_brim#ear-detection-radius"
+     }
+    ]
+   },
+   {
+    "title": "Special mode",
+    "icon": "param_special",
+    "lines": [
+     {
+      "options": [
+       "slicing_mode"
+      ],
+      "path": "others_settings_special_mode#slicing-mode"
+     }
+    ]
+   },
+   {
+    "title": "Fuzzy Skin",
+    "icon": "fuzzy_skin",
+    "lines": [
+     {
+      "options": [
+       "fuzzy_skin"
+      ],
+      "path": "others_settings_fuzzy_skin"
+     },
+     {
+      "options": [
+       "fuzzy_skin_mode"
+      ],
+      "path": "others_settings_fuzzy_skin#fuzzy-skin-mode"
+     },
+     {
+      "options": [
+       "fuzzy_skin_noise_type"
+      ],
+      "path": "others_settings_fuzzy_skin#noise-type"
+     },
+     {
+      "options": [
+       "fuzzy_skin_point_distance"
+      ],
+      "path": "others_settings_fuzzy_skin#point-distance"
+     },
+     {
+      "options": [
+       "fuzzy_skin_thickness"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-thickness"
+     },
+     {
+      "options": [
+       "fuzzy_skin_scale"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-feature-size"
+     },
+     {
+      "options": [
+       "fuzzy_skin_octaves"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-octaves"
+     },
+     {
+      "options": [
+       "fuzzy_skin_persistence"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-persistence"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripples_per_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#ripples-per-layer"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_layers_between_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#layers-between-ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_first_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#apply-fuzzy-skin-to-first-layer"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "part",
+  "page": "Frequent",
+  "icon": "empty",
+  "groups": [
+   {
+    "title": "",
+    "icon": "",
+    "lines": [
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "part",
+  "page": "Quality",
+  "icon": "custom-gcode_quality",
+  "groups": [
+   {
+    "title": "Line width",
+    "icon": "param_line_width",
+    "lines": [
+     {
+      "options": [
+       "outer_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "inner_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "top_surface_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "sparse_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "internal_solid_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     }
+    ]
+   },
+   {
+    "title": "Seam",
+    "icon": "param_seam",
+    "lines": [
+     {
+      "options": [
+       "seam_gap"
+      ],
+      "path": "quality_settings_seam#seam-gap"
+     },
+     {
+      "options": [
+       "seam_slope_type"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_conditional"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_angle_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_overhang_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_speed"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_start_height"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_entire_loop"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_min_length"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_steps"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_flow_ratio"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_inner_walls"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "role_based_wipe_speed"
+      ],
+      "path": "quality_settings_seam#role-based-wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_speed"
+      ],
+      "path": "quality_settings_seam#wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_on_loops"
+      ],
+      "path": "quality_settings_seam#wipe-on-loop-inward-movement"
+     },
+     {
+      "options": [
+       "wipe_before_external_loop"
+      ],
+      "path": "quality_settings_seam#wipe-before-external"
+     }
+    ]
+   },
+   {
+    "title": "Precision",
+    "icon": "param_precision",
+    "lines": [
+     {
+      "options": [
+       "precise_outer_wall"
+      ],
+      "path": "quality_settings_precision#precise-wall"
+     },
+     {
+      "options": [
+       "hole_to_polyhole"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_threshold"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_twisted"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     }
+    ]
+   },
+   {
+    "title": "Ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "ironing_type"
+      ],
+      "path": "quality_settings_ironing#type"
+     },
+     {
+      "options": [
+       "ironing_pattern"
+      ],
+      "path": "quality_settings_ironing#pattern"
+     },
+     {
+      "options": [
+       "ironing_flow"
+      ],
+      "path": "quality_settings_ironing#flow"
+     },
+     {
+      "options": [
+       "ironing_spacing"
+      ],
+      "path": "quality_settings_ironing#line-spacing"
+     },
+     {
+      "options": [
+       "ironing_inset"
+      ],
+      "path": "quality_settings_ironing#inset"
+     },
+     {
+      "options": [
+       "ironing_angle"
+      ],
+      "path": "quality_settings_ironing#angle-offset"
+     },
+     {
+      "options": [
+       "ironing_angle_fixed"
+      ],
+      "path": "quality_settings_ironing#fixed-angle"
+     }
+    ]
+   },
+   {
+    "title": "Z Contouring",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "zaa_enabled"
+      ],
+      "path": "quality_settings_z_contouring"
+     },
+     {
+      "options": [
+       "zaa_minimize_perimeter_height"
+      ],
+      "path": "quality_settings_z_contouring#minimize-wall-height-angle"
+     },
+     {
+      "options": [
+       "zaa_min_z"
+      ],
+      "path": "quality_settings_z_contouring#minimum-z-height"
+     },
+     {
+      "options": [
+       "zaa_dont_alternate_fill_direction"
+      ],
+      "path": "quality_settings_z_contouring#dont-alternate-fill-direction"
+     }
+    ]
+   },
+   {
+    "title": "Walls and surfaces",
+    "icon": "param_wall_surface",
+    "lines": [
+     {
+      "options": [
+       "wall_sequence"
+      ],
+      "path": "quality_settings_wall_and_surfaces#walls-printing-order"
+     },
+     {
+      "options": [
+       "is_infill_first"
+      ],
+      "path": "quality_settings_wall_and_surfaces#print-infill-first"
+     },
+     {
+      "options": [
+       "wall_direction"
+      ],
+      "path": "quality_settings_wall_and_surfaces#wall-loop-direction"
+     },
+     {
+      "options": [
+       "print_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "top_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "bottom_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "first_layer_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "outer_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "inner_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "overhang_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "sparse_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "internal_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "gap_fill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "only_one_wall_first_layer"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "only_one_wall_top"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "min_width_top_surface"
+      ],
+      "path": "quality_settings_wall_and_surfaces#threshold"
+     },
+     {
+      "options": [
+       "small_area_infill_flow_compensation"
+      ],
+      "path": "quality_settings_wall_and_surfaces#small-area-flow-compensation"
+     }
+    ]
+   },
+   {
+    "title": "Bridging",
+    "icon": "param_bridge",
+    "lines": [
+     {
+      "options": [
+       "bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "internal_bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "bridge_density"
+      ],
+      "path": "quality_settings_bridging#bridge-density"
+     },
+     {
+      "options": [
+       "counterbore_hole_bridging"
+      ],
+      "path": "quality_settings_bridging#bridge-counterbore-hole"
+     }
+    ]
+   },
+   {
+    "title": "Overhangs",
+    "icon": "param_overhang",
+    "lines": [
+     {
+      "options": [
+       "detect_overhang_wall"
+      ],
+      "path": "quality_settings_overhangs#detect-overhang-wall"
+     },
+     {
+      "options": [
+       "make_overhang_printable"
+      ],
+      "path": "quality_settings_overhangs#make-overhang-printable"
+     },
+     {
+      "options": [
+       "extra_perimeters_on_overhangs"
+      ],
+      "path": "quality_settings_overhangs#extra-perimeters-on-overhangs"
+     },
+     {
+      "options": [
+       "overhang_reverse"
+      ],
+      "path": "quality_settings_overhangs#reverse-on-even"
+     },
+     {
+      "options": [
+       "overhang_reverse_internal_only"
+      ],
+      "path": "quality_settings_overhangs#reverse-internal-only"
+     },
+     {
+      "options": [
+       "overhang_reverse_threshold"
+      ],
+      "path": "quality_settings_overhangs#reverse-threshold"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "part",
+  "page": "Strength",
+  "icon": "custom-gcode_strength",
+  "groups": [
+   {
+    "title": "Walls",
+    "icon": "param_wall",
+    "lines": [
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls#wall-loops"
+     },
+     {
+      "options": [
+       "alternate_extra_wall"
+      ],
+      "path": "strength_settings_walls#alternate-extra-wall"
+     },
+     {
+      "options": [
+       "detect_thin_wall"
+      ],
+      "path": "strength_settings_walls#detect-thin-wall"
+     }
+    ]
+   },
+   {
+    "title": "Top/bottom shells",
+    "icon": "param_shell",
+    "lines": [
+     {
+      "options": [
+       "top_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "top_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "top_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "top_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "bottom_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "bottom_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "bottom_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "bottom_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "top_bottom_infill_wall_overlap"
+      ],
+      "path": "strength_settings_top_bottom_shells#infillwall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Infill",
+    "icon": "param_infill",
+    "lines": [
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "fill_multiline"
+      ],
+      "path": "strength_settings_infill#fill-multiline"
+     },
+     {
+      "options": [
+       "sparse_infill_pattern"
+      ],
+      "path": "strength_settings_infill#sparse-infill-pattern"
+     },
+     {
+      "options": [
+       "infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "sparse_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "skin_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "infill_lock_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "symmetric_infill_y_axis"
+      ],
+      "path": "strength_settings_infill#symmetric-infill-y-axis"
+     },
+     {
+      "options": [
+       "infill_shift_step"
+      ],
+      "path": "strength_settings_patterns#cross-hatch"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_1"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_2"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "infill_overhang_angle"
+      ],
+      "path": "strength_settings_patterns#lateral-honeycomb"
+     },
+     {
+      "options": [
+       "infill_anchor_max"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "infill_anchor"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "internal_solid_infill_pattern"
+      ],
+      "path": "strength_settings_infill#internal-solid-infill"
+     },
+     {
+      "options": [
+       "solid_infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "solid_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "filter_out_gap_fill"
+      ],
+      "path": "strength_settings_infill#filter-out-tiny-gaps"
+     },
+     {
+      "options": [
+       "infill_wall_overlap"
+      ],
+      "path": "strength_settings_infill#infill-wall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "align_infill_direction_to_model"
+      ],
+      "path": "strength_settings_advanced#align-infill-direction-to-model"
+     },
+     {
+      "options": [
+       "extra_solid_infills"
+      ],
+      "path": "strength_settings_infill#extra-solid-infill"
+     },
+     {
+      "options": [
+       "bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "internal_bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "minimum_sparse_infill_area"
+      ],
+      "path": "strength_settings_advanced#minimum-sparse-infill-threshold"
+     },
+     {
+      "options": [
+       "infill_combination"
+      ],
+      "path": "strength_settings_advanced#infill-combination"
+     },
+     {
+      "options": [
+       "infill_combination_max_layer_height"
+      ],
+      "path": "strength_settings_advanced#max-layer-height"
+     },
+     {
+      "options": [
+       "ensure_vertical_shell_thickness"
+      ],
+      "path": "strength_settings_advanced#ensure-vertical-shell-thickness"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "part",
+  "page": "Speed",
+  "icon": "custom-gcode_speed",
+  "groups": [
+   {
+    "title": "Other layers speed",
+    "icon": "param_speed",
+    "lines": [
+     {
+      "options": [
+       "outer_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#inner-wall"
+     },
+     {
+      "options": [
+       "small_perimeter_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters"
+     },
+     {
+      "options": [
+       "small_perimeter_threshold"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters-threshold"
+     },
+     {
+      "options": [
+       "sparse_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#sparse-infill"
+     },
+     {
+      "options": [
+       "internal_solid_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#internal-solid-infill"
+     },
+     {
+      "options": [
+       "top_surface_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#top-surface"
+     },
+     {
+      "options": [
+       "gap_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#gap-infill"
+     },
+     {
+      "options": [
+       "ironing_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#ironing-speed"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Overhang speed",
+    "icon": "param_overhang_speed",
+    "lines": [
+     {
+      "options": [
+       "enable_overhang_speed"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-overhang"
+     },
+     {
+      "options": [
+       "slowdown_for_curled_perimeters"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-curled-perimeters"
+     },
+     {
+      "label": "Overhang speed",
+      "tooltip": "This is the speed for various overhang degrees. Overhang degrees are expressed as a percentage of line width. 0 speed means no slowing down for the overhang degree range and wall speed is used",
+      "options": [
+       "overhang_1_4_speed",
+       "overhang_2_4_speed",
+       "overhang_3_4_speed",
+       "overhang_4_4_speed"
+      ],
+      "path": "speed_settings_overhang_speed#speed"
+     },
+     {
+      "label": "Bridge",
+      "tooltip": "Set speed for external and internal bridges",
+      "options": [
+       "bridge_speed",
+       "internal_bridge_speed"
+      ]
+     }
+    ],
+    "label_width": 15
+   }
+  ]
+ },
+ {
+  "tab": "part",
+  "page": "Multimaterial",
+  "icon": "custom-gcode_multi_material",
+  "groups": [
+   {
+    "title": "Filament for Features",
+    "icon": "param_filament_for_features",
+    "lines": [
+     {
+      "options": [
+       "wall_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#walls"
+     },
+     {
+      "options": [
+       "sparse_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#infill"
+     },
+     {
+      "options": [
+       "solid_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#solid-infill"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "part",
+  "page": "Others",
+  "icon": "custom-gcode_other",
+  "groups": [
+   {
+    "title": "Fuzzy Skin",
+    "icon": "fuzzy_skin",
+    "lines": [
+     {
+      "options": [
+       "fuzzy_skin"
+      ],
+      "path": "others_settings_fuzzy_skin"
+     },
+     {
+      "options": [
+       "fuzzy_skin_mode"
+      ],
+      "path": "others_settings_fuzzy_skin#fuzzy-skin-mode"
+     },
+     {
+      "options": [
+       "fuzzy_skin_noise_type"
+      ],
+      "path": "others_settings_fuzzy_skin#noise-type"
+     },
+     {
+      "options": [
+       "fuzzy_skin_point_distance"
+      ],
+      "path": "others_settings_fuzzy_skin#point-distance"
+     },
+     {
+      "options": [
+       "fuzzy_skin_thickness"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-thickness"
+     },
+     {
+      "options": [
+       "fuzzy_skin_scale"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-feature-size"
+     },
+     {
+      "options": [
+       "fuzzy_skin_octaves"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-octaves"
+     },
+     {
+      "options": [
+       "fuzzy_skin_persistence"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-persistence"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripples_per_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#ripples-per-layer"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_layers_between_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#layers-between-ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_first_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#apply-fuzzy-skin-to-first-layer"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "layer",
+  "page": "Frequent",
+  "icon": "empty",
+  "groups": [
+   {
+    "title": "",
+    "icon": "",
+    "lines": [
+     {
+      "options": [
+       "layer_height"
+      ],
+      "path": "quality_settings_layer_height"
+     },
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "layer",
+  "page": "Quality",
+  "icon": "custom-gcode_quality",
+  "groups": [
+   {
+    "title": "Layer height",
+    "icon": "param_layer_height",
+    "lines": [
+     {
+      "options": [
+       "layer_height"
+      ],
+      "path": "quality_settings_layer_height"
+     }
+    ]
+   },
+   {
+    "title": "Line width",
+    "icon": "param_line_width",
+    "lines": [
+     {
+      "options": [
+       "outer_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "inner_wall_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "top_surface_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "sparse_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     },
+     {
+      "options": [
+       "internal_solid_infill_line_width"
+      ],
+      "path": "quality_settings_line_width"
+     }
+    ]
+   },
+   {
+    "title": "Seam",
+    "icon": "param_seam",
+    "lines": [
+     {
+      "options": [
+       "seam_gap"
+      ],
+      "path": "quality_settings_seam#seam-gap"
+     },
+     {
+      "options": [
+       "seam_slope_type"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_conditional"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_angle_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_overhang_threshold"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_speed"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_start_height"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_entire_loop"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_min_length"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_steps"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "scarf_joint_flow_ratio"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "seam_slope_inner_walls"
+      ],
+      "path": "quality_settings_seam#scarf-joint-seam"
+     },
+     {
+      "options": [
+       "role_based_wipe_speed"
+      ],
+      "path": "quality_settings_seam#role-based-wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_speed"
+      ],
+      "path": "quality_settings_seam#wipe-speed"
+     },
+     {
+      "options": [
+       "wipe_on_loops"
+      ],
+      "path": "quality_settings_seam#wipe-on-loop-inward-movement"
+     },
+     {
+      "options": [
+       "wipe_before_external_loop"
+      ],
+      "path": "quality_settings_seam#wipe-before-external"
+     }
+    ]
+   },
+   {
+    "title": "Precision",
+    "icon": "param_precision",
+    "lines": [
+     {
+      "options": [
+       "precise_outer_wall"
+      ],
+      "path": "quality_settings_precision#precise-wall"
+     },
+     {
+      "options": [
+       "hole_to_polyhole"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_threshold"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     },
+     {
+      "options": [
+       "hole_to_polyhole_twisted"
+      ],
+      "path": "quality_settings_precision#polyholes"
+     }
+    ]
+   },
+   {
+    "title": "Ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "ironing_type"
+      ],
+      "path": "quality_settings_ironing#type"
+     },
+     {
+      "options": [
+       "ironing_pattern"
+      ],
+      "path": "quality_settings_ironing#pattern"
+     },
+     {
+      "options": [
+       "ironing_flow"
+      ],
+      "path": "quality_settings_ironing#flow"
+     },
+     {
+      "options": [
+       "ironing_spacing"
+      ],
+      "path": "quality_settings_ironing#line-spacing"
+     },
+     {
+      "options": [
+       "ironing_inset"
+      ],
+      "path": "quality_settings_ironing#inset"
+     },
+     {
+      "options": [
+       "ironing_angle"
+      ],
+      "path": "quality_settings_ironing#angle-offset"
+     },
+     {
+      "options": [
+       "ironing_angle_fixed"
+      ],
+      "path": "quality_settings_ironing#fixed-angle"
+     }
+    ]
+   },
+   {
+    "title": "Z Contouring",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "zaa_enabled"
+      ],
+      "path": "quality_settings_z_contouring"
+     },
+     {
+      "options": [
+       "zaa_minimize_perimeter_height"
+      ],
+      "path": "quality_settings_z_contouring#minimize-wall-height-angle"
+     },
+     {
+      "options": [
+       "zaa_min_z"
+      ],
+      "path": "quality_settings_z_contouring#minimum-z-height"
+     },
+     {
+      "options": [
+       "zaa_dont_alternate_fill_direction"
+      ],
+      "path": "quality_settings_z_contouring#dont-alternate-fill-direction"
+     }
+    ]
+   },
+   {
+    "title": "Walls and surfaces",
+    "icon": "param_wall_surface",
+    "lines": [
+     {
+      "options": [
+       "wall_sequence"
+      ],
+      "path": "quality_settings_wall_and_surfaces#walls-printing-order"
+     },
+     {
+      "options": [
+       "is_infill_first"
+      ],
+      "path": "quality_settings_wall_and_surfaces#print-infill-first"
+     },
+     {
+      "options": [
+       "wall_direction"
+      ],
+      "path": "quality_settings_wall_and_surfaces#wall-loop-direction"
+     },
+     {
+      "options": [
+       "print_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "top_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "bottom_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "first_layer_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "outer_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "inner_wall_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "overhang_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "sparse_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "internal_solid_infill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "gap_fill_flow_ratio"
+      ],
+      "path": "quality_settings_wall_and_surfaces#surface-flow-ratio"
+     },
+     {
+      "options": [
+       "only_one_wall_first_layer"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "only_one_wall_top"
+      ],
+      "path": "quality_settings_wall_and_surfaces#only-one-wall"
+     },
+     {
+      "options": [
+       "min_width_top_surface"
+      ],
+      "path": "quality_settings_wall_and_surfaces#threshold"
+     },
+     {
+      "options": [
+       "small_area_infill_flow_compensation"
+      ],
+      "path": "quality_settings_wall_and_surfaces#small-area-flow-compensation"
+     }
+    ]
+   },
+   {
+    "title": "Bridging",
+    "icon": "param_bridge",
+    "lines": [
+     {
+      "options": [
+       "bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "internal_bridge_flow"
+      ],
+      "path": "quality_settings_bridging#flow-ratio"
+     },
+     {
+      "options": [
+       "bridge_density"
+      ],
+      "path": "quality_settings_bridging#bridge-density"
+     },
+     {
+      "options": [
+       "counterbore_hole_bridging"
+      ],
+      "path": "quality_settings_bridging#bridge-counterbore-hole"
+     }
+    ]
+   },
+   {
+    "title": "Overhangs",
+    "icon": "param_overhang",
+    "lines": [
+     {
+      "options": [
+       "detect_overhang_wall"
+      ],
+      "path": "quality_settings_overhangs#detect-overhang-wall"
+     },
+     {
+      "options": [
+       "make_overhang_printable"
+      ],
+      "path": "quality_settings_overhangs#make-overhang-printable"
+     },
+     {
+      "options": [
+       "extra_perimeters_on_overhangs"
+      ],
+      "path": "quality_settings_overhangs#extra-perimeters-on-overhangs"
+     },
+     {
+      "options": [
+       "overhang_reverse"
+      ],
+      "path": "quality_settings_overhangs#reverse-on-even"
+     },
+     {
+      "options": [
+       "overhang_reverse_internal_only"
+      ],
+      "path": "quality_settings_overhangs#reverse-internal-only"
+     },
+     {
+      "options": [
+       "overhang_reverse_threshold"
+      ],
+      "path": "quality_settings_overhangs#reverse-threshold"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "layer",
+  "page": "Strength",
+  "icon": "custom-gcode_strength",
+  "groups": [
+   {
+    "title": "Walls",
+    "icon": "param_wall",
+    "lines": [
+     {
+      "options": [
+       "wall_loops"
+      ],
+      "path": "strength_settings_walls#wall-loops"
+     },
+     {
+      "options": [
+       "alternate_extra_wall"
+      ],
+      "path": "strength_settings_walls#alternate-extra-wall"
+     },
+     {
+      "options": [
+       "detect_thin_wall"
+      ],
+      "path": "strength_settings_walls#detect-thin-wall"
+     }
+    ]
+   },
+   {
+    "title": "Top/bottom shells",
+    "icon": "param_shell",
+    "lines": [
+     {
+      "options": [
+       "top_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "top_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "top_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "top_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "bottom_shell_layers"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-layers"
+     },
+     {
+      "options": [
+       "bottom_shell_thickness"
+      ],
+      "path": "strength_settings_top_bottom_shells#shell-thickness"
+     },
+     {
+      "options": [
+       "bottom_surface_density"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-density"
+     },
+     {
+      "options": [
+       "bottom_surface_pattern"
+      ],
+      "path": "strength_settings_top_bottom_shells#surface-pattern"
+     },
+     {
+      "options": [
+       "top_bottom_infill_wall_overlap"
+      ],
+      "path": "strength_settings_top_bottom_shells#infillwall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Infill",
+    "icon": "param_infill",
+    "lines": [
+     {
+      "options": [
+       "sparse_infill_density"
+      ],
+      "path": "strength_settings_infill#sparse-infill-density"
+     },
+     {
+      "options": [
+       "fill_multiline"
+      ],
+      "path": "strength_settings_infill#fill-multiline"
+     },
+     {
+      "options": [
+       "sparse_infill_pattern"
+      ],
+      "path": "strength_settings_infill#sparse-infill-pattern"
+     },
+     {
+      "options": [
+       "infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "sparse_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "skin_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_density"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "infill_lock_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_depth"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skin_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "skeleton_infill_line_width"
+      ],
+      "path": "strength_settings_patterns#locked-zag"
+     },
+     {
+      "options": [
+       "symmetric_infill_y_axis"
+      ],
+      "path": "strength_settings_infill#symmetric-infill-y-axis"
+     },
+     {
+      "options": [
+       "infill_shift_step"
+      ],
+      "path": "strength_settings_patterns#cross-hatch"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_1"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "lateral_lattice_angle_2"
+      ],
+      "path": "strength_settings_patterns#lateral-lattice"
+     },
+     {
+      "options": [
+       "infill_overhang_angle"
+      ],
+      "path": "strength_settings_patterns#lateral-honeycomb"
+     },
+     {
+      "options": [
+       "infill_anchor_max"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "infill_anchor"
+      ],
+      "path": "strength_settings_infill#anchor"
+     },
+     {
+      "options": [
+       "internal_solid_infill_pattern"
+      ],
+      "path": "strength_settings_infill#internal-solid-infill"
+     },
+     {
+      "options": [
+       "solid_infill_direction"
+      ],
+      "path": "strength_settings_infill#direction"
+     },
+     {
+      "options": [
+       "solid_infill_rotate_template"
+      ],
+      "path": "strength_settings_infill_rotation_template_metalanguage"
+     },
+     {
+      "options": [
+       "filter_out_gap_fill"
+      ],
+      "path": "strength_settings_infill#filter-out-tiny-gaps"
+     },
+     {
+      "options": [
+       "infill_wall_overlap"
+      ],
+      "path": "strength_settings_infill#infill-wall-overlap"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "align_infill_direction_to_model"
+      ],
+      "path": "strength_settings_advanced#align-infill-direction-to-model"
+     },
+     {
+      "options": [
+       "extra_solid_infills"
+      ],
+      "path": "strength_settings_infill#extra-solid-infill"
+     },
+     {
+      "options": [
+       "bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "internal_bridge_angle"
+      ],
+      "path": "strength_settings_advanced#bridge-infill-direction"
+     },
+     {
+      "options": [
+       "minimum_sparse_infill_area"
+      ],
+      "path": "strength_settings_advanced#minimum-sparse-infill-threshold"
+     },
+     {
+      "options": [
+       "infill_combination"
+      ],
+      "path": "strength_settings_advanced#infill-combination"
+     },
+     {
+      "options": [
+       "infill_combination_max_layer_height"
+      ],
+      "path": "strength_settings_advanced#max-layer-height"
+     },
+     {
+      "options": [
+       "ensure_vertical_shell_thickness"
+      ],
+      "path": "strength_settings_advanced#ensure-vertical-shell-thickness"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "layer",
+  "page": "Speed",
+  "icon": "custom-gcode_speed",
+  "groups": [
+   {
+    "title": "Other layers speed",
+    "icon": "param_speed",
+    "lines": [
+     {
+      "options": [
+       "outer_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#outer-wall"
+     },
+     {
+      "options": [
+       "inner_wall_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#inner-wall"
+     },
+     {
+      "options": [
+       "small_perimeter_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters"
+     },
+     {
+      "options": [
+       "small_perimeter_threshold"
+      ],
+      "path": "speed_settings_other_layers_speed#small-perimeters-threshold"
+     },
+     {
+      "options": [
+       "sparse_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#sparse-infill"
+     },
+     {
+      "options": [
+       "internal_solid_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#internal-solid-infill"
+     },
+     {
+      "options": [
+       "top_surface_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#top-surface"
+     },
+     {
+      "options": [
+       "gap_infill_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#gap-infill"
+     },
+     {
+      "options": [
+       "ironing_speed"
+      ],
+      "path": "speed_settings_other_layers_speed#ironing-speed"
+     }
+    ],
+    "label_width": 15
+   },
+   {
+    "title": "Overhang speed",
+    "icon": "param_overhang_speed",
+    "lines": [
+     {
+      "options": [
+       "enable_overhang_speed"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-overhang"
+     },
+     {
+      "options": [
+       "slowdown_for_curled_perimeters"
+      ],
+      "path": "speed_settings_overhang_speed#slow-down-for-curled-perimeters"
+     },
+     {
+      "label": "Overhang speed",
+      "tooltip": "This is the speed for various overhang degrees. Overhang degrees are expressed as a percentage of line width. 0 speed means no slowing down for the overhang degree range and wall speed is used",
+      "options": [
+       "overhang_1_4_speed",
+       "overhang_2_4_speed",
+       "overhang_3_4_speed",
+       "overhang_4_4_speed"
+      ],
+      "path": "speed_settings_overhang_speed#speed"
+     },
+     {
+      "label": "Bridge",
+      "tooltip": "Set speed for external and internal bridges",
+      "options": [
+       "bridge_speed",
+       "internal_bridge_speed"
+      ]
+     }
+    ],
+    "label_width": 15
+   }
+  ]
+ },
+ {
+  "tab": "layer",
+  "page": "Multimaterial",
+  "icon": "custom-gcode_multi_material",
+  "groups": [
+   {
+    "title": "Filament for Features",
+    "icon": "param_filament_for_features",
+    "lines": [
+     {
+      "options": [
+       "wall_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#walls"
+     },
+     {
+      "options": [
+       "sparse_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#infill"
+     },
+     {
+      "options": [
+       "solid_infill_filament"
+      ],
+      "path": "multimaterial_settings_filament_for_features#solid-infill"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "layer",
+  "page": "Others",
+  "icon": "custom-gcode_other",
+  "groups": [
+   {
+    "title": "Fuzzy Skin",
+    "icon": "fuzzy_skin",
+    "lines": [
+     {
+      "options": [
+       "fuzzy_skin"
+      ],
+      "path": "others_settings_fuzzy_skin"
+     },
+     {
+      "options": [
+       "fuzzy_skin_mode"
+      ],
+      "path": "others_settings_fuzzy_skin#fuzzy-skin-mode"
+     },
+     {
+      "options": [
+       "fuzzy_skin_noise_type"
+      ],
+      "path": "others_settings_fuzzy_skin#noise-type"
+     },
+     {
+      "options": [
+       "fuzzy_skin_point_distance"
+      ],
+      "path": "others_settings_fuzzy_skin#point-distance"
+     },
+     {
+      "options": [
+       "fuzzy_skin_thickness"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-thickness"
+     },
+     {
+      "options": [
+       "fuzzy_skin_scale"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-feature-size"
+     },
+     {
+      "options": [
+       "fuzzy_skin_octaves"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-octaves"
+     },
+     {
+      "options": [
+       "fuzzy_skin_persistence"
+      ],
+      "path": "others_settings_fuzzy_skin#skin-noise-persistence"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripples_per_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#ripples-per-layer"
+     },
+     {
+      "options": [
+       "fuzzy_skin_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_layers_between_ripple_offset"
+      ],
+      "path": "others_settings_fuzzy_skin#layers-between-ripple-offset"
+     },
+     {
+      "options": [
+       "fuzzy_skin_first_layer"
+      ],
+      "path": "others_settings_fuzzy_skin#apply-fuzzy-skin-to-first-layer"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Filament",
+  "icon": "custom-gcode_filament",
+  "groups": [
+   {
+    "title": "Basic information",
+    "icon": "param_information",
+    "lines": [
+     {
+      "options": [
+       "filament_type"
+      ],
+      "path": "material_basic_information#type"
+     },
+     {
+      "options": [
+       "filament_vendor"
+      ],
+      "path": "material_basic_information#vendor"
+     },
+     {
+      "options": [
+       "filament_soluble"
+      ],
+      "path": "material_basic_information#soluble-material"
+     },
+     {
+      "options": [
+       "filament_is_support"
+      ],
+      "path": "material_basic_information#support-material"
+     },
+     {
+      "options": [
+       "filament_change_length"
+      ],
+      "path": "material_basic_information#filament-ramming-length"
+     },
+     {
+      "options": [
+       "required_nozzle_HRC"
+      ],
+      "path": "material_basic_information#required-nozzle-hrc"
+     },
+     {
+      "options": [
+       "default_filament_colour"
+      ],
+      "path": "material_basic_information#default-color"
+     },
+     {
+      "options": [
+       "filament_diameter"
+      ],
+      "path": "material_basic_information#diameter"
+     },
+     {
+      "options": [
+       "filament_adhesiveness_category"
+      ],
+      "path": "material_basic_information#adhesiveness-category"
+     },
+     {
+      "options": [
+       "filament_density"
+      ],
+      "path": "material_basic_information#density"
+     },
+     {
+      "options": [
+       "filament_shrink"
+      ],
+      "path": "material_basic_information#shrinkage-xy"
+     },
+     {
+      "options": [
+       "filament_shrinkage_compensation_z"
+      ],
+      "path": "material_basic_information#shrinkage-z"
+     },
+     {
+      "options": [
+       "filament_cost"
+      ],
+      "path": "material_basic_information#price"
+     },
+     {
+      "options": [
+       "temperature_vitrification"
+      ],
+      "path": "material_basic_information#softening-temperature"
+     },
+     {
+      "options": [
+       "idle_temperature"
+      ],
+      "path": "material_basic_information#idle-temperature"
+     },
+     {
+      "label": "Recommended nozzle temperature",
+      "tooltip": "Recommended nozzle temperature range of this filament. 0 means no set",
+      "options": [
+       "nozzle_temperature_range_low",
+       "nozzle_temperature_range_high"
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Flow ratio and Pressure Advance",
+    "icon": "param_flow_ratio_and_pressure_advance",
+    "lines": [
+     {
+      "options": [
+       "pellet_flow_coefficient"
+      ],
+      "path": "printer_basic_information_advanced#pellet-modded-printer"
+     },
+     {
+      "options": [
+       "filament_flow_ratio"
+      ],
+      "path": "material_flow_ratio_and_pressure_advance#flow-ratio",
+      "index": "variant"
+     },
+     {
+      "options": [
+       "enable_pressure_advance"
+      ],
+      "path": "material_flow_ratio_and_pressure_advance#pressure-advance"
+     },
+     {
+      "options": [
+       "pressure_advance"
+      ],
+      "path": "material_flow_ratio_and_pressure_advance#pressure-advance"
+     },
+     {
+      "options": [
+       "adaptive_pressure_advance"
+      ],
+      "path": "material_flow_ratio_and_pressure_advance#enable-adaptive-pressure-advance-beta"
+     },
+     {
+      "options": [
+       "adaptive_pressure_advance_overhangs"
+      ],
+      "path": "material_flow_ratio_and_pressure_advance#enable-adaptive-pressure-advance-for-overhangs-beta"
+     },
+     {
+      "options": [
+       "adaptive_pressure_advance_bridges"
+      ],
+      "path": "material_flow_ratio_and_pressure_advance#pressure-advance-for-bridges"
+     },
+     {
+      "options": [
+       "adaptive_pressure_advance_model"
+      ],
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ]
+   },
+   {
+    "title": "Print chamber temperature",
+    "icon": "param_chamber_temp",
+    "lines": [
+     {
+      "options": [
+       "activate_chamber_temp_control"
+      ],
+      "path": "material_temperatures#print-chamber-temperature"
+     },
+     {
+      "options": [
+       "chamber_temperature"
+      ],
+      "path": "material_temperatures#print-chamber-temperature"
+     }
+    ]
+   },
+   {
+    "title": "Print temperature",
+    "icon": "param_extruder_temp",
+    "lines": [
+     {
+      "label": "Nozzle",
+      "tooltip": "Nozzle temperature when printing",
+      "options": [
+       "nozzle_temperature_initial_layer",
+       "nozzle_temperature"
+      ],
+      "path": "material_temperatures#nozzle",
+      "index": "variant"
+     }
+    ]
+   },
+   {
+    "title": "Bed temperature",
+    "icon": "param_bed_temp",
+    "lines": [
+     {
+      "label": "Cool Plate (SuperTack)",
+      "tooltip": "Bed temperature when the Cool Plate SuperTack is installed. A value of 0 means the filament does not support printing on the Cool Plate SuperTack.",
+      "options": [
+       "supertack_plate_temp_initial_layer",
+       "supertack_plate_temp"
+      ],
+      "path": "material_temperatures#bed"
+     },
+     {
+      "label": "Cool Plate",
+      "tooltip": "Bed temperature when the Cool Plate is installed. A value of 0 means the filament does not support printing on the Cool Plate.",
+      "options": [
+       "cool_plate_temp_initial_layer",
+       "cool_plate_temp"
+      ],
+      "path": "material_temperatures#bed"
+     },
+     {
+      "label": "Textured Cool Plate",
+      "tooltip": "Bed temperature when the Textured Cool Plate is installed. A value of 0 means the filament does not support printing on the Textured Cool Plate.",
+      "options": [
+       "textured_cool_plate_temp_initial_layer",
+       "textured_cool_plate_temp"
+      ],
+      "path": "material_temperatures#bed"
+     },
+     {
+      "label": "Engineering Plate",
+      "tooltip": "Bed temperature when the Engineering Plate is installed. A value of 0 means the filament does not support printing on the Engineering Plate.",
+      "options": [
+       "eng_plate_temp_initial_layer",
+       "eng_plate_temp"
+      ],
+      "path": "material_temperatures#bed"
+     },
+     {
+      "label": "Smooth PEI Plate / High Temp Plate",
+      "tooltip": "Bed temperature when the Smooth PEI Plate/High Temperature Plate is installed. A value of 0 means the filament does not support printing on the Smooth PEI Plate/High Temp Plate.",
+      "options": [
+       "hot_plate_temp_initial_layer",
+       "hot_plate_temp"
+      ],
+      "path": "material_temperatures#bed"
+     },
+     {
+      "label": "Textured PEI Plate",
+      "tooltip": "Bed temperature when the Textured PEI Plate is installed. A value of 0 means the filament does not support printing on the Textured PEI Plate.",
+      "options": [
+       "textured_plate_temp_initial_layer",
+       "textured_plate_temp"
+      ],
+      "path": "material_temperatures#bed"
+     }
+    ]
+   },
+   {
+    "title": "Volumetric speed limitation",
+    "icon": "param_volumetric_speed",
+    "lines": [
+     {
+      "options": [
+       "filament_adaptive_volumetric_speed"
+      ],
+      "path": "material_volumetric_speed_limitation#adaptive-volumetric-speed",
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_max_volumetric_speed"
+      ],
+      "path": "material_volumetric_speed_limitation#max-volumetric-speed",
+      "index": "variant"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Cooling",
+  "icon": "custom-gcode_cooling_fan",
+  "groups": [
+   {
+    "title": "Cooling for specific layer",
+    "icon": "param_cooling_specific_layer",
+    "lines": [
+     {
+      "options": [
+       "close_fan_the_first_x_layers"
+      ],
+      "path": "material_cooling#no-cooling-for-the-first"
+     },
+     {
+      "options": [
+       "full_fan_speed_layer"
+      ],
+      "path": "material_cooling#full-fan-speed-at-layer"
+     }
+    ]
+   },
+   {
+    "title": "Part cooling fan",
+    "icon": "param_cooling_part_fan",
+    "lines": [
+     {
+      "label": "Min fan speed threshold",
+      "tooltip": "Part cooling fan speed will start to run at min speed when the estimated layer time is no longer than the layer time in setting. When layer time is shorter than threshold, fan speed is interpolated between the minimum and maximum fan speed according to layer printing time",
+      "options": [
+       "fan_min_speed",
+       "fan_cooling_layer_time"
+      ],
+      "path": "material_cooling#material-part-cooling-fan"
+     },
+     {
+      "label": "Max fan speed threshold",
+      "tooltip": "Part cooling fan speed will be max when the estimated layer time is shorter than the setting value",
+      "options": [
+       "fan_max_speed",
+       "slow_down_layer_time"
+      ],
+      "path": "material_cooling#material-part-cooling-fan"
+     },
+     {
+      "options": [
+       "reduce_fan_stop_start_freq"
+      ],
+      "path": "material_cooling#keep-fan-always-on"
+     },
+     {
+      "options": [
+       "slow_down_for_layer_cooling"
+      ],
+      "path": "material_cooling#slow-printing-down-for-better-layer-cooling"
+     },
+     {
+      "options": [
+       "dont_slow_down_outer_wall"
+      ],
+      "path": "material_cooling#dont-slow-down-outer-walls"
+     },
+     {
+      "options": [
+       "slow_down_min_speed"
+      ],
+      "path": "material_cooling#min-print-speed"
+     },
+     {
+      "options": [
+       "enable_overhang_bridge_fan"
+      ],
+      "path": "material_cooling#force-cooling-for-overhangs-and-bridges"
+     },
+     {
+      "options": [
+       "overhang_fan_threshold"
+      ],
+      "path": "material_cooling#overhang-cooling-activation-threshold"
+     },
+     {
+      "options": [
+       "overhang_fan_speed"
+      ],
+      "path": "material_cooling#overhangs-and-external-bridges-fan-speed"
+     },
+     {
+      "options": [
+       "internal_bridge_fan_speed"
+      ],
+      "path": "material_cooling#internal-bridges-fan-speed"
+     },
+     {
+      "options": [
+       "support_material_interface_fan_speed"
+      ],
+      "path": "material_cooling#support-interface-fan-speed"
+     },
+     {
+      "options": [
+       "ironing_fan_speed"
+      ],
+      "path": "material_cooling#ironing-fan-speed"
+     }
+    ]
+   },
+   {
+    "title": "Auxiliary part cooling fan",
+    "icon": "param_cooling_aux_fan",
+    "lines": [
+     {
+      "options": [
+       "additional_cooling_fan_speed"
+      ],
+      "path": "material_cooling#auxiliary-part-cooling-fan"
+     }
+    ]
+   },
+   {
+    "title": "Exhaust fan",
+    "icon": "param_cooling_exhaust",
+    "lines": [
+     {
+      "options": [
+       "activate_air_filtration"
+      ],
+      "path": "material_cooling#activate-air-filtration"
+     },
+     {
+      "label": "During print",
+      "options": [
+       "activate_air_filtration_during_print",
+       "during_print_exhaust_fan_speed"
+      ],
+      "path": "material_cooling#during-print"
+     },
+     {
+      "label": "Complete print",
+      "options": [
+       "activate_air_filtration_on_completion",
+       "complete_print_exhaust_fan_speed"
+      ],
+      "path": "material_cooling#complete-print"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Setting Overrides",
+  "icon": "custom-gcode_setting_override",
+  "groups": [
+   {
+    "title": "Retraction",
+    "icon": "param_retraction",
+    "lines": [
+     {
+      "options": [
+       "filament_retraction_length"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_z_hop"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_z_hop_types"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retract_lift_above"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retract_lift_below"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retract_lift_enforce"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retraction_speed"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_deretraction_speed"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retract_restart_extra"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retraction_minimum_travel"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retract_when_changing_layer"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_wipe"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_wipe_distance"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retract_before_wipe"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_long_retractions_when_cut"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_retraction_distances_when_cut"
+      ],
+      "override": true,
+      "index": "variant"
+     }
+    ]
+   },
+   {
+    "title": "Ironing",
+    "icon": "param_ironing",
+    "lines": [
+     {
+      "options": [
+       "filament_ironing_flow"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_ironing_spacing"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_ironing_inset"
+      ],
+      "override": true,
+      "index": "variant"
+     },
+     {
+      "options": [
+       "filament_ironing_speed"
+      ],
+      "override": true,
+      "index": "variant"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Advanced",
+  "icon": "custom-gcode_advanced",
+  "groups": [
+   {
+    "title": "Filament start G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "filament_start_gcode"
+      ],
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Change extrusion role G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "filament_change_extrusion_role_gcode"
+      ],
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Filament end G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "filament_end_gcode"
+      ],
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Multimaterial",
+  "icon": "custom-gcode_multi_material",
+  "groups": [
+   {
+    "title": "Wipe tower parameters",
+    "icon": "param_tower",
+    "lines": [
+     {
+      "options": [
+       "filament_minimal_purge_on_wipe_tower"
+      ],
+      "path": "material_multimaterial#multimaterial-wipe-tower-parameters"
+     },
+     {
+      "options": [
+       "filament_tower_interface_pre_extrusion_dist"
+      ],
+      "path": "material_multimaterial#multimaterial-wipe-tower-parameters"
+     },
+     {
+      "options": [
+       "filament_tower_interface_pre_extrusion_length"
+      ],
+      "path": "material_multimaterial#multimaterial-wipe-tower-parameters"
+     },
+     {
+      "options": [
+       "filament_tower_ironing_area"
+      ],
+      "path": "material_multimaterial#multimaterial-wipe-tower-parameters"
+     },
+     {
+      "options": [
+       "filament_tower_interface_purge_volume"
+      ],
+      "path": "material_multimaterial#multimaterial-wipe-tower-parameters"
+     },
+     {
+      "options": [
+       "filament_tower_interface_print_temp"
+      ],
+      "path": "material_multimaterial#multimaterial-wipe-tower-parameters"
+     }
+    ]
+   },
+   {
+    "title": "Multi Filament",
+    "icon": "",
+    "lines": [
+     {
+      "options": [
+       "long_retractions_when_ec"
+      ],
+      "path": "material_multimaterial#multi-filament",
+      "index": "variant"
+     },
+     {
+      "options": [
+       "retraction_distances_when_ec"
+      ],
+      "path": "material_multimaterial#multi-filament",
+      "index": "variant"
+     }
+    ]
+   },
+   {
+    "title": "Tool change parameters with single extruder MM printers",
+    "icon": "param_toolchange",
+    "lines": [
+     {
+      "options": [
+       "filament_loading_speed_start"
+      ],
+      "path": "material_multimaterial#loading-speed-at-the-start"
+     },
+     {
+      "options": [
+       "filament_loading_speed"
+      ],
+      "path": "material_multimaterial#loading-speed"
+     },
+     {
+      "options": [
+       "filament_unloading_speed_start"
+      ],
+      "path": "material_multimaterial#unloading-speed-at-the-start"
+     },
+     {
+      "options": [
+       "filament_unloading_speed"
+      ],
+      "path": "material_multimaterial#unloading-speed"
+     },
+     {
+      "options": [
+       "filament_toolchange_delay"
+      ],
+      "path": "material_multimaterial#delay-after-unloading"
+     },
+     {
+      "options": [
+       "filament_cooling_moves"
+      ],
+      "path": "material_multimaterial#number-of-cooling-moves"
+     },
+     {
+      "options": [
+       "filament_cooling_initial_speed"
+      ],
+      "path": "material_multimaterial#speed-of-the-first-cooling-move"
+     },
+     {
+      "options": [
+       "filament_cooling_final_speed"
+      ],
+      "path": "material_multimaterial#speed-of-the-last-cooling-move"
+     },
+     {
+      "options": [
+       "filament_stamping_loading_speed"
+      ],
+      "path": "material_multimaterial#stamping-loading-speed"
+     },
+     {
+      "options": [
+       "filament_stamping_distance"
+      ],
+      "path": "material_multimaterial#stamping-distance"
+     },
+     {
+      "options": [
+       "filament_ramming_parameters"
+      ],
+      "path": "material_multimaterial#ramming-parameters",
+      "widget": true
+     }
+    ]
+   },
+   {
+    "title": "Tool change parameters with multi extruder MM printers",
+    "icon": "param_toolchange_multi_extruder",
+    "lines": [
+     {
+      "options": [
+       "filament_multitool_ramming"
+      ],
+      "path": "material_multimaterial#tool-change-parameters-with-multi-extruder"
+     },
+     {
+      "options": [
+       "filament_multitool_ramming_volume"
+      ],
+      "path": "material_multimaterial#multi-tool-ramming-volume"
+     },
+     {
+      "options": [
+       "filament_multitool_ramming_flow"
+      ],
+      "path": "material_multimaterial#multi-tool-ramming-flow"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Dependencies",
+  "icon": "advanced",
+  "groups": [
+   {
+    "title": "Compatible printers",
+    "icon": "param_dependencies_printers",
+    "lines": [
+     {
+      "options": [
+       "compatible_printers"
+      ],
+      "widget": true
+     },
+     {
+      "options": [
+       "compatible_printers_condition"
+      ],
+      "path": "material_dependencies#compatible-printers",
+      "full_width": true
+     }
+    ]
+   },
+   {
+    "title": "Compatible process profiles",
+    "icon": "param_dependencies_presets",
+    "lines": [
+     {
+      "options": [
+       "compatible_prints"
+      ],
+      "widget": true
+     },
+     {
+      "options": [
+       "compatible_prints_condition"
+      ],
+      "path": "material_dependencies#compatible-process-profiles",
+      "full_width": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "filament",
+  "page": "Notes",
+  "icon": "custom-gcode_note",
+  "groups": [
+   {
+    "title": "Notes",
+    "icon": "note",
+    "lines": [
+     {
+      "options": [
+       "filament_notes"
+      ],
+      "full_width": true,
+      "height": 25
+     }
+    ],
+    "label_width": 0
+   }
+  ]
+ },
+ {
+  "tab": "printer",
+  "page": "Basic information",
+  "icon": "custom-gcode_object-info",
+  "groups": [
+   {
+    "title": "Printable space",
+    "icon": "param_printable_space",
+    "lines": [
+     {
+      "options": [
+       "printable_area"
+      ],
+      "path": "custom-svg-and-png-bed-textures_124612",
+      "widget": true
+     },
+     {
+      "options": [
+       "bed_exclude_area"
+      ],
+      "path": "printer_basic_information_printable_space#excluded-bed-area",
+      "full_width": true
+     },
+     {
+      "options": [
+       "printable_height"
+      ],
+      "path": "printer_basic_information_printable_space#printable-height"
+     },
+     {
+      "options": [
+       "support_multi_bed_types"
+      ],
+      "path": "printer_basic_information_printable_space#support-multi-bed-types"
+     },
+     {
+      "options": [
+       "best_object_pos"
+      ],
+      "path": "printer_basic_information_printable_space#best-object-position"
+     },
+     {
+      "options": [
+       "z_offset"
+      ],
+      "path": "printer_basic_information_printable_space#z-offset"
+     },
+     {
+      "options": [
+       "preferred_orientation"
+      ],
+      "path": "printer_basic_information_printable_space#preferred-orientation"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "printer_structure"
+      ],
+      "path": "printer_basic_information_advanced#printer-structure"
+     },
+     {
+      "options": [
+       "gcode_flavor"
+      ],
+      "path": "printer_basic_information_advanced#g-code-flavor"
+     },
+     {
+      "options": [
+       "pellet_modded_printer"
+      ],
+      "path": "printer_basic_information_advanced#pellet-modded-printer"
+     },
+     {
+      "options": [
+       "bbl_use_printhost"
+      ],
+      "path": "printer_basic_information_advanced#use-3rd-party-print-host"
+     },
+     {
+      "options": [
+       "scan_first_layer"
+      ],
+      "path": "printer_basic_information_advanced#scan-first-layer"
+     },
+     {
+      "options": [
+       "enable_power_loss_recovery"
+      ],
+      "path": "printer_basic_information_advanced#power-loss-recovery"
+     },
+     {
+      "options": [
+       "disable_m73"
+      ],
+      "path": "printer_basic_information_advanced#disable-set-remaining-print-time"
+     },
+     {
+      "options": [
+       "thumbnails"
+      ],
+      "path": "printer_basic_information_advanced#g-code-thumbnails",
+      "full_width": true
+     },
+     {
+      "options": [
+       "use_relative_e_distances"
+      ],
+      "path": "printer_basic_information_advanced#use-relative-e-distances"
+     },
+     {
+      "options": [
+       "use_firmware_retraction"
+      ],
+      "path": "printer_basic_information_advanced#use-firmware-retraction"
+     },
+     {
+      "options": [
+       "time_cost"
+      ],
+      "path": "printer_basic_information_advanced#time-cost"
+     }
+    ]
+   },
+   {
+    "title": "Cooling Fan",
+    "icon": "param_cooling_fan",
+    "lines": [
+     {
+      "label": "Fan speed-up time",
+      "options": [
+       "fan_speedup_time",
+       "fan_speedup_overhangs"
+      ],
+      "path": "printer_basic_information_cooling_fan#fan-speed-up-time"
+     },
+     {
+      "options": [
+       "fan_kickstart"
+      ],
+      "path": "printer_basic_information_cooling_fan#fan-kick-start-time"
+     }
+    ]
+   },
+   {
+    "title": "Extruder Clearance",
+    "icon": "param_extruder_clearance",
+    "lines": [
+     {
+      "options": [
+       "extruder_clearance_radius"
+      ],
+      "path": "printer_basic_information_extruder_clearance#radius"
+     },
+     {
+      "options": [
+       "extruder_clearance_height_to_rod"
+      ],
+      "path": "printer_basic_information_extruder_clearance#height-to-rod"
+     },
+     {
+      "options": [
+       "extruder_clearance_height_to_lid"
+      ],
+      "path": "printer_basic_information_extruder_clearance#height-to-lid"
+     }
+    ]
+   },
+   {
+    "title": "Adaptive bed mesh",
+    "icon": "param_adaptive_mesh",
+    "lines": [
+     {
+      "options": [
+       "bed_mesh_min"
+      ],
+      "path": "printer_basic_information_adaptive_bed_mesh#bed-mesh"
+     },
+     {
+      "options": [
+       "bed_mesh_max"
+      ],
+      "path": "printer_basic_information_adaptive_bed_mesh#bed-mesh"
+     },
+     {
+      "options": [
+       "bed_mesh_probe_distance"
+      ],
+      "path": "printer_basic_information_adaptive_bed_mesh#probe-point-distance"
+     },
+     {
+      "options": [
+       "adaptive_bed_mesh_margin"
+      ],
+      "path": "printer_basic_information_adaptive_bed_mesh#mesh-margin"
+     }
+    ]
+   },
+   {
+    "title": "Accessory",
+    "icon": "param_accessory",
+    "lines": [
+     {
+      "options": [
+       "nozzle_type"
+      ],
+      "path": "printer_basic_information_accessory#nozzle-type"
+     },
+     {
+      "options": [
+       "nozzle_hrc"
+      ],
+      "path": "printer_basic_information_accessory#nozzle-hrc"
+     },
+     {
+      "options": [
+       "auxiliary_fan"
+      ],
+      "path": "printer_basic_information_accessory#auxiliary-part-cooling-fan"
+     },
+     {
+      "options": [
+       "support_chamber_temp_control"
+      ],
+      "path": "printer_basic_information_accessory#support-controlling-chamber-temperature"
+     },
+     {
+      "options": [
+       "support_air_filtration"
+      ],
+      "path": "printer_basic_information_accessory#support-air-filtration"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "printer",
+  "page": "Machine G-code",
+  "icon": "custom-gcode_gcode",
+  "groups": [
+   {
+    "title": "File header G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "file_start_gcode"
+      ],
+      "full_width": true,
+      "is_code": true,
+      "height": 8
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Machine start G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "machine_start_gcode"
+      ],
+      "path": "printer_machine_gcode#machine-start-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Machine end G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "machine_end_gcode"
+      ],
+      "path": "printer_machine_gcode#machine-end-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Printing by object G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "printing_by_object_gcode"
+      ],
+      "path": "printer_machine_gcode#printing-by-object-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Before layer change G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "before_layer_change_gcode"
+      ],
+      "path": "printer_machine_gcode#before-layer-change-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Layer change G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "layer_change_gcode"
+      ],
+      "path": "printer_machine_gcode#layer-change-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Timelapse G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "time_lapse_gcode"
+      ],
+      "path": "printer_machine_gcode#timelapse-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Clumping Detection G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "wrapping_detection_gcode"
+      ],
+      "path": "printer_machine_gcode#clumping-detection-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Change filament G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "change_filament_gcode"
+      ],
+      "path": "printer_machine_gcode#change-filament-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Change extrusion role G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "change_extrusion_role_gcode"
+      ],
+      "path": "printer_machine_gcode#change-extrusion-role-g-code",
+      "full_width": true,
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Pause G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "machine_pause_gcode"
+      ],
+      "path": "printer_machine_gcode#pause-g-code",
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   },
+   {
+    "title": "Template Custom G-code",
+    "icon": "param_gcode",
+    "lines": [
+     {
+      "options": [
+       "template_custom_gcode"
+      ],
+      "path": "printer_machine_gcode#template-custom-g-code",
+      "is_code": true,
+      "height": 15
+     }
+    ],
+    "label_width": 0
+   }
+  ]
+ },
+ {
+  "tab": "printer",
+  "page": "Multimaterial",
+  "icon": "custom-gcode_multi_material",
+  "groups": [
+   {
+    "title": "Single extruder multi-material setup",
+    "icon": "param_multi_material",
+    "lines": [
+     {
+      "options": [
+       "single_extruder_multi_material"
+      ],
+      "path": "printer_multimaterial_setup#single-extruder-multi-material"
+     },
+     {
+      "options": [
+       "extruders_count"
+      ],
+      "path": "printer_multimaterial_setup#extruders"
+     },
+     {
+      "options": [
+       "manual_filament_change"
+      ],
+      "path": "printer_multimaterial_setup#manual-filament-change"
+     },
+     {
+      "options": [
+       "bed_temperature_formula"
+      ],
+      "path": "printer_basic_information_advanced#bed-temperature-type"
+     }
+    ]
+   },
+   {
+    "title": "Wipe tower",
+    "icon": "param_tower",
+    "lines": [
+     {
+      "options": [
+       "wipe_tower_type"
+      ],
+      "path": "printer_multimaterial_wipe_tower"
+     },
+     {
+      "options": [
+       "purge_in_prime_tower"
+      ],
+      "path": "printer_multimaterial_wipe_tower#purge-in-prime-tower"
+     },
+     {
+      "options": [
+       "enable_filament_ramming"
+      ],
+      "path": "printer_multimaterial_wipe_tower#enable-filament-ramming"
+     }
+    ]
+   },
+   {
+    "title": "Single extruder multi-material parameters",
+    "icon": "param_settings",
+    "lines": [
+     {
+      "options": [
+       "cooling_tube_retraction"
+      ],
+      "path": "printer_multimaterial_semm_parameters#cooling-tube-position"
+     },
+     {
+      "options": [
+       "cooling_tube_length"
+      ],
+      "path": "printer_multimaterial_semm_parameters#cooling-tube-length"
+     },
+     {
+      "options": [
+       "parking_pos_retraction"
+      ],
+      "path": "printer_multimaterial_semm_parameters#filament-parking-position"
+     },
+     {
+      "options": [
+       "extra_loading_move"
+      ],
+      "path": "printer_multimaterial_semm_parameters#extra-loading-distance"
+     },
+     {
+      "options": [
+       "high_current_on_filament_swap"
+      ],
+      "path": "printer_multimaterial_semm_parameters#high-extruder-current-on-filament-swap"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "machine_load_filament_time"
+      ],
+      "path": "printer_multimaterial_advanced#filament-load-time"
+     },
+     {
+      "options": [
+       "machine_unload_filament_time"
+      ],
+      "path": "printer_multimaterial_advanced#filament-unload-time"
+     },
+     {
+      "options": [
+       "machine_tool_change_time"
+      ],
+      "path": "printer_multimaterial_advanced#tool-change-time"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "printer",
+  "page": "Extruder",
+  "icon": "custom-gcode_extruder",
+  "groups": [
+   {
+    "title": "Basic information",
+    "icon": "param_information",
+    "lines": [
+     {
+      "options": [
+       "nozzle_diameter"
+      ],
+      "path": "printer_extruder_basic_information#nozzle-diameter",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "nozzle_volume"
+      ],
+      "path": "printer_extruder_basic_information#nozzle-volume",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "extruder_printable_height"
+      ],
+      "path": "printer_extruder_basic_information#extruder-layer-height-limits",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "extruder_printable_area"
+      ],
+      "path": "printer_extruder_basic_information#extruder-offset-position",
+      "full_width": true,
+      "index": "extruder"
+     }
+    ]
+   },
+   {
+    "title": "Layer height limits",
+    "icon": "param_layer_height",
+    "lines": [
+     {
+      "options": [
+       "min_layer_height"
+      ],
+      "path": "printer_extruder_basic_information#extruder-layer-height-limits",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "max_layer_height"
+      ],
+      "path": "printer_extruder_basic_information#extruder-layer-height-limits",
+      "index": "extruder"
+     }
+    ]
+   },
+   {
+    "title": "Position",
+    "icon": "param_position",
+    "lines": [
+     {
+      "options": [
+       "extruder_offset"
+      ],
+      "path": "printer_extruder_basic_information#extruder-offset-position",
+      "index": "extruder"
+     }
+    ]
+   },
+   {
+    "title": "Retraction",
+    "icon": "param_retraction",
+    "lines": [
+     {
+      "options": [
+       "retraction_length"
+      ],
+      "path": "printer_extruder_retraction#length",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retract_restart_extra"
+      ],
+      "path": "printer_extruder_retraction#extra-length-on-restart",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retraction_speed"
+      ],
+      "path": "printer_extruder_retraction#retraction-speed",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "deretraction_speed"
+      ],
+      "path": "printer_extruder_retraction#deretraction-speed",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retraction_minimum_travel"
+      ],
+      "path": "printer_extruder_retraction#travel-distance-threshold",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retract_when_changing_layer"
+      ],
+      "path": "printer_extruder_retraction#retract-on-layer-change",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "wipe"
+      ],
+      "path": "printer_extruder_retraction#wipe-while-retracting",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "wipe_distance"
+      ],
+      "path": "printer_extruder_retraction#wipe-distance",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retract_before_wipe"
+      ],
+      "path": "printer_extruder_retraction#retract-amount-before-wipe",
+      "index": "extruder"
+     }
+    ]
+   },
+   {
+    "title": "Z-Hop",
+    "icon": "param_extruder_lift_enforcement",
+    "lines": [
+     {
+      "options": [
+       "retract_lift_enforce"
+      ],
+      "path": "printer_extruder_z_hop#on-surfaces",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "z_hop_types"
+      ],
+      "path": "printer_extruder_z_hop#z-hop-type",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "z_hop"
+      ],
+      "path": "printer_extruder_z_hop#z-hop-height",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "travel_slope"
+      ],
+      "path": "printer_extruder_z_hop#traveling-angle",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retract_lift_above"
+      ],
+      "path": "printer_extruder_z_hop#only-lift-z-above",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retract_lift_below"
+      ],
+      "path": "printer_extruder_z_hop#only-lift-z-below",
+      "index": "extruder"
+     }
+    ]
+   },
+   {
+    "title": "Retraction when switching material",
+    "icon": "param_retraction_material_change",
+    "lines": [
+     {
+      "options": [
+       "retract_length_toolchange"
+      ],
+      "path": "printer_extruder_retraction#retraction-when-switching-materials",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retract_restart_extra_toolchange"
+      ],
+      "path": "printer_extruder_retraction#retraction-when-switching-materials",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "long_retractions_when_cut"
+      ],
+      "path": "printer_extruder_retraction#long-retraction-when-cut-beta",
+      "index": "extruder"
+     },
+     {
+      "options": [
+       "retraction_distances_when_cut"
+      ],
+      "path": "printer_extruder_retraction#long-retraction-when-cut-beta",
+      "index": "extruder"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "printer",
+  "page": "Motion ability",
+  "icon": "custom-gcode_motion",
+  "groups": [
+   {
+    "title": "Advanced",
+    "icon": "param_advanced",
+    "lines": [
+     {
+      "options": [
+       "emit_machine_limits_to_gcode"
+      ],
+      "path": "printer_motion_ability#emit-limits-to-g-code"
+     }
+    ]
+   },
+   {
+    "title": "Resonance Compensation",
+    "icon": "param_resonance_avoidance",
+    "lines": [
+     {
+      "options": [
+       "resonance_avoidance"
+      ],
+      "path": "printer_motion_ability#resonance-avoidance"
+     },
+     {
+      "label": "Resonance Avoidance Speed",
+      "options": [
+       "min_resonance_avoidance_speed",
+       "max_resonance_avoidance_speed"
+      ],
+      "path": "printer_motion_ability#resonance-avoidance"
+     },
+     {
+      "options": [
+       "input_shaping_emit"
+      ],
+      "path": "printer_motion_ability#input-shaping"
+     },
+     {
+      "options": [
+       "input_shaping_type"
+      ],
+      "path": "printer_motion_ability#input-shaping-type"
+     },
+     {
+      "label": "Frequency",
+      "tooltip": "The frequency of the anti-vibration signal will correspond to the natural frequency of the frame.",
+      "options": [
+       "input_shaping_freq_x",
+       "input_shaping_freq_y"
+      ],
+      "path": "printer_motion_ability#input-shaping"
+     },
+     {
+      "label": "Damping",
+      "tooltip": "Damping ratio for the input shaping filter.",
+      "options": [
+       "input_shaping_damp_x",
+       "input_shaping_damp_y"
+      ],
+      "path": "printer_motion_ability#input-shaping"
+     }
+    ]
+   },
+   {
+    "title": "Speed limitation",
+    "icon": "param_speed",
+    "lines": [
+     {
+      "options": [
+       "machine_max_speed_x"
+      ],
+      "path": "printer_motion_ability#speed-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_speed_y"
+      ],
+      "path": "printer_motion_ability#speed-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_speed_z"
+      ],
+      "path": "printer_motion_ability#speed-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_speed_e"
+      ],
+      "path": "printer_motion_ability#speed-limitation",
+      "index": 0
+     }
+    ]
+   },
+   {
+    "title": "Acceleration limitation",
+    "icon": "param_acceleration",
+    "lines": [
+     {
+      "options": [
+       "machine_max_acceleration_x"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_acceleration_y"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_acceleration_z"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_acceleration_e"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_acceleration_extruding"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_acceleration_retracting"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_acceleration_travel"
+      ],
+      "path": "printer_motion_ability#acceleration-limitation",
+      "index": 0
+     }
+    ]
+   },
+   {
+    "title": "Jerk limitation",
+    "icon": "param_jerk",
+    "lines": [
+     {
+      "options": [
+       "machine_max_junction_deviation"
+      ],
+      "path": "printer_motion_ability#maximum-junction-deviation",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_jerk_x"
+      ],
+      "path": "printer_motion_ability#maximum-jerk",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_jerk_y"
+      ],
+      "path": "printer_motion_ability#maximum-jerk",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_jerk_z"
+      ],
+      "path": "printer_motion_ability#maximum-jerk",
+      "index": 0
+     },
+     {
+      "options": [
+       "machine_max_jerk_e"
+      ],
+      "path": "printer_motion_ability#maximum-jerk",
+      "index": 0
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "tab": "printer",
+  "page": "Notes",
+  "icon": "custom-gcode_note",
+  "groups": [
+   {
+    "title": "Notes",
+    "icon": "note",
+    "lines": [
+     {
+      "options": [
+       "printer_notes"
+      ],
+      "full_width": true,
+      "height": 25
+     }
+    ],
+    "label_width": 0
+   }
+  ]
+ }
+]

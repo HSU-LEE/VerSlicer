@@ -1,0 +1,52 @@
+/* The phone frame of spec/PLAN.md 7, role C. */
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  :root { --vs-phone-pad: env(safe-area-inset-bottom, 0px); }
+  #app, #app:has(> #topbar[data-form="mac"]) { grid-template-rows: 44px 44px minmax(0, 1fr) auto; padding-top: env(safe-area-inset-top, 0px); background: var(--vs-bar); }
+  main { background: var(--vs-bg); }
+  .vs-frame-bar { padding: 0 8px 0 4px; border: 0; }
+  .vs-frame-tool { justify-content: center; min-width: 44px; height: 44px; }
+  .vs-frame-tool:has(span) { padding: 0 10px 0 6px; }
+  .vs-frame-tool[data-tool="more"], .vs-frame-tool[data-tool="undo"], .vs-frame-tool[data-tool="redo"] { margin-left: 0; }
+  .vs-frame-split, .vs-frame-tool:is([data-tool="save"], [data-tool="calibration"], [data-tool="full"]) { display: none; }
+  .vs-frame-title { padding: 0 8px; }
+
+  .vs-frame-tabs { overflow: auto hidden; scrollbar-width: none; }
+  .vs-frame-tabs button { height: 44px; min-width: 44px; padding: 0 14px 0 12px; }
+  .vs-frame-tabs :is(.vs-frame-home, .vs-frame-short:not(.vs-frame-home)) { width: 48px; padding: 0; }
+
+  /* Slice and Print at the bottom; the left button opens the settings. */
+  #phonebar { display: flex; align-items: center; gap: 8px; height: calc(48px + var(--vs-phone-pad)); padding: 0 8px var(--vs-phone-pad); background: var(--vs-bar); }
+  .vs-frame-opener { flex: 1 1 0; display: inline-flex; align-items: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 6px; color: var(--vs-bar-text); font: var(--vs-body-14); }
+  .vs-frame-opener .vs-icon { filter: brightness(0) invert(1); flex: none; }
+  .vs-frame-opener span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vs-frame-side { gap: 6px; padding: 0; min-width: 0; flex: 0 1 auto; }
+  .vs-frame-pair { min-width: 0; }
+  .vs-frame-pair button { height: 40px; }
+  .vs-frame-chevron { flex: none; width: 32px; border-radius: 20px 0 0 20px; }
+  .vs-frame-do { padding: 0 12px 0 8px; border-radius: 0 20px 20px 0; overflow: hidden; text-overflow: ellipsis; }
+  .vs-frame-pair-slice { flex: none; }
+  .vs-frame-list { max-height: calc(100dvh - 60px - var(--vs-phone-pad)); overflow: hidden auto; }
+  .vs-frame-list button { height: 44px; }
+
+  @media (max-width: 479.98px) { .vs-frame-opener { flex: none; justify-content: center; width: 44px; } .vs-frame-opener span { display: none; } .vs-frame-side { flex: 1 1 auto; justify-content: flex-end; }
+    /* two lines rather than half a word */
+    .vs-frame-pair .vs-frame-do { min-width: 0; font: var(--vs-body-12); line-height: 15px; white-space: normal; word-break: keep-all; text-align: left; }
+    .vs-frame-pair-slice .vs-frame-do { max-width: 84px; }
+  }
+
+  /* The sidebar as a sheet over everything. */
+  #page-editor { grid-template-columns: minmax(0, 1fr); }
+  #sidebar { display: none !important; }
+  .vs-frame-sheet #sidebar { display: block !important; position: fixed; z-index: 20; inset: calc(44px + env(safe-area-inset-top, 0px)) 0 var(--vs-keyboard, 0px); width: auto !important; max-width: none; padding-bottom: var(--vs-phone-pad); overflow: hidden auto; overscroll-behavior: contain; background: var(--vs-bg); }
+  .vs-frame-sheet .vs-frame-sheethead { display: flex; align-items: center; justify-content: space-between; position: fixed; z-index: 20; inset: 0 0 auto; height: calc(44px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 0 0 16px; background: var(--vs-bar); color: var(--vs-bar-text); font: var(--vs-head-14); }
+  .vs-frame-close { position: relative; width: 48px; height: 44px; }
+  .vs-frame-close::before, .vs-frame-close::after { content: ""; position: absolute; left: 16px; top: 21px; width: 16px; height: 2px; background: currentColor; rotate: 45deg; }
+  .vs-frame-close::after { rotate: -45deg; }
+}
+/* Lying on its side: the settings at the left, the view stays visible at the right. */
+@media (max-height: 489.98px) and (min-width: 600px) {
+  #app, #app:has(> #topbar[data-form="mac"]) { grid-template: "top tabs" 44px "main main" minmax(0, 1fr) "phone phone" auto / minmax(0, 1fr) auto; }
+  .vs-frame-sheet #sidebar { right: 50%; }
+  .vs-frame-sheet .vs-frame-sheethead { right: 50%; }
+  .vs-frame-sheet .vs-frame-shade { display: block; position: fixed; z-index: 19; inset: 0; }
+}

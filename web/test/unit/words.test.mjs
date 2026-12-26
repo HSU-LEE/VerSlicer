@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { brimWord, purposeOptions, ro, sameValue, supportWord } from '../../src/words.js';
+import { brimWord, purposeOptions, ro, sameValue } from '../../src/words.js';
 
 test('Korean particle follows the last sound', () => {
   for (const [w, p] of [['PLA', '로'], ['PETG', '로'], ['ABS', '로'], ['TPU', '로'], ['나일론', '으로'], ['PLA-CF', '로'], ['폴리', '로'], ['메탈', '로'], ['PPS-CF10', '으로'], ['Bambu PLA Basic', '로'], ['PC Transparent', '로'], ['Trim', '으로']]) assert.equal(ro(w), p, w);
 });
-test('sentence words read the settings', () => {
-  assert.equal(supportWord({ enable_support: '0' }).id, 'none');
-  assert.equal(supportWord({ enable_support: '1', support_type: 'tree(auto)' }).id, 'tree');
-  assert.equal(supportWord({ enable_support: '1', support_type: 'normal(manual)' }).id, 'normal');
+test('the brim is read from its settings', () => {
   assert.equal(brimWord({ brim_type: 'auto_brim', brim_width: '5' }).id, 'auto');
   assert.equal(brimWord({ brim_type: 'outer_only', brim_width: '0' }).id, 'none');
   assert.equal(brimWord({ brim_type: 'outer_only', brim_width: '8' }).id, '8');

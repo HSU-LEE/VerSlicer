@@ -1,0 +1,226 @@
+/* pages/, role J. Classes start with vs-page-; colours and sizes are tokens of ui/tokens.css. */
+:root { --vs-page-gap: #EEEEEE; --vs-page-outer: #EEEEEE; --vs-page-inner: #CECECE; --vs-page-line: #EEEEEE; --vs-page-edge: #CDC7C2; --vs-page-soft: #A8A8A8; --vs-page-card: #D7D7D7; --vs-page-body: #FFFFFF; }
+:root[data-theme="dark"] { --vs-page-gap: #4C4C55; --vs-page-outer: #4C4C55; --vs-page-inner: #54545B; --vs-page-line: #4C4C55; --vs-page-edge: #1B1B1B; --vs-page-soft: #A8A8A8; --vs-page-card: #3E3E45; --vs-page-body: #242428; }
+
+/* ---- Home, homepage/css/home.css ---- */
+.vs-page-home { display: grid; grid-template-columns: 263px minmax(0, 1fr); background: var(--vs-page-body); color: #000000; font: 400 16px/20px system-ui, var(--vs-font); }
+:root[data-theme="dark"] .vs-page-home { color: #EFEFF0; }
+.vs-page-home > aside { border-right: 1px solid var(--vs-page-card); }
+.vs-page-cloud { display: flex; align-items: center; gap: 8px; width: 100%; height: 41px; padding: 0 20px; border-top: 1px solid #000000; color: var(--vs-page-soft); font-size: 13px; }
+:root[data-theme="dark"] .vs-page-cloud { border-top-color: transparent; color: #818183; }
+.vs-page-cloud:hover { color: inherit; }
+.vs-page-svg { display: inline-flex; }
+.vs-page-cloud .vs-page-svg { transition: rotate .2s ease; }
+.vs-page-cloud[aria-expanded="true"] .vs-page-svg { rotate: 90deg; }
+.vs-page-dot { width: 8px; height: 8px; margin-left: auto; border-radius: 4px; background: var(--vs-page-soft); }
+.vs-page-login { display: flex; justify-content: center; padding: 10px 0; }
+.vs-page-menu { display: flex; align-items: center; gap: 6px; height: 50px; padding-left: 40px; background: var(--vs-bg-selected); }
+.vs-page-menu .vs-page-svg { color: #6E6E6D; }
+:root[data-theme="dark"] .vs-page-menu .vs-page-svg { color: #EFEFF0; }
+.vs-page-board { min-width: 0; padding: 14px 40px 0; overflow: hidden auto; }
+.vs-page-cards { display: flex; align-items: center; gap: 16px; height: 140px; }
+.vs-page-card { display: flex; align-items: center; gap: 16px; box-sizing: content-box; width: 253px; height: 101px; padding-left: 20px; border: 1px solid var(--vs-page-card); border-radius: 12px; text-align: left; }
+.vs-page-card .vs-page-svg { margin-top: -4px; }
+.vs-page-card > span:last-child > span { display: block; }
+.vs-page-card:hover { border-color: var(--vs-brand); background: var(--vs-bg-focus); }
+:root[data-theme="dark"] .vs-page-card:hover { background: var(--vs-bg-selected); }
+:is(.vs-page-card, .vs-page-file):disabled { opacity: .5; pointer-events: none; }
+.vs-page-soft { color: var(--vs-page-soft); }
+.vs-page-board h2 { margin-top: 39px; padding: 6px 0; font-weight: 700; line-height: 30px; }
+.vs-page-files { display: flex; flex-wrap: wrap; }
+.vs-page-file { width: 184px; margin: 8px; text-align: left; }
+.vs-page-file > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-page-file .vs-page-thumb { height: 184px; border-radius: 8px; background: #E4E4E4; }
+:root[data-theme="dark"] .vs-page-file .vs-page-thumb { background: #36363C; }
+.vs-page-thumb img { width: 184px; height: 184px; object-fit: cover; }
+
+/* ---- the frame of Device, Multi-device and Calibration ---- */
+.vs-page-device { display: grid; grid-template-columns: 220px minmax(0, 1fr); background: var(--vs-page-gap); color: var(--vs-text); }
+.vs-page-device:has(> .vs-page-connection) { grid-template-columns: minmax(0, 1fr); background: var(--vs-page-body); }
+.vs-page-side { background: var(--vs-bg-sidetab); }
+.vs-page-side .vs-side-tabs { background: none; }
+.vs-page-side .vs-side-tabs button { padding-left: 18px; font-size: var(--vs-fs-13); color: #000000; }
+:root[data-theme="dark"] .vs-page-side .vs-side-tabs button { color: #EFEFF0; }
+.vs-page-noprinter { display: flex; align-items: center; width: 100%; height: 50px; padding: 0 34px 0 15px; background: var(--vs-brand); color: #FFFFFF; font: var(--vs-body-14); }
+.vs-page-noprinter > :nth-child(2) { margin: 0 3px 0 10px; }
+.vs-page-noprinter > :last-child { margin-left: auto; }
+.vs-page-noprinter:is(:hover, :focus-visible) { outline: 1px solid var(--vs-side-hover); outline-offset: -1px; }
+.vs-page-devices { width: 220px; height: 364px; padding: 9px 10px 0 13px; border: 2px solid var(--vs-panel-border); background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-13); }
+.vs-page-devices-title { display: flex; align-items: center; gap: 12px; height: 17px; color: var(--vs-text-soft); padding-left: 2px; }
+.vs-page-devices-title::after { content: ""; flex: 1; height: 1px; background: var(--vs-panel-border); }
+.vs-page-bind { display: flex; gap: 5px; align-items: center; width: calc(100% + 13px); height: 35px; margin-left: -1px; font: var(--vs-head-13); }
+.vs-page-bind:first-of-type { margin-top: 8px; }
+.vs-page-bind + .vs-page-devices-title { margin-top: 9px; }
+.vs-page-bind:hover { background: var(--vs-bg-title-bottom); }
+.vs-page-devices a { display: block; margin: 15px 0 0; text-align: center; font: var(--vs-body-12); }
+
+/* ---- Status, StatusPanel.cpp ---- */
+.vs-page-place { min-width: 0; min-height: 0; overflow: auto; }
+.vs-page-place > * { min-height: 100%; }
+.vs-page-status { display: grid; grid-template-columns: minmax(574px, 1fr) 620px; gap: 10px; align-items: start; min-width: 1220px; padding: 10px 6px 10px 10px; }
+.vs-page-column { display: grid; gap: 10px; }
+.vs-page-panel { background: var(--vs-bg); }
+.vs-page-panel > header { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 17px; background: var(--vs-bg-title-top); color: var(--vs-text-disabled); font: var(--vs-body-14); }
+.vs-page-panel > header h2 { margin-right: auto; }
+.vs-page-camera > header { padding-right: 28px; }
+.vs-page-video { display: grid; place-items: center; min-height: 323px; border: 1px solid var(--vs-page-edge); border-radius: 3px; background: var(--vs-page-gap); }
+.vs-page-media { height: 40px; padding: 10px; }
+.vs-page-why { width: min(500px, calc(100% - 24px)); margin: 12px 0; padding: 16px 20px; border: 1px solid var(--vs-panel-border); border-radius: 8px; background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-13); }
+.vs-page-why h3 { margin-bottom: 8px; font: var(--vs-head-14); }
+.vs-page-why :is(p, ol) { margin: 0 0 10px; }
+.vs-page-why ol, .vs-page-limit ol { padding-left: 20px; }
+.vs-page-why li + li { margin-top: 4px; }
+.vs-page-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.vs-page-job { position: relative; display: grid; grid-template-columns: 1fr auto auto; column-gap: 20px; width: 314px; height: 186px; margin-left: 152px; padding-top: 27px; align-content: start; align-items: baseline; color: #929292; font: 400 16px/20px var(--vs-font); }
+.vs-page-task { grid-column: 1 / -1; color: #2C2C2E; }
+:root[data-theme="dark"] .vs-page-task { color: #B3B3B4; }
+.vs-page-job b { color: var(--vs-brand); font: 700 18px/33px var(--vs-font); }
+.vs-page-track { grid-column: 1 / -1; height: 8px; margin: 4px 0 9px; border-radius: 4px; background: #E9E9E9; }
+.vs-page-job > .vs-page-left:last-of-type { grid-column: 1 / -1; justify-self: end; }
+.vs-page-job i { position: absolute; top: 80px; width: 14px; height: 14px; }
+.vs-page-pause { left: 352px; border: solid #D3D3D3; border-width: 0 5px; border-radius: 1px; }
+.vs-page-stop { left: 388px; border-radius: 1px; background: #D3D3D3; }
+:root[data-theme="dark"] .vs-page-pause { border-color: #54545B; }
+:root[data-theme="dark"] .vs-page-stop { background: #54545B; }
+
+.vs-page-control { height: 376px; }
+.vs-page-control > header .vs-button:last-child { min-width: 58px; }
+.vs-page-machine { display: grid; grid-template-columns: 157px 281px 1fr; width: 586px; height: 298px; margin: 17px; border: 1px solid var(--vs-page-line); border-radius: 4px; color: var(--vs-text-faint); }
+.vs-page-temps { position: relative; padding: 5px 0 0 15px; border-right: 1px solid var(--vs-page-line); color: #7C8282; }
+.vs-page-temp { display: grid; grid-template-columns: 26px 17px 36px auto; align-items: center; height: 48px; color: #262E30; font: 400 18px/20px var(--vs-font); }
+:root[data-theme="dark"] .vs-page-temp { color: #EFEFF0; }
+.vs-page-temp:nth-child(2) { margin-top: 4px; } .vs-page-temp:nth-child(3) { margin-top: 6px; }
+.vs-page-temp span { font-size: 12px; }
+.vs-page-temp span:last-child { color: #7C8282; font-size: 16px; }
+.vs-page-temp b { font-size: 14px; }
+.vs-page-fan { display: flex; align-items: center; gap: 9px; height: 26px; margin: 17px 0 16px 1px; color: #000000; font: 700 16px/20px var(--vs-font); }
+:root[data-theme="dark"] .vs-page-fan { color: #FFFFFE; }
+.vs-page-knobs { display: flex; padding-top: 2px; color: var(--vs-text-faint); font: var(--vs-head-13); }
+.vs-page-knobs span { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 66px; margin-left: -11px; }
+.vs-page-knobs span + span { margin-left: 0; }
+.vs-page-axes { position: relative; border-right: 1px solid var(--vs-page-line); }
+.vs-page-wheel { position: absolute; top: 23px; left: 35px; display: grid; place-items: center; }
+.vs-page-wheel > * { grid-area: 1 / 1; }
+.vs-page-wheel text { fill: var(--vs-text-faint); font: 400 12px var(--vs-font); text-anchor: middle; dominant-baseline: central; }
+.vs-page-wheel text[transform] { fill: #7C8282; }
+.vs-page-wheel .vs-icon { width: 32px !important; height: 32px !important; }
+.vs-page-bed { position: absolute; left: 20px; bottom: -1px; display: flex; align-items: center; gap: 2px; font: var(--vs-body-12); }
+.vs-page-bedkey { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 40px; background: var(--vs-page-outer); }
+.vs-page-bed .vs-page-bedkey { width: 54px; } .vs-page-bed .vs-page-strongkey { width: 50px; background: var(--vs-page-inner); }
+.vs-page-bed > span:not(.vs-page-bedkey) { width: 25px; text-align: center; white-space: nowrap; }
+.vs-page-extruder { display: flex; flex-direction: column; align-items: center; padding-top: 41px; font: var(--vs-body-13); }
+.vs-page-extruder .vs-page-bedkey { width: 47px; border-radius: 10px; }
+.vs-page-extruder img:not(.vs-icon) { width: 37px; height: 112px; margin: 7px 0; object-fit: contain; }
+.vs-page-extruder > span:last-child { margin-top: 20px; }
+
+/* ---- Storage, MediaFilePanel.cpp ---- */
+.vs-page-storage { position: relative; display: grid; grid-template: 74px 1fr / 1fr auto 1fr; justify-items: center; align-items: center; color: #AEAEAE; font: var(--vs-body-14); }
+.vs-page-groups { justify-self: start; display: flex; gap: 46px; padding-left: 35px; }
+.vs-page-groups b { color: var(--vs-bar); font: var(--vs-head-14); }
+:root[data-theme="dark"] .vs-page-groups b { color: #EFEFF0; }
+.vs-page-pill { display: flex; padding: 6px 24px; gap: 22px; border-radius: 4px; background: var(--vs-bg); color: var(--vs-text); }
+.vs-page-pill span { display: grid; place-items: center; height: 36px; padding: 0 10px; border-radius: 4px; }
+.vs-page-pill .vs-page-on { background: var(--vs-page-gap); }
+.vs-page-tools { justify-self: end; display: flex; gap: 20px; padding-right: 24px; }
+.vs-page-tools .vs-button:disabled { background: none; border-color: transparent; color: #C1C1C1; }
+.vs-page-nofiles { grid-column: 1 / -1; display: grid; justify-items: center; gap: 27px; margin-bottom: 3px; color: #909090; font: var(--vs-head-20); }
+
+/* ---- Printer Connection of other brands ---- */
+.vs-page-connection { padding: 40px; max-width: 760px; margin: 0 auto; font: 400 16px/24px var(--vs-font); }
+.vs-page-connection h1 { margin-bottom: 16px; font: 700 28px/36px var(--vs-font); }
+.vs-page-connection p { margin-bottom: 16px; }
+.vs-page-address { margin-top: 12px; color: var(--vs-page-soft); overflow-wrap: anywhere; }
+
+/* ---- Multi-device, MultiMachineManagerPage.cpp ---- */
+.vs-page-sheet { margin: 10px; min-width: 0; background: var(--vs-bg); overflow: auto; }
+.vs-page-multi { display: flex; flex-direction: column; align-items: center; min-width: max-content; padding: 0 10px 20px; }
+.vs-page-edit { display: flex; justify-content: flex-end; width: 900px; margin-top: 16px; padding-bottom: 5px; }
+.vs-page-tablehead { display: flex; align-items: center; height: 50px; background: var(--vs-page-gap); color: var(--vs-text); font: var(--vs-body-13); }
+.vs-page-edit + .vs-page-tablehead { margin-top: 0; }
+.vs-page-tablehead:first-child { margin-top: 45px; }
+.vs-page-tablehead > span { display: inline-flex; align-items: center; gap: 5px; flex: none; padding-left: 14px; }
+.vs-page-multi h2 { margin: 51px 0 16px; color: var(--vs-text-soft); font: var(--vs-head-20); }
+
+/* ---- Calibration, CalibrationWizardStartPage.cpp ---- */
+.vs-page-calibration { padding: 25px 50px 36px; color: var(--vs-text); font: var(--vs-body-14); }
+.vs-page-calibration > header { display: flex; justify-content: space-between; align-items: flex-start; max-width: 1100px; height: 76px; }
+.vs-page-calibration > header h2 { font: var(--vs-head-20); }
+.vs-page-calibration h3 { font: var(--vs-head-14); }
+.vs-page-calibration p { max-width: 1000px; white-space: pre-line; }
+.vs-page-calibration section { margin-bottom: 36px; }
+.vs-page-pictures { display: flex; gap: 20px; margin: 42px 0 35px; }
+.vs-page-pictures img { display: block; }
+.vs-page-helpline { display: flex; align-items: center; gap: 14px; }
+.vs-page-help { display: inline-flex; margin: -2px 0; }
+.vs-page-actions { display: flex; align-items: center; justify-content: center; gap: 10px; height: 34px; background: var(--vs-bar); }
+.vs-page-actions .vs-button { background: #CECECE; border-color: #F0F0EF; color: #FFFFFE; min-width: 76px; }
+.vs-page-actions .vs-button:is(:hover, :focus-visible) { background: var(--vs-brand); border-color: var(--vs-brand); }
+
+/* ---- Keyboard Shortcuts, KBShortcutsDialog.cpp ---- */
+.vs-page-shortcuts-body { display: grid; grid-template-columns: 150px 870px; column-gap: 12px; height: 500px; max-height: calc(100dvh - 60px); }
+.vs-page-shortcuts-body .vs-side-tabs { padding-top: 20px; background: var(--vs-bg-title-top); }
+.vs-page-keys { padding: 20px; overflow: auto; color: var(--vs-text-soft); font: var(--vs-body-14); }
+.vs-page-keys:focus-visible { outline-offset: -2px; }
+.vs-page-keys dl { display: grid; grid-template-columns: max-content minmax(0, 600px); gap: 10px 20px; align-items: center; margin: 0; }
+.vs-page-keys dt { font: var(--vs-head-14); }
+.vs-page-keys dd { margin: 0; }
+.vs-page-keys p { max-width: 760px; margin: 20px 0 0; color: var(--vs-text-disabled); font: var(--vs-body-12); }
+
+/* ---- what a browser cannot do ---- */
+.vs-page-limit .vs-dialog-body { font: var(--vs-body-14); }
+.vs-page-limit h2 { margin-bottom: 10px; font: var(--vs-head-16); }
+.vs-page-limit ol { margin: 10px 0 0; }
+.vs-page-limit li + li { margin-top: 6px; }
+
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  .vs-page-home { display: block; overflow: hidden auto; }
+  .vs-page-home > aside { display: none; }
+  .vs-page-board { padding: 16px 16px 24px; overflow: visible; }
+  .vs-page-cards { height: auto; gap: 12px; align-items: stretch; }
+  .vs-page-card { flex: 1 1 0; flex-direction: column; align-items: flex-start; box-sizing: border-box; width: auto; min-width: 0; height: auto; padding: 10px 12px 14px; gap: 4px; }
+  .vs-page-card .vs-page-svg { margin-left: -8px; }
+  .vs-page-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .vs-page-file { width: auto; margin: 0; }
+  .vs-page-file .vs-page-thumb { height: auto; aspect-ratio: 1; }
+  .vs-page-thumb img { width: 100%; height: 100%; }
+  .vs-page-device { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .vs-page-side .vs-side-tabs { flex-direction: row; width: auto !important; overflow: auto hidden; }
+  .vs-page-side .vs-side-tabs button { flex: none; width: auto; padding: 0 16px; }
+  .vs-page-status { grid-template-columns: minmax(0, 1fr); min-width: 0; padding: 8px; }
+  .vs-page-status :is(.vs-page-control, .vs-page-progress) { display: none; }
+  .vs-page-storage { grid-template: auto auto 1fr / 1fr; padding-top: 12px; gap: 12px; }
+  .vs-page-tools { justify-self: center; padding: 0; } .vs-page-groups { justify-self: center; padding: 0; }
+  .vs-page-multi { min-width: 0; padding: 0 0 20px; } .vs-page-edit { width: 100%; padding-right: 10px; }
+  .vs-page-tablehead { max-width: 100%; overflow: auto hidden; }
+  .vs-page-multi h2 { margin: 32px 16px 16px; text-align: center; }
+  .vs-page-calibration { padding: 16px; }
+  .vs-page-pictures { flex-wrap: wrap; margin: 20px 0; }
+  .vs-page-pictures img { width: 100%; height: auto; }
+  .vs-page-actions { flex-wrap: wrap; height: auto; padding: 8px; }
+  .vs-page-shortcuts-body { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); width: 100%; height: 100%; }
+  .vs-page-shortcuts-body .vs-side-tabs { flex-direction: row; width: auto !important; padding: 0; overflow: auto hidden; }
+  .vs-page-shortcuts-body .vs-side-tabs button { flex: none; width: auto; height: 44px !important; padding: 0 14px; }
+}
+
+/* Preferences: label at 25, control at 310 of 640 (Preferences.cpp) */
+.vs-dlg-prefs .vs-dialog-body { display: flex; flex-direction: column; min-height: 0; }
+.vs-page-preftabs { flex: none; border-bottom: 1px solid var(--vs-border); padding-top: 1px; }
+.vs-page-prefs { flex: 1 1 auto; min-height: 0; overflow: hidden auto; outline: none; padding: 3px 15px 15px 15px; }
+.vs-page-prefs section { padding-top: 6px; }
+.vs-page-prefs .vs-line { margin-bottom: 8px; }
+.vs-page-pref { display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: center; gap: 5px; min-height: 26px; margin: 0 0 4px 10px; font: var(--vs-body-14); color: var(--vs-text-label); }
+.vs-page-prefvalue { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vs-page-pref.vs-off :is(button, input) { pointer-events: none; } /* a tap reaches the row, which says why */
+.vs-page-pref.vs-off > .vs-page-prefname { color: var(--vs-text-disabled, #909090); }
+.vs-page-prefs .vs-page-note { margin: 16px 10px; color: var(--vs-text); }
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  .vs-page-preftabs .vs-tabs { height: 44px; }
+  .vs-page-preftabs .vs-tab { height: 43px; min-width: 44px; }
+  .vs-page-pref .vs-input { height: 40px; }
+  .vs-page-pref .vs-combo { width: 176px !important; } /* the longest entry */
+  .vs-page-pref .vs-button { height: 40px; }
+  .vs-page-pref .vs-check { margin: -13px; padding: 13px; }
+  :is(.vs-page-device, .vs-page-home) .vs-button-window { height: 36px; border-radius: 18px; }
+  .vs-page-pref { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; margin-left: 0; }
+}
+.vs-page-preftabs .vs-tabs { justify-content: flex-start; gap: 14px; }

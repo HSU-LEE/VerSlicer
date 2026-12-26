@@ -3,35 +3,22 @@ let engine = null;
 
 const post = (msg, transfer) => self.postMessage(msg, transfer ?? []);
 
-async function download(url) {
+/** Compiles while it downloads, and tells how much is there. */
+async function compile(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
-  // Hosts that compress on the fly give no usable length: the build writes the real size next to the file.
-  const total = Number(self.wasmSize) || Number(res.headers.get('content-length')) || 0;
-  const reader = res.body.getReader();
-  const parts = [];
+  const total = Number(res.headers.get('content-length')) || 0; // of no use where the host compresses: the page knows better
   let got = 0, last = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    got += value.length;
-    if (got - last > 250_000) { last = got; post({ event: 'download', got, total }); }
-  }
-  post({ event: 'download', got, total: got });
-  return new Blob(parts, { type: 'application/wasm' }).arrayBuffer();
+  const counted = res.body.pipeThrough(new TransformStream({
+    transform(part, out) { got += part.length; if (got - last > 250_000) { last = got; post({ event: 'download', got, total }); } out.enqueue(part); },
+    flush() { post({ event: 'download', got, total: got }); post({ event: 'compiling' }); },
+  }));
+  return WebAssembly.compileStreaming(new Response(counted, { headers: { 'Content-Type': 'application/wasm' } }));
 }
 
 const ops = {
-  async start({ base, wasmModule, wasmSize, release }) {
-    self.wasmSize = wasmSize;
-    const factory = (await import(/* @vite-ignore */ `${base}engine/verslicer.js?v=${release}`)).default;
-    let module = wasmModule;
-    if (!module) {
-      const bytes = await download(`${base}engine/verslicer.wasm?v=${release}`);
-      post({ event: 'compiling' });
-      module = await WebAssembly.compile(bytes);
-    }
+  async start({ base, wasmModule, release }) {
+    const [{ default: factory }, module] = await Promise.all([import(/* @vite-ignore */ `${base}engine/verslicer.js?v=${release}`), wasmModule ?? compile(`${base}engine/verslicer.wasm?v=${release}`)]);
     engine = await factory({
       instantiateWasm(imports, done) {
         WebAssembly.instantiate(module, imports).then((instance) => done(instance, module), (e) => post({ event: 'fatal', error: String(e) }));

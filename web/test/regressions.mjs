@@ -441,6 +441,86 @@ const wanted = process.argv[2], cases = {
     e.call('set_options', { scope: 'print', values: { print_sequence: 'by object' } });
     count('one model after the other');
   },
+  // A change of one copy lifted and lowered all copies of its object by what that one needed.
+  async 'each copy stands on the plate by itself'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle'), object = cube(e, 20), get = () => e.call('objects').objects[0];
+    const [a] = get().instances, { added: [b, c] } = e.call('duplicate', { object, count: 2 }), low = () => get().instances.map((i) => Math.round(i.min[2] * 1000) / 1000 + 0);
+    const tall = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 60, 60, 10, 1], turned = [1, 0, 0, 0, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 0, -Math.SQRT1_2, Math.SQRT1_2, 0, 60, 60, 10, 1];
+    for (const matrix of [tall, turned]) { e.call('transform', { object, instance: b, matrix }); assert.deepEqual(low(), [0, 0, 0]); }
+    // One that a project has sunk into the plate stays there, until it is put down on purpose.
+    const at = get().instances[2].offset;
+    e.call('transform', { object, instance: c, offset: [at[0], at[1], at[2] - 5], drop: false });
+    e.call('transform', { object, instance: c, offset: [at[0] - 40, at[1], at[2] - 5] });
+    e.call('transform', { object, instance: b, matrix: tall });
+    assert.deepEqual(low(), [0, 0, -5]);
+    e.m.FS.writeFile('/work/sunk.3mf', (e.call('export_3mf', { path: '/work/sunk.3mf', gcode: false }), e.m.FS.readFile('/work/sunk.3mf')));
+    e.call('transform', { object, instance: c });
+    assert.deepEqual(low(), [0, 0, 0]);
+    // Laid on a side: the others follow, each with its own turn on the plate.
+    e.call('transform', { object, instance: b, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 60, 60, 10, 1] });
+    e.call('transform', { object, instance: a.id, rotation: [0, 0, Math.PI / 6] });
+    e.call('lay_flat', { object, instance: b, normal: [0, 1, 0] });
+    assert.deepEqual([low(), get().instances.map((i) => Math.round(i.max[2]))], [[0, 0, 0], [20, 20, 20]]);
+    const z = get().instances.map((i) => [i.matrix[2], i.matrix[6], i.matrix[10]].map((v) => Math.abs(Math.round(v)) + 0).join()); // which way was up
+    assert.equal(new Set(z).size, 1);
+    // Only one copy is sunk in a project with a single one: it is read as it was saved.
+    const one = await start('Bambu Lab P1S 0.4 nozzle'), alone = cube(one, 20), i = one.call('objects').objects[0].instances[0];
+    one.call('transform', { object: alone, instance: i.id, offset: [i.offset[0], i.offset[1], 4], drop: false });
+    one.call('export_3mf', { path: '/work/one.3mf', gcode: false });
+    one.call('load_file', { path: '/work/one.3mf', name: 'one.3mf', as_project: true, replace: true });
+    assert.equal(Math.round(one.call('objects').objects[0].instances[0].min[2]), -6);
+  },
+  async 'a broken 3MF is an error and not the end of the engine; the name of a single plate is read'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle');
+    cube(e, 20);
+    e.call('rename_plate', { plate: 0, name: 'A & "한"' });
+    e.call('export_3mf', { path: '/work/a.3mf', gcode: false });
+    const bytes = e.m.FS.readFile('/work/a.3mf'), open = (data) => { e.m.FS.writeFile('/work/b.3mf', data); return e.call('load_file', { path: '/work/b.3mf', name: 'b.3mf', as_project: true, replace: true }); };
+    const model = await rezip(bytes, { '3D/3dmodel.model': (xml) => xml.slice(0, xml.length / 2) });
+    for (const data of [bytes.slice(0, bytes.length * 0.7), new Uint8Array(100), new Uint8Array(0), model]) assert.throws(() => open(data), /^Error: /);
+    e.call('rename_plate', { plate: 0, name: '' });
+    open(bytes);
+    assert.deepEqual(e.call('objects').plates, ['A & "한"']);
+  },
+  async 'undo to a preset that was deleted ends on its parent, with the old values'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle'), { print } = e.call('state');
+    for (const [scope, key, value] of [['printer', 'printable_height', '200'], ['print', 'wall_loops', '7']]) {
+      e.call('set_options', { scope, values: { [key]: value } });
+      e.call('save_preset', { scope, name: `Mine ${scope}` });
+    }
+    e.call('snapshot', { name: 'Cube' });
+    cube(e, 20);
+    for (const scope of ['print', 'printer']) e.call('delete_preset', { scope, name: `Mine ${scope}` });
+    e.call('undo');
+    const now = e.call('state');
+    assert.deepEqual([e.call('objects').objects.length, now.printer.name, now.print], [0, 'Bambu Lab P1S 0.4 nozzle', print]);
+    assert.deepEqual([e.call('config', { scope: 'printer' }).printable_height, e.call('config', { scope: 'print' }).wall_loops], ['200', '7']);
+    const changed = Object.values(now.dirty).flatMap((d) => d.changed).filter((k) => !/_settings_id$/.test(k));
+    assert.deepEqual(changed.sort(), ['printable_height', 'wall_loops']);
+  },
+  async 'numbers are numbers, and there can be more than 200 copies'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle'), put = (key, value, scope = 'print') => () => e.call('set_options', { scope, values: { [key]: value } });
+    for (const [key, value, scope] of [['wall_loops', '1e3'], ['wall_loops', '3 walls'], ['outer_wall_speed', '60mm'], ['sparse_infill_density', '1 5%'], ['nozzle_temperature', '2l0', 'filament']]) assert.throws(put(key, value, scope), /Invalid value/, value);
+    for (const [key, value, scope] of [['wall_loops', '3'], ['outer_wall_speed', '60.5'], ['sparse_infill_density', '15%'], ['outer_wall_line_width', '110%'], ['nozzle_temperature', ['215'], 'filament']]) put(key, value, scope)();
+    const object = cube(e, 1);
+    assert.equal(e.call('duplicate', { object, count: 299 }).added.length, 299);
+  },
+  async 'the summary counts the time of the printer and tells model, support, flushing and tower apart'() {
+    const e = await start('Bambu Lab P1S 0.4 nozzle');
+    e.call('set_filament_count', { count: 2 });
+    e.call('set_options', { scope: 'print', values: { enable_support: '1', support_type: 'normal(auto)' } });
+    cube(e, 20, 2, [100, 100]);
+    const { object } = e.call('add_shape', { kind: 'sphere', size: 20 }), [ball] = e.call('objects').objects.find((o) => o.id === object).instances;
+    e.call('transform', { object, instance: ball.id, offset: [150, 150, 10] });
+    const plain = slice(e), near = (a, b, by) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+    for (const f of plain.filaments) for (const k of [0, 1]) near(['model', 'support', 'flush', 'tower'].reduce((n, key) => n + f[key][k], 0), [f.m, f.g][k], 0.01 * [f.m, f.g][k]);
+    const [one, two] = plain.filaments;
+    assert.ok(one.support[0] > 0 && one.flush[1] > 0 && one.tower[1] > 0 && two.tower[1] > 0, JSON.stringify(plain.filaments.map((f) => [f.support, f.flush, f.tower])));
+    e.call('set_options', { scope: 'printer', values: { time_cost: '10' } });
+    const paid = slice(e);
+    near(paid.cost, plain.cost + paid.time / 360, 0.001);
+    assert.equal(paid.extruder_changes, 0);
+  },
 };
 const first = (v) => (Array.isArray(v) ? v[0] : v);
 let failed = 0;

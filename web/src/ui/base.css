@@ -1,0 +1,16 @@
+/* What holds for every element of the page. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-14); overflow: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+[hidden] { display: none !important; }
+button, input, textarea, select { font: inherit; color: inherit; margin: 0; border-radius: 0; }
+button { cursor: default; background: none; border: 0; padding: 0; text-align: inherit; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+p, h1, h2, h3, h4 { margin: 0; font: inherit; }
+img { user-select: none; -webkit-user-drag: none; }
+/* The program shows the focus in the border of some widgets only. The others get this ring, for the keyboard alone. */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--vs-brand); outline-offset: 1px; }
+::selection { background: var(--vs-menu-hover); color: #FFFFFF; }
+* { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
+@media (forced-colors: active) { :focus-visible { outline-color: Highlight; } }
