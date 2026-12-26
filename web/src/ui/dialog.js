@@ -24,7 +24,7 @@ function shut() {
  *  focus:     the element that gets the focus first; default: the first field, else the primary button
  *  onClose(result): result is the button's id; Esc and the close box give 'cancel'. Return false from canClose(result) to stay.
  *  handle: { element, body, buttons: { id: <button> }, close(result), closed: Promise of the result, setTitle(text) }
- *  Enter in a one-line field presses the primary button. The focus goes back to where it was. */
+ *  Enter in a one-line field, or after a click on the text, presses the primary button. The focus goes back to where it was. */
 export function openDialog({ title = '', body, buttons = [], width, height, padding = true, modal = true, resizable = false, left, extra, primary, focus: first, className = '', role = 'dialog', describedBy, canClose, onClose } = {}) {
   closePopups();
   // Opened by Enter: the same press would go on to the button that gets the focus here.
@@ -58,7 +58,7 @@ export function openDialog({ title = '', body, buttons = [], width, height, padd
     e.stopPropagation(); // the page's shortcuts stay out
     if (e.isComposing || e.defaultPrevented) return;
     if (e.key === 'Escape' && !popupOpen()) { e.preventDefault(); handle.close('cancel'); }
-    if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox], [type=radio], [data-enter])') && handle.primary && !handle.primary.disabled) { e.preventDefault(); handle.primary.click(); }
+    if (e.key === 'Enter' && (e.target === box || e.target.matches('input:not([type=checkbox], [type=radio], [data-enter])')) && handle.primary && !handle.primary.disabled) { e.preventDefault(); handle.primary.click(); }
     if (e.key === 'Tab' && modal) {
       const all = focusables(box), i = all.indexOf(document.activeElement);
       if (!all.length) e.preventDefault();
@@ -79,12 +79,14 @@ export function openDialog({ title = '', body, buttons = [], width, height, padd
 /** A window can be moved by its title. */
 function drag(caption, box) {
   let from = null, at = { x: 0, y: 0 };
-  caption.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; from = { x: e.clientX - at.x, y: e.clientY - at.y }; caption.setPointerCapture(e.pointerId); });
-  caption.addEventListener('pointermove', (e) => {
-    if (!from) return;
-    const r = box.getBoundingClientRect(), home = { x: r.left - at.x, y: r.top - at.y };
-    at = { x: Math.max(60 - r.width - home.x, Math.min(e.clientX - from.x, innerWidth - 60 - home.x)), y: Math.max(-home.y, Math.min(e.clientY - from.y, innerHeight - 30 - home.y)) };
+  /** The title can always be reached; whole: all of it stays in the window. */
+  function move(x, y, whole = false) {
+    const r = box.getBoundingClientRect(), home = { x: r.left - at.x, y: r.top - at.y }, [left, right, foot] = whole ? [0, r.width, r.height] : [60 - r.width, 60, 30];
+    at = { x: Math.max(left - home.x, Math.min(x, innerWidth - right - home.x)), y: Math.max(-home.y, Math.min(y, innerHeight - foot - home.y)) };
     box.style.translate = `${at.x}px ${at.y}px`;
-  });
+  }
+  caption.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; from = { x: e.clientX - at.x, y: e.clientY - at.y }; caption.setPointerCapture(e.pointerId); });
+  caption.addEventListener('pointermove', (e) => { if (from) move(e.clientX - from.x, e.clientY - from.y); });
   for (const type of ['pointerup', 'pointercancel']) caption.addEventListener(type, () => { from = null; });
+  new ResizeObserver(() => { if (at.x || at.y) move(at.x, at.y, true); }).observe(box.parentElement); // the window has another size
 }

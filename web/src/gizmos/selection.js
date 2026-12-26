@@ -3,10 +3,10 @@
 import { S } from '../state.js';
 import { meshes } from '../canvas/meshes.js';
 import { view } from '../canvas/viewport.js';
-import { instanceOf, objectOf } from '../core/actions.js';
+import { follow, instanceOf, objectOf } from '../core/actions.js';
 import { engine } from '../core/engine.js';
 import { change } from '../core/queue.js';
-import { AXES, M, V, ball, extent, follow, shift, turnOf } from './math.js';
+import { AXES, M, V, ball, extent, shift, turnOf } from './math.js';
 
 const origin = (instance) => { const [x, y] = view.plateOrigin(Math.max(0, instance.plate)); return V(x, y, 0); };
 /** What is selected: { kind: 'none' | 'instance' | 'part' | 'many', items: [{ object, instance, volume, o, i, v, place, parts: [{ id, type, positions, indices, matrix }] }] }
@@ -44,8 +44,10 @@ export function plainSize(now, coords) {
 
 /** How far the view has moved the selection since it was read: canvas/input.js drags models also while a tool is open. */
 export function drift(now) {
-  const item = now?.items[0], g = item && !moving && view.instance(item.object, item.instance);
-  return g ? V().setFromMatrixPosition(g.matrix).sub(V().setFromMatrixPosition(item.place)) : V();
+  const item = now?.items[0], g = item && !moving && view.instance(item.object, item.instance), node = g && item.v ? view.part(item.object, item.instance, item.volume) : g;
+  if (!node) return V();
+  const at = (place, own) => V().setFromMatrixPosition(own ? M().multiplyMatrices(place, own) : place);
+  return at(g.matrix, item.v && node.matrix).sub(at(item.place, item.v && M().fromArray(item.v.matrix)));
 }
 
 // ---- while dragging --------------------------------------------------------------------------------
@@ -86,6 +88,11 @@ export async function apply(name, now, by, { together = false } = {}) {
   endPreview(!ok);
   return ok;
 }
+/** The end of a drag of parts in the view. parts: [{ object, volume, matrix }], matrix relative to the object. As after every change each copy
+ *  is put on the plate by the engine; one that a project has sunk into the plate stays sunk. */
+export const placeParts = (name, parts) => change(name, async () => {
+  for (const { object, volume, matrix } of parts) await engine.call('transform', { object, volume, matrix: [...matrix.elements] });
+}, { config: false, plates: [...new Set(parts.flatMap((p) => objectOf(p.object)?.instances.map((i) => Math.max(0, i.plate)) ?? []))] });
 /** Cuts one copy with the plane (its z is the normal). What today's engine leaves out is done here: turning a half over, the lower half on its cut. */
 export function cutBy(item, plane, { upper, lower }) {
   return change('Cut by Plane', async () => {
@@ -96,7 +103,7 @@ export function cutBy(item, plane, { upper, lower }) {
     if (jobs.length) {
       let { objects } = await engine.call('objects');
       const find = (id) => objects.find((o) => o.id === id);
-      for (const [id, turn] of jobs) if (find(id)) for (const i of find(id).instances) await engine.call('transform', { object: id, instance: i.id, matrix: [...turn.clone().setPosition(...i.offset).elements] });
+      for (const [id, turn] of jobs) if (find(id)) for (const i of find(id).instances) await engine.call('transform', { object: id, instance: i.id, matrix: [...M().makeRotationZ(i.rotation[2]).multiply(turn).setPosition(...i.offset).elements] }); // other copies keep their own turn
       if (upper.keep && lower.keep) { // still side by side
         ({ objects } = await engine.call('objects'));
         const [a, b] = ids.map((id) => find(id)?.instances ?? []);

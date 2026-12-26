@@ -123,6 +123,9 @@ async function run(browser) {
     assert.ok(await page.locator('[aria-selected=true].vs-list-row').evaluate((n) => { const r = n.getBoundingClientRect(), b = n.parentNode.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom; }));
     await page.keyboard.type('printer 300'); await key('Enter');
     assert.deepEqual(await said('many'), [[299]]);
+    // Some time after a letter Space chooses again.
+    await w('combo').click(); await key('End'); await page.keyboard.type('x'); await page.waitForTimeout(900); await key('Space');
+    assert.equal(await page.locator('.vs-list').count(), 0); await said();
   });
   await step('editable combo box', async () => {
     const field = w('combo-edit').locator('input');
@@ -197,6 +200,8 @@ async function run(browser) {
     await button.click(); assert.equal(await page.getByRole('menuitemcheckbox').getAttribute('aria-checked'), 'true');
     await page.locator('.vs-menu').dispatchEvent('keydown', { key: '이', bubbles: true }); assert.equal(await focused(), '이름표 보기'); await key('Escape'); assert.equal(await page.locator('.vs-menu').count(), 0); assert.equal(await focused(), 'openMenu');
     await said();
+    const wide = await page.evaluate(async () => { const ui = await import('/src/ui/index.js'); ui.openMenu([{ label: 'a long name '.repeat(40), run() {} }], { x: 10, y: 10 }); const { width } = document.querySelector('.vs-menu').getBoundingClientRect(); ui.closePopups(); return width; });
+    assert.ok(wide <= 600, `a menu ${wide} px wide`);
     await w('context').click({ button: 'right' }); await item('기본 모델 추가').hover(); await item('정육면체').click(); assert.deepEqual(await said(), [['cube']]);
   });
 
@@ -211,6 +216,7 @@ async function run(browser) {
     assert.equal(await page.locator('main').evaluate((n) => n.inert), true);
     await key('ArrowLeft'); assert.equal(await focused(), '취소'); await key('ArrowRight', 'ArrowRight'); assert.equal(await focused(), '아니오');
     await key('Escape'); assert.deepEqual(await said('ask'), [['cancel']]); assert.equal(await focused(), 'ask'); assert.equal(await page.locator('main').evaluate((n) => n.inert), false);
+    await button.click(); await dialog.locator('.vs-ask-text').click(); await key('Enter'); assert.deepEqual(await said('ask'), [['yes']]); // the default button, wherever somebody clicked
     await button.click(); await dialog.getByText('선택 기억하기.').click(); await dialog.getByRole('button', { name: '아니오' }).click(); assert.deepEqual(await said('ask'), [['no']]);
     await button.click(); await page.waitForTimeout(100); assert.deepEqual(await said('ask'), [['no']]); assert.equal(await dialog.count(), 0); // answered by itself
   });
@@ -225,7 +231,13 @@ async function run(browser) {
     await dialog.getByRole('button', { name: 'ask' }).click(); assert.equal(await page.getByRole('alertdialog').count(), 1);
     await key('Escape'); assert.equal(await focused(), 'ask'); assert.equal(await dialog.count(), 1);
     await dialog.getByRole('textbox').click(); await key('Enter'); assert.deepEqual(await said('dialog'), [['ok']]); assert.equal(await focused(), 'openDialog');
-    await w('about').click(); await dialog.getByRole('button', { name: '라이선스 정보' }).click(); assert.equal(await page.locator('.vs-license').count(), 1);
+    // Moved to the corner, then the window gets smaller: it stays inside.
+    await w('dialog').click(); const title = await dialog.locator('.vs-dialog-caption').boundingBox();
+    await page.mouse.move(title.x + 50, title.y + 10); await page.mouse.down(); await page.mouse.move(1150, 780, { steps: 3 }); await page.mouse.up();
+    await page.setViewportSize({ width: 900, height: 600 }); await page.waitForTimeout(100);
+    const at = await dialog.boundingBox(); assert.ok(at.x + at.width <= 901 && at.y + at.height <= 601, JSON.stringify(at));
+    await key('Escape'); await page.setViewportSize({ width: 1200, height: 800 }); await said();
+    await w('about').click(); assert.equal(await page.evaluate(() => document.activeElement.classList.contains('vs-about')), true, 'not the link at the end'); await dialog.getByRole('button', { name: '라이선스 정보' }).click(); assert.equal(await page.locator('.vs-license').count(), 1);
     await key('Escape', 'Escape'); assert.equal(await dialog.count(), 0);
   });
   await step('tooltips: pointer, keyboard, cut labels', async () => {
@@ -264,6 +276,14 @@ async function run(browser) {
     const sheet = await phone.locator('.vs-list').boundingBox(); assert.deepEqual([sheet.x, Math.round(sheet.y + sheet.height)], [0, 844]);
     await phone.locator('.vs-list-search').fill('Printer 21'); assert.equal(await phone.locator('.vs-list-row:visible').count(), 11);
     await phone.locator('.vs-list-row:visible').first().tap(); assert.match(await p('combo-many').textContent(), /Printer 21/);
+    await p('combo-many').tap(); await phone.locator('.vs-list-search').fill('Printer 30'); await phone.keyboard.press('Enter'); assert.match(await p('combo-many').textContent(), /Printer 30$/);
+    // A finger held on a row of the tree opens its menu, also where the browser has no contextmenu event.
+    await p('tree').scrollIntoViewIfNeeded();
+    const row = await p('tree').locator('.vs-tree-label').nth(1).boundingBox(), touch = await phone.context().newCDPSession(phone);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: row.x + 8, y: row.y + 8 }] }); await phone.waitForTimeout(700);
+    assert.equal(await phone.locator('.vs-menu').count(), 1);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await phone.waitForTimeout(100);
+    assert.equal(await phone.locator('.vs-menu').count(), 1); await phone.keyboard.press('Escape');
     await p('ask-info').tap(); assert.equal((await phone.getByRole('alertdialog').boundingBox()).width, 390); await phone.getByRole('button', { name: '확인' }).last().tap();
     await phone.close();
   });

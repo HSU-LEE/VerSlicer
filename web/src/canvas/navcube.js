@@ -93,6 +93,6 @@ export function mount(host) {
   canvas.addEventListener('keydown', (e) => { const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (by) { e.preventDefault(); e.stopPropagation(); orbit(by[0] * Math.PI / 12, by[1] * Math.PI / 12); } });
   const show = () => { canvas.hidden = !pref('show_3d_navigator'); host.classList.toggle('vs-cv-nocube', canvas.hidden); draw(); };
   on('view', draw); on('theme', draw); on('prefs', show);
-  document.fonts?.ready.then(draw);
+  on('font', draw);
   show();
 }

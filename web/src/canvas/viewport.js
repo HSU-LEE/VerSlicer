@@ -18,6 +18,7 @@ import { apart } from './assembly.js';
 import { Camera, attachCamera, fitBed, fitBox, fitPlates, fitStart, look } from './camera.js';
 import { meshes } from './meshes.js';
 import { bed, faceBeds, hitPlates, originOf } from './plates.js';
+import { surface } from '../gizmos/surface.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 const cam = new Camera(), layers = new Map(), ray = new THREE.Raycaster(), models = new THREE.Group(), marks = new THREE.Group();
@@ -27,6 +28,7 @@ let renderer = null, queued = 0, seen = false;
 export const view = {
   canvas: null, scene: null, cam,
   assembly: null, // { ratio } while the assembly view is open (canvas/assembly.js)
+  held: null, // canvas/input.js: puts what is being moved back under the pointer after all models were drawn anew
   /** The camera of three.js; another object after switching between perspective and parallel. */
   get camera() { return renderer ? cam.three : null; },
   controls: { enabled: true, get target() { return cam.target; } }, // enabled = false while a tool has the pointer: the view stands still
@@ -134,6 +136,14 @@ function boxAround(mesh, group) {
   }
   return mesh.userData.box.clone().translate(new THREE.Vector3().setFromMatrixPosition(m));
 }
+/** Instead of three.js looking at every triangle for each step of the pointer. With a section view the first triangle is not always the one that is seen. */
+function strike(caster, hits) {
+  if (shared.clip.value.w !== 1 || shared.clip.value.lengthSq() !== 1) { THREE.Mesh.prototype.raycast.call(this, caster, hits); return; }
+  const { attributes, index } = this.geometry, back = this.matrixWorld.clone().invert(), o = caster.ray.origin.clone().applyMatrix4(back), d = caster.ray.direction.clone().transformDirection(back), net = surface(attributes.position.array, index.array), hit = net.first(o.toArray(), d.toArray());
+  if (!hit) return;
+  const point = o.addScaledVector(d, hit.far).applyMatrix4(this.matrixWorld);
+  hits.push({ distance: point.distanceTo(caster.ray.origin), point, object: this, faceIndex: hit.face, face: { normal: new THREE.Vector3(...net.normal(hit.face)) } });
+}
 /** Which plate volume a copy is compared with: only copies that stand partly outside are darkened there. */
 function setBed(material, i) {
   const b = bed(), [x, y] = originOf(Math.max(0, i.plate), S.plates.length, b), u = material.uniforms;
@@ -144,6 +154,7 @@ function setBed(material, i) {
 function drawModels() {
   for (const g of models.children) for (const m of g.children) m.material.dispose();
   models.clear();
+  for (const g of gone.splice(0)) g.dispose();
   const colors = S.es?.colors ?? [], tool = S.tab === 'prepare' ? S.tool : 'none', painting = PAINTING.includes(tool), overhang = tool === 'support' || (S.tab === 'prepare' && pref('show_overhang'));
   shared.slope.value = overhang ? -Math.cos(THREE.MathUtils.degToRad(view.slopeAngle ?? threshold())) : -2;
   const error = S.phase === 'error' ? new Set([S.error?.objects ?? []].flat()) : new Set();
@@ -153,12 +164,13 @@ function drawModels() {
     g.matrixAutoUpdate = false;
     g.matrix.makeTranslation(x, y, 0).multiply(new THREE.Matrix4().fromArray(i.matrix));
     g.userData = { object: o.id, instance: i.id, plate: i.plate };
-    for (const v of o.volumes) if (meshes.has(v.id)) {
+    for (const v of o.volumes) if (meshes.has(v.id) && (!view.assembly || v.type === 'part')) {
       const slot = v.extruder || o.extruder || 1, color = painting && tool !== 'color' ? '#CCCCCC' : colors[slot - 1] ?? colors[0], { geometry, paint } = meshes.get(v.id);
       const selected = !painting && S.selected.some((s) => s.object === o.id && s.instance === i.id && (!s.volume || s.volume === v.id));
       const material = modelMaterial({ color: lookOf({ type: v.type, color, selected, printable: i.printable !== false, error: error.has(o.name) || error.has(o.id) }), slope: v.type === 'part', ...(view.assembly && { side: THREE.DoubleSide }) });
       const mesh = new THREE.Mesh(geometry, material);
       if (!view.assembly) setBed(material, i);
+      mesh.raycast = strike;
       mesh.matrixAutoUpdate = false;
       mesh.matrix.fromArray(v.matrix);
       if (view.assembly?.ratio > 1) mesh.matrix.premultiply(g.matrix).premultiply(new THREE.Matrix4().makeTranslation(...apart(v.matrix, view.assembly.ratio))).premultiply(g.matrix.clone().invert());
@@ -177,7 +189,9 @@ function drawModels() {
     models.add(g);
   }
   models.updateMatrixWorld(true);
+  view.held?.();
   drawMarks();
+  emit('models'); // the outlines
 }
 const threshold = () => { const p = S.cfg.print, a = Number([p.support_threshold_angle].flat()[0]); return a > 0 ? a : 30; };
 
@@ -200,12 +214,13 @@ function drawMarks() {
 }
 
 const toGeometry = ({ positions, indices }) => new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3)).setIndex(new THREE.BufferAttribute(indices, 1));
-const drop = (m) => { m.geometry.dispose(); for (const p of m.paint) p.geometry?.dispose(); };
+// Freed with the next drawing: until then it is on the screen, and three.js would load it once more and keep it.
+const gone = [], drop = (m) => { gone.push(m.geometry); dropPaint(m); }, dropPaint = (m) => { for (const p of m.paint) if (p.geometry) gone.push(p.geometry); };
 /** What core/ needs: core/scene.js. */
 const forCore = {
   hasMesh: (id) => meshes.has(id),
   setMesh(id, arrays) { const old = meshes.get(id); if (old) drop(old); meshes.set(id, { geometry: toGeometry(arrays), paint: [] }); },
-  setPaint(id, paint) { const m = meshes.get(id); if (m) { for (const p of m.paint) p.geometry?.dispose(); m.paint = paint; } }, // [{ kind, state, arrays }]
+  setPaint(id, paint) { const m = meshes.get(id); if (m) { dropPaint(m); m.paint = paint; } }, // [{ kind, state, arrays }]
   dropMeshes(keep) { for (const [id, m] of meshes) if (!keep.has(id)) { drop(m); meshes.delete(id); } },
   forgetMeshes() { forCore.dropMeshes(new Set()); },
   geometry(id) { const g = meshes.get(id)?.geometry; return g ? { positions: g.attributes.position.array, indices: g.index.array } : null; },

@@ -11,18 +11,27 @@ import { ask } from '../ui/index.js';
 
 export const APP = 'VerSlicer';
 export const caption = (what) => fill(tr(what), APP);
-export const isListed = (key) => /s$/.test(S.defs[key]?.type ?? '') && S.defs[key].type !== 'points';
+const POINTS = new Set(['extruder_offset']); // points, one for each nozzle; the other lists of points are one outline
+export const isListed = (key) => POINTS.has(key) || (/s$/.test(S.defs[key]?.type ?? '') && S.defs[key].type !== 'points');
+/** A list with another value at one place; a list that is too short is made longer. */
+const placed = (list, at, value) => Array.from({ length: Math.max(list.length, at + 1) }, (_, i) => (i === at ? value : list[i] ?? list[0]));
 const entry = (v, index) => (Array.isArray(v) ? v[index] ?? v[0] ?? '' : v ?? '');
 /** The part of a value a field shows: one entry of a list, all of a list of points or lines. */
 export const partOf = (key, value, index = 0) => (S.defs[key]?.type === 'strings' && /^(post_process|compatible_)/.test(key) ? [value ?? []].flat().join('\n') : isListed(key) ? entry(value, index) : Array.isArray(value) ? value.join(', ') : value ?? '');
 
+// Changes on their way to the engine: { places, values }. The fields show them already, and the next change starts from them:
+// of two fast clicks the second one would otherwise be compared with the value before the first.
+const waiting = [];
+const withWaiting = (place, values) => (waiting.some((w) => w.places.includes(place)) ? Object.assign({ ...values }, ...waiting.filter((w) => w.places.includes(place)).map((w) => w.values)) : values);
+
 const extruders = (from = S.cfg) => [from.printer.nozzle_diameter ?? ''].flat().length;
 /** The edited preset of a scope: 'print', 'filament' or 'printer'. */
 export function presetSource(scope) {
+  const cfg = () => withWaiting(scope, S.cfg[scope] ?? {});
   return {
-    tab: scope, scope, preset: true,
-    cfg: () => S.cfg[scope] ?? {}, saved: () => S.base[scope] ?? {}, has: (key) => key in (S.cfg[scope] ?? {}) || key === 'extruders_count',
-    value: (key, index) => (key === 'extruders_count' ? String(extruders()) : partOf(key, S.cfg[scope][key], index)), mixed: () => false,
+    tab: scope, scope, preset: true, places: () => [scope],
+    cfg, saved: () => S.base[scope] ?? {}, has: (key) => key in (S.cfg[scope] ?? {}) || key === 'extruders_count',
+    value: (key, index) => (key === 'extruders_count' ? String(extruders()) : partOf(key, cfg()[key], index)), mixed: () => false,
     changed(key, index) {
       if (key === 'extruders_count') return extruders() !== extruders(S.base);
       return S.es.dirty[scope].changed.some((k) => k.split('#')[0] === key) && (index === undefined ? !sameValue(S.cfg[scope][key], S.base[scope][key]) : !sameValue(partOf(key, S.cfg[scope][key], index), partOf(key, S.base[scope][key], index)));
@@ -30,7 +39,8 @@ export function presetSource(scope) {
     own: () => false,
     // One nozzle for several materials means one extruder (Tab.cpp:4950).
     apply: (changes) => { const semm = changes.find((c) => c.key === 'single_extruder_multi_material'); return semm ? setExtruders(isOn(semm.to) ? 1 : extruders(), changes) : applyChanges(changes); },
-    reset: (key, index) => (key === 'extruders_count' ? setExtruders(extruders(S.base)) : isListed(key) && [S.cfg[scope][key]].flat().length > 1 && index !== undefined ? resetEntry(scope, key, index) : resetOptions(scope, [key])),
+    // Nozzles that must be alike go back together.
+    reset: (key, index) => (key === 'extruders_count' ? setExtruders(extruders(S.base)) : isListed(key) && !(key === 'nozzle_diameter' && isOn(S.cfg.printer.single_extruder_multi_material)) && [S.cfg[scope][key]].flat().length > 1 && index !== undefined ? (POINTS.has(key) ? applyChanges([{ scope, key, to: placed(S.cfg[scope][key], index, partOf(key, S.base[scope][key], index)) }]) : resetEntry(scope, key, index)) : resetOptions(scope, [key])),
   };
 }
 
@@ -43,10 +53,11 @@ export function chosen(tab) {
 }
 /** Settings of objects or parts; what is not set there is the value of the level above. targets(): [{ object, volume }] */
 export function modelSource(tab, targets = () => chosen(tab)) {
-  const configs = () => targets().map(({ object, volume }) => { const o = objectOf(object), v = volume && o?.volumes.find((x) => x.id === volume); return { own: (volume ? v?.config : o?.config) ?? {}, above: volume ? { ...S.cfg.print, ...o?.config } : S.cfg.print }; });
+  const placeOf = ({ object, volume }) => `${object}:${volume ?? ''}`;
+  const configs = () => targets().map(({ object, volume }) => { const o = objectOf(object), v = volume && o?.volumes.find((x) => x.id === volume); return { own: withWaiting(placeOf({ object, volume }), (volume ? v?.config : o?.config) ?? {}), above: volume ? { ...S.cfg.print, ...o?.config } : S.cfg.print }; });
   const values = (key) => configs().map((c) => c.own[key] ?? c.above[key]);
   const source = {
-    tab, scope: 'print', preset: false,
+    tab, scope: 'print', preset: false, places: () => targets().map(placeOf),
     cfg: () => { const c = configs()[0]; return c ? { ...c.above, ...c.own } : S.cfg.print; }, saved: () => configs()[0]?.above ?? S.cfg.print, has: (key) => key in S.cfg.print,
     value: (key) => (source.mixed(key) ? '' : partOf(key, values(key)[0])), mixed: (key) => { const all = values(key); return all.some((v) => !sameValue(v, all[0])); },
     changed: (key) => configs().some((c) => key in c.own && !sameValue(c.own[key], c.above[key])) || source.mixed(key), own: (key) => configs().some((c) => key in c.own),
@@ -71,7 +82,7 @@ export async function commit(source, key, to, index = 0) {
   const put = (c) => {
     if (!(c.key in cfg) || !source.has(c.key)) return;
     const now = cfg[c.key], at = c.index ?? index;
-    cfg[c.key] = Array.isArray(c.to) ? c.to : isListed(c.key) && Array.isArray(now) ? (c.all ? now.map(() => c.to) : now.map((v, i) => (i === at ? c.to : v))) : c.to;
+    cfg[c.key] = Array.isArray(c.to) ? c.to : isListed(c.key) && Array.isArray(now) ? (c.all ? now.map(() => c.to) : placed(now, at, c.to)) : c.to;
     changes.set(c.key, { ...c, scope: source.preset ? c.scope : 'print', index: at });
   };
   put({ scope: source.scope, key, to, index });
@@ -82,7 +93,12 @@ export async function commit(source, key, to, index = 0) {
     correct();
   }
   const real = [...changes.values()].filter((c) => !sameValue(partOf(c.key, cfg[c.key], c.index), partOf(c.key, before[c.key], c.index)) || (!source.preset && c.key === key));
-  const done = real.length ? await source.apply(real) : true;
+  let done = true;
+  if (real.length) {
+    const mine = { places: source.places(), values: Object.fromEntries(real.map((c) => [c.key, cfg[c.key]])) };
+    waiting.push(mine);
+    try { done = await source.apply(real.map((c) => (POINTS.has(c.key) ? { ...c, to: cfg[c.key] } : c))); } finally { waiting.splice(waiting.indexOf(mine), 1); }
+  }
   emit('settings', { key }); // also when nothing came of it: the field still shows what was typed
   return done;
 }

@@ -1,23 +1,49 @@
 // Compare presets: printer, filament and process side by side, and values from the left into the right (03 §11.4, DiffPresetDialog).
 // The values come from the profiles the page already holds: the engine tells only those of the chosen presets.
-import { S } from '../state.js';
+import { S, first } from '../state.js';
 import { tr } from '../i18n.js';
 import { sameValue } from '../words.js';
 import { applyChanges } from '../core/config-checks.js';
 import { changePrinter, chooseFilament, chooseProcess, offered, profileValue } from '../core/presets.js';
 import { on } from '../core/bus.js';
 import { button, checkBox, comboBox, el, icon, iconButton, openDialog, setIcon, tooltip } from '../ui/index.js';
+import { isListed } from '../settings/commit.js';
 import { nameOf, showValue } from '../settings/field.js';
 import { editedName, presetItems } from '../settings/preset-bar.js';
 import { arrange, places } from './unsaved.js';
 
 const SCOPES = ['printer', 'filament', 'print'], TYPE = { printer: 'machine', filament: 'filament', print: 'process' }, ICON = { printer: 'printer', filament: 'spool', print: 'cog' };
+// Profiles are files of many years: what PrintConfigDef::handle_legacy makes of old names and values.
+const OLD_NAME = { wall_sequence: 'wall_infill_order', chamber_temperature: 'chamber_temperatures', solid_infill_rotate_template: 'rotate_solid_infill_direction', wipe_tower_filament: 'wipe_tower_extruder', extruder_clearance_radius: 'extruder_clearance_max_radius', machine_tool_change_time: 'machine_switch_extruder_time', infill_anchor: 'sparse_infill_anchor', thumbnails: 'thumbnail_size' };
+const NO_PERCENT = /^(initial_layer_print_height|(initial_layer|internal_solid_infill|top_surface|support_interface|outer_wall)_speed|support_object_xy_distance)$/;
+const OLD_VALUE = { ensure_vertical_shell_thickness: { 1: 'ensure_all', 0: 'ensure_moderate' }, wall_direction: { auto: 'ccw' }, enable_power_loss_recovery: { 1: 'enable', 0: 'disable' }, draft_shield: { limited: 'disabled' }, solid_infill_rotate_template: { 1: '0,90' },
+  wall_sequence: { 'inner wall/outer wall/infill': 'inner wall/outer wall', 'infill/inner wall/outer wall': 'inner wall/outer wall', 'outer wall/inner wall/infill': 'outer wall/inner wall', 'infill/outer wall/inner wall': 'outer wall/inner wall', 'inner-outer-inner wall/infill': 'inner-outer-inner wall' } };
+function written(type, name, key) {
+  const old = OLD_NAME[key];
+  let v = profileValue(type, name, key) ?? (old ? profileValue(type, name, old) : null);
+  // An absolute value now: what is written as a percentage does not count, the preset above says it.
+  for (let n = 0; NO_PERCENT.test(key) && String(v).includes('%') && n < 20; n++) { name = first(profileValue(type, name, 'inherits')); v = name ? profileValue(type, name, key) : null; }
+  return v;
+}
+/** One value of a profile as the engine writes it. */
+function modern(key, d, value) {
+  const v = String(value);
+  if (v === 'zig-zag' && /_pattern$/.test(key)) return 'rectilinear';
+  if (/^percents?$/.test(d.type)) return /^-?[\d.]+$/.test(v) ? `${v}%` : v;
+  if (d.type === 'point') return v.replace('x', ',');
+  return OLD_VALUE[key]?.[v] ?? v;
+}
 /** The value of a setting in any preset, in the form the engine uses. */
 export function presetValue(scope, name, key) {
-  const d = S.defs[key], v = profileValue(TYPE[scope], name, key) ?? d.default, list = /s$/.test(d.type);
-  return list ? (Array.isArray(v) ? v : [v]) : Array.isArray(v) ? (d.type === 'points' ? v : v[0] ?? '') : v;
+  const d = S.defs[key], found = written(TYPE[scope], name, key), list = /s$/.test(d.type);
+  if (found === null) return scope === 'filament' && places(scope)[key]?.page === 'Setting Overrides' ? ['nil'] : list || !Array.isArray(d.default) ? d.default : d.default[0] ?? '';
+  const all = [found].flat().map((v) => modern(key, d, v));
+  if (key === 'thumbnails') return all.join(',').split(',').map((v) => v.trim()).filter(Boolean).map((v) => (v.includes('/') ? v : `${v}/PNG`)).join(', ');
+  return list ? all : d.type === 'string' ? all.join(', ') : all[0] ?? '';
 }
 const alike = (a, b) => (Array.isArray(a) && Array.isArray(b) ? Array.from({ length: Math.max(a.length, b.length) }).every((_, i) => sameValue(a[i] ?? a[0], b[i] ?? b[0])) : sameValue(a, b));
+/** A list with one value for each nozzle or kind of nozzle gets as many as the preset it goes into has: that one can be of another printer. */
+export const fitted = (key, value, now) => (Array.isArray(value) && Array.isArray(now) && isListed(key) ? now.map((_, i) => value[i] ?? value[0]) : value);
 /** [{ key, name, left, right, value }] for all settings on a page that are not alike */
 export function differences(scope, left, right) {
   if (left === right) return [];
@@ -105,9 +131,9 @@ export function open() {
       const values = Object.fromEntries(list.map((d) => [d.key, d.value]));
       let ok = true, set = name === editedName(scope);
       if (!set && scope === 'print') ok = await chooseProcess(name, values);
-      else if (!set && scope === 'filament') ok = await chooseFilament(S.slot, name, values);
+      else if (!set && scope === 'filament') { ok = await chooseFilament(S.slot, name, {}); set = true; }
       else if (!set) { const p = offered().find((x) => x.variants.some((v) => v.preset === name)); ok = p && await changePrinter({ vendor: p.vendor, model: p.model, preset: name }); set = true; }
-      if (ok && set) await applyChanges(list.map((d) => ({ scope, key: d.key, to: d.value })));
+      if (ok && set) await applyChanges(list.map((d) => ({ scope, key: d.key, to: fitted(d.key, d.value, S.cfg[scope][d.key]) })));
     }
   }
   const dialog = shown = openDialog({ title: tr('Compare presets'), modal: false, resizable: true, width: 748, padding: false, className: 'vs-dlg-compare', body: el('div', { class: 'vs-dlg-diff-body' }, el('div', { class: 'vs-dlg-diff-title' }, tr('Select presets to compare')), rows.map((r) => r.node), all, table, note, foot), onClose: () => { shown = null; off(); } });

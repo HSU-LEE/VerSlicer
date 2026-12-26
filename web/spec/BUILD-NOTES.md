@@ -221,12 +221,40 @@ Compose Korean labels at drawing time, not at module level: the language and the
 - On a phone a tool moves the model out from under its sheet (`uncover()` in `canvas/gizmobar.js`).
 - Pictures side by side: `/opt/vw/ref/compare/sbs-*.png`, the program left.
 
+### After the review of all parts
+
+Queue and job (`core/`):
+
+- Functions that count or look for room before they call `change()` go through `afterOthers(run)`: of two fast clicks the second has to see what the first did.
+- `change(name, action, { risky: true })` for what often fails (imports): the sliced file is taken out of the engine first, so that a result on show stays usable. The action receives `now(id)`: a slice that had to be stopped leaves a new engine, in which objects, copies and parts have other numbers.
+- `plates` of a change of models: `stale(items)` in `core/actions.js`, `staleAll(ids)` elsewhere. An object with copies on several plates makes the results of all of them old.
+- `rescue(plates)` answers with the plates whose sliced file is gone now. `cancel()` answers with a Map of old and new numbers.
+- `removeEverything()` empties all plates, `removeAll()` the one on show. `touched()` marks the project as changed without a step of undo, `place()` and `clean(place)` are for saving while somebody goes on working.
+- The kept job names its tab (a Web Lock while it is open) and carries the locked plates. Own presets are merged with what other tabs saved (`store.update()`).
+- The service worker takes `{ keep: [urls] }` from the started page and only then drops older releases.
+- Undo to a preset that was deleted ends on its parent with the values of that time (engine, `restore()`).
+
+Engine:
+
+- `transform`, `lay_flat`, `cut`, `orient`, `split` put each copy on the plate by itself; one that was sunk into the plate stays sunk unless `transform` gets nothing else to do. Projects are read with models that are sunk or float, as in the program.
+- `transformItems(items, make, true)`: the other copies of the objects follow (size, mirror, turns around X and Y). `lay_flat` does it by itself.
+- `slice` answers per filament with `model`, `support`, `flush`, `tower` as `[m, g]`, with `extruder_changes`, and with a `cost` that has the time of the printer in it.
+- A broken 3MF is an error; the page still looks at the ZIP first (`about3mf().broken`). Text after a number is refused in `set_options`.
+
+Page:
+
+- Undo and Redo work by key wherever the focus is, except in text fields. On a Mac the program has them in the 3D view only.
+- `ui/fonts.js`: on a first visit NanumGothic is asked for after the engine; the event `font` says when it is there. Whoever measured text before draws again.
+- `single(fn)` of `ui/` is for buttons that save a file; `longPress()` and `byKeyboard()` for context menus; `trCount(one, many, n)` for texts with a number.
+- `tree()` does not draw between press and click: new rows would take the click away.
+- `--vs-keyboard` is the height of the on-screen keyboard; sheets and dialogs stand above it.
+- What the assistant may set, and how far: `assistant/limits.js`.
+
 ## 6. Still open
 
 - Plate settings, deleting a plate without its models (E4), clone and clipboard (E5), arrange options (E7), marks of the object list (E10).
 - Undo marks all plates stale and covers settings too until E1 (D5).
 - The engine refuses to slice while a model of the plate stands completely beside it; the program leaves such a model out.
-- NanumGothic is served whole, 4 MB per weight, to Korean visitors; it has to be subset (`url()` in `ui/tokens.css`).
+- NanumGothic is served whole, 4 MB per weight, to Korean visitors (`ui/fonts.js`). A subset would need another name: OFL.txt reserves this one.
 - The filament selection still has the look of the wizard's old page 23 (no tabs, no printer column).
 - The page starts on Prepare, not Home (stage 4); its row in Preferences is greyed until then.
-- `.github/workflows/web.yml` does not start for changes in `localization/i18n/en/**`, which the build reads now.

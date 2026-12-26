@@ -17,6 +17,11 @@ export function wide(text) {
 }
 
 const text = globalThis.HTMLInputElement && Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; // not in the unit tests
+/** Shows a value also in a field that has the focus: im.number leaves its text alone then. */
+export function rewrite(field, value) {
+  field.value = value;
+  if (document.activeElement === field) { text.call(field, Number(value ?? 0).toFixed(2)); field.select(); }
+}
 /** Three numbers with a common name. { name, digits, min, max, onChange(axis, value), onFocus(axis | -1) } → { cells, set([x, y, z]) } */
 export function triple({ name, onChange, onFocus, ...options }) {
   const cells = [0, 1, 2].map((k) => el('span', { class: 'vs-giz-typed' }, im.number({ width: 60, ...options, name: `${name} ${'XYZ'[k]}`, onChange: (v) => onChange(k, v), onFocus: () => onFocus?.(k), onBlur: () => onFocus?.(-1) })));
@@ -29,10 +34,8 @@ export function triple({ name, onChange, onFocus, ...options }) {
   }
   return { cells, set(values) {
     cells.forEach((c, k) => {
-      const node = c.firstChild;
-      node.value = values[k];
-      // im.number leaves the text of a field with the focus alone. After Enter that text would count a second time when the field is left ("Rotate (relative)").
-      if (document.activeElement === node && !c.typing) { text.call(node, Number(values[k] ?? 0).toFixed(2)); node.select(); }
+      // After Enter the text would count a second time when the field is left ("Rotate (relative)").
+      if (c.typing) c.firstChild.value = values[k]; else rewrite(c.firstChild, values[k]);
     });
   } };
 }

@@ -1,7 +1,7 @@
 // Notifications over the canvas: one stack for everything (NotificationManager.cpp, SlicingProgressNotification.cpp; 04 §13, 07 §13).
 // core/ reports through the event 'notice'. What belongs to the plate (object info, models over the edge) is made here too.
 import { S } from '../state.js';
-import { t, tr, trMessage } from '../i18n.js';
+import { t, tr, trCount, trMessage } from '../i18n.js';
 import { orient, scaleToFit, select, simplify } from '../core/actions.js';
 import { emit, on } from '../core/bus.js';
 import { undo } from '../core/history.js';
@@ -25,7 +25,7 @@ const shown = new Map(); // id → { notice, node, timer }
 export function notify(notice) {
   const level = ORDER.includes(notice.level) ? notice.level : 'regular', id = notice.id ?? `${level}:${notice.text}`;
   if (!stack) return id;
-  const old = shown.get(id), same = old && old.notice.text === notice.text && old.notice.alert === notice.alert && old.notice.level === notice.level;
+  const old = shown.get(id), same = old && ['text', 'alert'].every((k) => old.notice[k] === notice[k]) && old.notice.level === level && old.notice.link?.text === notice.link?.text;
   if (same && !old.gone) { clearTimeout(old.timer); start(id, old); return id; }
   dismiss(id);
   // The check before slicing and the engine can say the same words: one box, the one that has a link.
@@ -66,7 +66,7 @@ function fold(entry, small) {
   for (const b of node.querySelectorAll('.vs-cv-min, .vs-cv-more')) b.remove();
   const less = small ?? (lines > 6 && !notice.whole);
   node.classList.toggle('vs-cv-folded', less);
-  if (less) node.append(el('button', { type: 'button', class: 'vs-cv-more vs-cv-link', onclick: () => fold(entry, false) }, tr('More')));
+  if (less) node.append(el('button', { type: 'button', class: 'vs-cv-more vs-cv-link', onclick: () => { fold(entry, false); stack.scrollTop += node.getBoundingClientRect().top - stack.getBoundingClientRect().top; } }, tr('More'))); // its first line and the cross
   else if (!block && lines > 3) { node.append(el('button', { type: 'button', class: 'vs-cv-min', 'aria-label': tr('Collapse'), onclick: () => fold(entry, true) }, icon('notification_minimalize', 17), icon('notification_minimalize', 17, { state: 'hover' }))); }
   node.classList.toggle('vs-cv-tall', !block && !less && lines > 3);
 }
@@ -129,7 +129,7 @@ export function infoOf(selected, objects, { inches = false, boxOf = null, volume
   const box = boxOf?.(s) ?? { min: i.min, max: i.max }, size = box.max.map((m, a) => six((m - box.min[a]) * k)), cubic = six((v ? volumeOf?.(s) ?? 0 : o.volume_mm3) * k ** 3);
   const lines = [v ? fill('Part name: %1%\n', v.name) : fill('Object name: %1%\n', o.name), fill(inches ? 'Size: %1% x %2% x %3% in\n' : 'Size: %1% x %2% x %3% mm\n', ...size), fill(inches ? 'Volume: %1% in³\n' : 'Volume: %1% mm³\n', cubic), fill('Triangles: %1%\n', v ? v.triangles : o.triangles)];
   const open = v ? 0 : o.open_edges;
-  return { text: lines.map((l) => l.trim()).join('\n'), open, alert: open ? `${tr('Error: %1$d non-manifold edge.').replace('%1$d', open)}\n${tr('Tips:')}\n${tr('Use "Fix Model" to repair the mesh.')}` : '' };
+  return { text: lines.map((l) => l.trim()).join('\n'), open, alert: open ? `${trCount('Error: %1$d non-manifold edge.', 'Error: %1$d non-manifold edges.', open)}\n${tr('Tips:')}\n${tr('Use "Fix Model" to repair the mesh.')}` : '' };
 }
 /** Volume of a part in mm³ from its triangles. */
 function partVolume({ object, instance, volume }) {
@@ -147,10 +147,13 @@ function aboutSelection() {
   notify({ id: 'object-info', level: 'info', seconds: 0, tab: 'prepare', text: info.text, alert: info.alert, warn: Boolean(info.open), inline: true, link: info.open ? { text: tr(' (Repair)').trim(), run: () => { run('object.fix'); } } : undefined });
 }
 const jump = (name, plate = S.plate) => { const items = S.objects.filter((o) => o.name === name).flatMap((o) => o.instances.filter((i) => i.plate === plate).map((i) => ({ object: o.id, instance: i.id }))); if (items.length) select(items.slice(0, 1)); return false; };
-function aboutPlate() {
-  const names = S.printerReady ? strays() : [];
-  if (names.length) notify({ id: 'outside', level: 'error', tab: 'prepare', text: `${tr('Following objects are laid over the boundary of plate or exceeds the height limit:\n')}${names.join('\n')}\n${tr('Please solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.\n')}` });
-  else dismiss('outside');
+let said = '';
+/** Closed by the visitor it stays away until something is changed, as in the program. */
+function aboutPlate(changed) {
+  const names = S.printerReady ? strays() : [], words = names.join('\n'), closed = words === said && !shown.has('outside') && !changed;
+  said = words;
+  if (!names.length) dismiss('outside');
+  else if (!closed) notify({ id: 'outside', level: 'error', tab: 'prepare', text: `${tr('Following objects are laid over the boundary of plate or exceeds the height limit:\n')}${names.join('\n')}\n${tr('Please solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.\n')}` });
   const big = S.objects.filter((o) => o.triangles > 1e6 && !told.has(o.id));
   for (const o of big) { told.add(o.id); notify({ id: `big:${o.id}`, level: 'info', seconds: 0, tab: 'prepare', text: tr('Processing model \'%1%\' with more than 1M triangles could be slow. It is highly recommended to simplify the model.').replace('%1%', o.name), link: { text: tr('Simplify model'), run: () => { jump(o.name); run('object.simplify'); } } }); }
 }
@@ -180,7 +183,7 @@ export function mount(host) {
   on('notice', (n) => notify(/^(warning|error)$/.test(n.level) && !n.id && n.seconds === undefined ? { ...n, seconds: n.level === 'error' ? 40 : 20 } : n));
   on('job', () => dismiss('plate-info'));
   for (const name of ['selection', 'job', 'tab', 'assembly']) on(name, aboutSelection);
-  for (const name of ['job', 'plate', 'printer', 'state']) on(name, aboutPlate);
+  for (const name of ['job', 'plate', 'printer', 'state']) on(name, () => aboutPlate(name === 'job'));
   on('tab', () => { for (const n of shown.values()) hideForTab(n); });
   for (const name of ['tab', 'plate', 'result', 'job']) on(name, besideSlider);
   on('prefs', ({ key }) => { if (key === 'use_inches') aboutSelection(); });

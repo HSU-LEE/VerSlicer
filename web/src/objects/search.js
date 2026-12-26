@@ -35,7 +35,7 @@ export function mount(host, { nodes, onPick }) {
     open = popup(list, { below: box, gap: 0, keep: box, sheet: false, onClose: () => { open = null; list = null; box.input.setAttribute('aria-expanded', 'false'); box.input.value = ''; } });
     box.input.setAttribute('aria-expanded', 'true');
   }
-  box.input.addEventListener('focus', () => { if (!open) { show(); draw(); } });
+  for (const event of ['focus', 'click']) box.input.addEventListener(event, () => { if (!open) { show(); draw(); } }); // a click opens it again after Esc
   box.input.addEventListener('blur', () => close());
   box.input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;

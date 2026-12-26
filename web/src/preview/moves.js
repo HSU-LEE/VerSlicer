@@ -4,7 +4,7 @@ import { on } from '../core/bus.js';
 import { t, tr } from '../i18n.js';
 import { el, icon, setIcon } from '../ui/index.js';
 import { ROLES, longTime } from './data.js';
-import { lastStep, now, setStep, shownMove, unfold } from './current.js';
+import { lastStep, now, setStep, shownMove, toView, unfold } from './current.js';
 
 const P = S.preview, MOVES = ['Noop', 'Retract', 'Unretract', 'Seam', 'Tool Change', 'Color Change', 'Pause Print', 'Custom G-code', 'Travel', 'Wipe', 'Extrude'];
 let bar, thumb, fill, number, box, table, name, value, foldButton, profile, plot, hovered = -1;
@@ -23,7 +23,7 @@ function drawBar() {
 function down(e) {
   if (e.button !== 0) return;
   e.preventDefault();
-  thumb.focus({ preventScroll: true });
+  toView();
   const r = bar.getBoundingClientRect(), to = (m) => setStep(Math.round((m.clientX - r.left - LEFT) / (r.width - LEFT - right()) * lastStep()));
   bar.setPointerCapture(e.pointerId);
   to(e);

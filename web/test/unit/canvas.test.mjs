@@ -7,7 +7,7 @@ import { ready } from './fake-engine.mjs';
 const plates = await import('../../src/core/plates.js'), { change } = await import('../../src/core/queue.js'), { on } = await import('../../src/core/bus.js');
 const { Camera, VIEWS } = await import('../../src/canvas/camera.js'), { FACES, upFor, zoneAt } = await import('../../src/canvas/navcube.js');
 const beds = await import('../../src/canvas/plates.js'), { brighten, lookOf } = await import('../../src/canvas/materials.js'), { iconSize } = await import('../../src/canvas/toolbar.js');
-const { manyPieces } = await import('../../src/canvas/meshes.js'), { infoOf } = await import('../../src/canvas/notify.js'), { pickItem } = await import('../../src/canvas/input.js'), { digit } = await import('../../src/canvas/keys.js');
+const { manyPieces } = await import('../../src/canvas/meshes.js'), { infoOf } = await import('../../src/canvas/notify.js'), { pickItem, wholeOf } = await import('../../src/canvas/input.js'), { digit } = await import('../../src/canvas/keys.js');
 const { apart } = await import('../../src/canvas/assembly.js');
 const { labelsOf } = await import('../../src/canvas/overlays.js'), { corners } = await import('../../src/canvas/viewport.js');
 const near = (a, b, e = 1e-6) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a} is not ${b}`));
@@ -113,6 +113,13 @@ test('what a press selects', () => {
   assert.deepEqual(pickItem([other], hit, { more: true }), [other, whole]);
   assert.deepEqual(pickItem(both, hit, { more: true }), [other]);
   assert.deepEqual(pickItem([whole], hit, { part: true }), [{ ...whole, volume: 3 }]);
+  const parts = [{ ...whole, volume: 3 }, { ...whole, volume: 4 }], far = { ...other, volume: 9 };
+  assert.deepEqual(pickItem(parts, hit, { part: true, more: true }), [parts[1]], 'the same part again takes it out');
+  assert.deepEqual(pickItem([far], hit, { part: true, more: true }), [parts[0]], 'only parts of one copy');
+  assert.deepEqual(pickItem([whole], hit, { modifier: true }), [parts[0]], 'a modifier is taken alone, also in a chosen object');
+  assert.equal(pickItem(parts, hit, { modifier: true }), parts);
+  assert.deepEqual([wholeOf([parts[0]], 1), wholeOf(parts, 2)], [[whole], [whole]], 'every part there is: the whole copy');
+  assert.equal(wholeOf(parts, 3), parts);
 });
 test('digits: a 1 waits for a second one only when there are ten filaments', () => {
   assert.deepEqual([digit(2, false, 4), digit(1, false, 4), digit(1, false, 12), digit(2, true, 12), digit(6, true, 12)], [2, 1, null, 12, 6]);

@@ -1,5 +1,5 @@
 // What the preview shows now and every change of it. Legend, sliders, windows and the 3D drawing read `now` and S.preview and
-// draw on the event 'preview' { what: 'result' | 'layers' | 'step' | 'type' | 'visible' | 'fold' | 'gcode' | 'stats' }. No DOM.
+// draw on the event 'preview' { what: 'result' | 'layers' | 'step' | 'type' | 'visible' | 'fold' | 'gcode' | 'stats' }.
 import { S } from '../state.js';
 import { emit, on } from '../core/bus.js';
 import { fresh } from '../core/slicing.js';
@@ -63,6 +63,8 @@ export function setStep(step) {
 export function stepBy(by) {
   if (by < 0 && P.step === 0 && P.high > 0) { moveTop(P.high - 1); P.step = lastStep(); tell('step'); } else if (by > 0 && atEnd() && P.high < lastLayer()) { moveTop(P.high + 1); P.step = 0; P.marker = true; tell('step'); } else setStep(P.step + by);
 }
+/** After the mouse has used a slider or a list the keys belong to the 3D view, as in the program. */
+export const toView = () => document.getElementById('view').focus({ preventScroll: true });
 const moveTop = (to) => setLayers(Math.min(P.low, to), to);
 
 export function setType(id) {

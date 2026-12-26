@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { M, RINGS, V, alongAxis, around, ball, euler, extent, follow, ringAngle, section, step } from '../../src/gizmos/math.js';
+import { follow } from '../../src/core/actions.js';
+import { M, RINGS, V, alongAxis, around, ball, euler, extent, ringAngle, section, step } from '../../src/gizmos/math.js';
 import { standingPlanes } from '../../src/gizmos/planes.js';
 import { surface } from '../../src/gizmos/surface.js';
 

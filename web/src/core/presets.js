@@ -9,9 +9,10 @@ import { openLink } from './links.js';
 import { setOptions } from './options.js';
 import { pref } from './prefs.js';
 import { applyPurpose, forgetPurpose, purposeChanges } from './purpose.js';
-import { change, inTurn, queued, readConfig, readObjects, readPresets } from './queue.js';
+import { afterOthers, change, inTurn, queued, readConfig, readObjects, readPresets } from './queue.js';
 import { openPending } from './files.js';
 import { recorded } from './history.js';
+import { openRecent } from './recent.js';
 import { saveSoon } from './session.js';
 import { cancel, markStale, rescue } from './slicing.js';
 
@@ -34,16 +35,17 @@ function byName(files) {
   if (!indexed.has(files)) indexed.set(files, new Map(Object.values(files).filter((f) => f?.type && f.name).map((f) => [`${f.type}/${f.name}`, f])));
   return indexed.get(files);
 }
-function profile(type, name) {
-  for (const vendor of new Set([S.printer?.vendor, 'OrcaFilamentLibrary', ...engine?.vendors?.keys() ?? []])) {
+const makers = new WeakMap(); // profile -> its vendor: the parents of a profile are those of the same vendor, several have a fdm_filament_pla
+function profile(type, name, child) {
+  for (const vendor of new Set([makers.get(child) ?? S.printer?.vendor, 'OrcaFilamentLibrary', ...engine?.vendors?.keys() ?? []])) {
     const files = engine?.vendors?.get(vendor), found = files && byName(files).get(`${type}/${name}`);
-    if (found) return found;
+    if (found) { makers.set(found, vendor); return found; }
   }
   return own.get(`${type}/${name}`) ?? null;
 }
 /** The value of a key in a preset, or in the first of its parents that has one. type: 'filament', 'machine', 'process' or 'machine_model' */
 export function profileValue(type, name, key) {
-  for (let p = profile(type, name), n = 0; p && n < 20; p = profile(type, p.inherits), n++) if (p[key] !== undefined && first(p[key]) !== '') return p[key];
+  for (let p = profile(type, name), n = 0; p && n < 20; p = profile(type, p.inherits, p), n++) if (p[key] !== undefined && first(p[key]) !== '') return p[key];
   return null;
 }
 
@@ -207,16 +209,17 @@ export async function choosePrinter(vendor, model, preset) {
   await queued(() => switchPrinter(wanted, true), { stops: true });
   S.busy = '';
   emit('state');
+  if (S.printerReady && S.wantRecent) { S.wantRecent = false; await openRecent(); }
   await openPending();
 }
 /** Puts the engine and the page on a printer. The page follows only when the engine is there. Inside an action only. */
 export async function switchPrinter(wanted, undoable) {
   if (S.phase === 'slicing') await cancel();
   const before = S.printerReady ? { purpose: S.purpose } : null;
-  let taken = false;
+  let taken = false, lost = [];
   try {
-    await rescue(S.plates.map((_, i) => i));
     const fresh = [await loadVendor('OrcaFilamentLibrary'), await loadVendor(wanted.vendor)].some(Boolean);
+    lost = await rescue(S.plates.map((_, i) => i));
     if (before && undoable) { await engine.call('snapshot', { name: 'Change printer' }); taken = true; }
     if (fresh || !S.printerReady) await engine.call('load_profiles');
     let now;
@@ -251,6 +254,7 @@ export async function switchPrinter(wanted, undoable) {
     return true;
   } catch (e) {
     if (taken && e.code !== 'crashed' && e.code !== 'canceled') { await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {}); await readConfig(); syncPrinter(); }
+    markStale(lost);
     throw e;
   }
 }
@@ -355,14 +359,14 @@ const NEXT = ['#FF8F4A', '#F4E2C1', '#ED1C24', '#FFB07A', '#F26722', '#FFEB31', 
 let turn = 0; // goes on for as long as the page is open (Plater::get_next_color_for_filament)
 export const maxFilaments = () => S.es?.printer.max_filaments ?? 16;
 /** One more slot: the preset of the last one and the next colour. */
-export function addFilament() {
+export const addFilament = () => afterOthers(() => {
   const count = S.es.filaments.length;
   if (count >= maxFilaments()) return false;
   return change('Add Filament', () => keepingColours(async () => {
     await engine.call('set_filament_count', { count: count + 1 });
     await engine.call('set_color', { slot: count, color: NEXT[turn++ % NEXT.length] });
   }));
-}
+});
 
 /** Colour painting names slots, and the engine cannot rename them yet: with it only the last slot can go. */
 export const canRemove = (slot) => S.es.filaments.length > 1 && (slot === S.es.filaments.length - 1 || !S.objects.some((o) => o.volumes.some((v) => v.painted?.color)));
@@ -372,7 +376,8 @@ export function withoutSlot(matrix, n, slot) {
   return matrix.filter((_, i) => { const at = i % size; return Math.floor(at / n) !== slot && at % n !== slot; });
 }
 /** Takes a slot out; what used it goes to slot `into`, without one to the first. The slots behind it move up. */
-export async function removeFilament(slot = S.es.filaments.length - 1, into = 0) {
+export const removeFilament = (slot, into = 0) => afterOthers(async () => {
+  slot ??= S.es.filaments.length - 1;
   if (!canRemove(slot)) return false;
   const n = S.es.filaments.length, names = S.es.filaments.filter((_, i) => i !== slot), colours = S.es.colors.filter((_, i) => i !== slot), edited = S.slot === slot ? Math.max(0, names.indexOf(S.es.filament)) : S.slot - (S.slot > slot);
   const renumber = (id, gone) => (id === slot + 1 ? gone : id > slot + 1 ? id - 1 : id), target = into > slot ? into : into + 1;
@@ -399,7 +404,7 @@ export async function removeFilament(slot = S.es.filaments.length - 1, into = 0)
     await engine.call('select_filament', { slot: edited });
     if (Object.keys(unsaved).length) await engine.call('set_options', { scope: 'filament', values: unsaved, force: true });
   });
-}
+});
 
 // ---- process ------------------------------------------------------------------------------------
 
@@ -427,7 +432,26 @@ export const resetAll = () => change('Reset settings', async () => {
 
 // ---- own presets --------------------------------------------------------------------------------
 
-const keepPresets = async () => { const files = await engine.send('userFiles'); readOwn(files); return store.set('presets', files); };
+let known = {}; // the files as this page last read or wrote them
+/** The files kept in the browser with what this page changed. Another tab can have saved or deleted presets meanwhile. */
+export function mergeFiles(kept, before, now) {
+  const out = { ...kept };
+  for (const path of Object.keys(before)) if (!(path in now)) delete out[path];
+  for (const [path, text] of Object.entries(now)) if (before[path] !== text) out[path] = text;
+  return out;
+}
+async function keepPresets() {
+  const files = await engine.send('userFiles'), before = known;
+  readOwn(files);
+  await store.update('presets', (kept) => mergeFiles(kept ?? {}, before, files));
+  known = files;
+}
+/** Gives a new engine the visitor's presets; those of this page when the browser refuses to keep any. */
+export async function restoreOwn() {
+  known = (await store.get('presets')) ?? known;
+  readOwn(known);
+  await engine.send('restoreUserFiles', { files: known });
+}
 
 async function presetsChanged() {
   await keepPresets();
@@ -440,6 +464,7 @@ export const savePresets = (names) => inTurn(async () => {
   await presetsChanged();
   forgetPurpose();
   emit('job', { what: ['presets', 'config'], plates: [] });
+  saveSoon(); // the kept job names its presets
 });
 export const deletePreset = (scope, name) => queued(async () => {
   const { changed } = await engine.call('delete_preset', { scope, name });

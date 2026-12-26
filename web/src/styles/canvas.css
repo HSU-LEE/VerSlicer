@@ -71,7 +71,7 @@
 .vs-cv-rectangle { position: absolute; border: 1px dashed #FF8F4A; }
 
 /* notifications */
-.vs-cv-notes { position: absolute; right: 10px; bottom: 10px; width: var(--cv-note); max-width: calc(100% - 20px); max-height: calc(100% - 70px); display: flex; flex-direction: column-reverse; gap: 10px; overflow: hidden; z-index: 1; font: var(--cv-font); }
+.vs-cv-notes { position: absolute; right: 10px; bottom: 10px; width: var(--cv-note); max-width: calc(100% - 20px); max-height: calc(100% - 70px); display: flex; flex-direction: column-reverse; gap: 10px; overflow: hidden auto; scrollbar-width: none; z-index: 1; font: var(--cv-font); }
 .vs-cv-beside { right: 99px; bottom: 40px; max-width: calc(100% - 110px); }
 .vs-cv-note { position: relative; flex: none; display: flex; align-items: center; min-height: 3lh; padding: calc(.5lh - 1px) 58px calc(.5lh - 1px) 14px; border: 1px solid var(--vs-brand); border-radius: 4px; background: var(--vs-im-bg); color: var(--vs-note-text); pointer-events: auto; transition: opacity .2s; overflow: hidden; }
 .vs-cv-note[hidden] { display: none; }

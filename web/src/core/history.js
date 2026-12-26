@@ -18,8 +18,12 @@ function look() {
 }
 /** A change was made. */
 export function recorded() { if (saved > at) saved = NaN; at++; look(); }
+/** Where the project stands now, for clean() after a file was written: changes made meanwhile are not in it. */
+export const place = () => at;
 /** The project is as in its file: saved, opened or new. */
-export function clean() { saved = at; look(); }
+export function clean(now = at) { saved = now; look(); }
+/** Something changed that is no step of undo. */
+export function touched() { saved = NaN; look(); }
 
 export const canUndo = () => Boolean(S.es?.undo) && S.phase !== 'slicing';
 export const canRedo = () => Boolean(S.es?.redo) && S.phase !== 'slicing';

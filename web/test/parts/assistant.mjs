@@ -62,6 +62,51 @@ try {
   assert.equal(await page.locator('#assistant').isVisible(), false);
   step('assistant: review, undo, Explain, Make this change');
 
+  // What the visitor sees and keeps: the example, the focus, long chats, a narrower window.
+  await page.locator('[data-action="assistant.toggle"]').click();
+  await page.locator('[data-mode=change]').click();
+  await page.locator('.vs-ai-modes button', { hasText: 'New chat' }).click();
+  await page.locator('.vs-ai-quick button', { hasText: 'Will this print well?' }).click(); await last.getByText('weak spots').waitFor();
+  assert.ok(await page.locator('.vs-ai-ask input').evaluate((n) => n === document.activeElement), 'the next words go into the field, not to the plate');
+  await page.evaluate(async () => { const { state: S } = window.verslicer; while (S.chat.length < 200) S.chat.push({ role: 'user', text: 'old' }); (await import('/src/core/bus.js')).emit('chat'); });
+  await tell('What is a brim?'); await last.getByText('thin rim').waitFor();
+  assert.equal(await page.locator('.vs-ai-bubble').count(), 200);
+  await page.locator('.vs-ai-sash').focus(); for (let i = 0; i < 50; i++) await page.keyboard.press('ArrowLeft');
+  await page.setViewportSize({ width: 1024, height: 700 });
+  assert.ok((await page.locator('#stage').boundingBox()).width > 200, 'the plate keeps room');
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.locator('.vs-ai-sash').dblclick();
+  step('assistant: example, focus, long chat, narrower window');
+
+  // With a connection. The API is a stand-in here: nothing leaves the machine.
+  const replies = [], sent = [], use = (id, name, input) => ({ type: 'tool_use', id, name, input }), words = (text) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+  await context.route('https://api.anthropic.com/**', (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' }, req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (req.url().includes('/models')) return route.fulfill({ headers, body: JSON.stringify({ data: [{ id: 'claude-opus-test', display_name: 'Test', type: 'model' }], has_more: false }) });
+    sent.push(req.postDataJSON());
+    const { status = 200, ...reply } = replies.shift();
+    return route.fulfill({ status, headers, body: JSON.stringify(status === 200 ? { id: 'm', type: 'message', role: 'assistant', usage: { input_tokens: 1, output_tokens: 1 }, ...reply } : { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit is used up.' } }) });
+  });
+  await page.locator('.vs-ai-sign').click(); await press('yes');
+  await page.locator('.vs-ai-key input').fill('열쇠'); await press('ok'); await page.locator('.vs-ai-wrong', { hasText: 'not accepted' }).waitFor();
+  await page.locator('.vs-ai-key input').fill('sk-test'); await press('ok'); await page.getByText('Anthropic API connected').waitFor();
+  const size = () => job('JSON.stringify(S.objects[0].instances[0].max.map((m, i) => Math.round(m - S.objects[0].instances[0].min[i])))'), size0 = await size(), walls = await job('S.cfg.print.wall_loops');
+  replies.push({ stop_reason: 'tool_use', content: [use('a', 'model_action', { type: 'scale', factor: 0.5 })] }, { stop_reason: 'tool_use', content: [use('b', 'propose_changes', { changes: [{ key: 'wall_loops', value: '5', why: '' }] })] }, { status: 400 });
+  await tell('please do your best with my little thing'); await page.locator('.vs-ai-review').waitFor(); await press('ok');
+  await last.getByText('Your credit is used up.').waitFor();
+  assert.notEqual(await size(), size0);
+  await page.locator('.vs-ai-quick button', { hasText: 'Undo' }).click(); await last.getByText('Put the last settings back.').waitFor();
+  assert.deepEqual([await size(), await job('S.cfg.print.wall_loops')], [size0, walls], 'one Undo for all that was done, also when it ended in an error');
+  replies.push({ stop_reason: 'tool_use', content: [use('c', 'model_action', { type: 'rotate' }), use('d', 'model_action', { type: 'delete' }), use('e', 'propose_changes', { changes: [{ key: 'machine_start_gcode', value: 'M104 S400', why: '' }] })] }, words('Sorry.'));
+  await tell('please do your worst with my little thing'); await last.getByText('Sorry.').waitFor();
+  assert.deepEqual(sent.at(-1).messages.at(-1).content.map((c) => /missing|Unknown|not open/.test(c.content)), [true, true, true]);
+  assert.equal(await job('S.objects.length'), 1);
+  assert.ok(!sent.some((body) => JSON.stringify(body).includes('sk-test')));
+  await page.locator('.vs-ai-sign').click(); await press('yes'); await page.getByText('Signed out.').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('vs.claudeKey')), '""');
+  await page.locator('.vs-ai-close').click();
+  step('assistant with a connection: key, one Undo, refused actions, errors');
+
   const [file] = await Promise.all([page.waitForEvent('download'), run('file.save')]);
   assert.equal(file.suggestedFilename(), 'tiny.3mf');
   await page.waitForFunction(() => !window.verslicer.state.project.dirty);

@@ -2,7 +2,7 @@
 import { t, tr } from '../i18n.js';
 
 const num = (v) => Number.parseFloat(String(v)) || 0;
-const on = (v) => v === true || /^(1|true)$/.test(String(v)) || (Number.isNaN(Number.parseFloat(String(v))) && !/^(false|no_?.*|none)$/i.test(String(v)));
+const on = (v) => /^(1|true|on|yes)$/i.test(String(v));
 
 /** rows: [{ key, from, to }] */
 export function expectedEffects(rows) {
@@ -25,12 +25,12 @@ export function expectedEffects(rows) {
 /** One sentence per kind of change that was made, as the desktop's assistant sums them up (summarize_applied_changes). */
 export function summary(rows, actions = []) {
   const lines = new Set();
-  for (const { key, to } of rows) {
+  for (const { key, from, to } of rows) {
     if (/brim/.test(key)) lines.add(String(to) === 'no_brim' || (key === 'brim_width' && !num(to)) ? tr('Turned brim off.') : tr('Enabled brim — extra plastic around the bottom for better adhesion.'));
-    else if (key === 'enable_support') lines.add(on(to) ? tr('Enabled tree supports for overhanging parts.') : tr('Print settings updated.'));
+    else if (key === 'enable_support') lines.add(on(to) && !rows.some((r) => r.key === 'support_type' && /^normal/.test(r.to)) ? tr('Enabled tree supports for overhanging parts.') : tr('Print settings updated.'));
     else if (key === 'support_type') continue;
     else if (/speed|acceleration/.test(key)) lines.add(tr('Adjusted print speed.'));
-    else if (/sparse_infill|wall_loops|shell_layers/.test(key)) lines.add(tr('Adjusted infill and walls to make the part stronger.'));
+    else if (/sparse_infill|wall_loops|shell_layers/.test(key)) lines.add(num(to) > num(from) ? tr('Adjusted infill and walls to make the part stronger.') : tr('Print settings updated.'));
     else if (/layer_height|layer_print_height/.test(key)) lines.add(tr('Adjusted layer height.'));
     else if (/temp/.test(key)) lines.add(tr('Adjusted print temperature.'));
     else lines.add(tr('Print settings updated.'));

@@ -6,14 +6,14 @@ import { boxOf, everything, place, select } from './actions.js';
 import { emit, question } from './bus.js';
 import { about3mf } from './archive.js';
 import { EngineError, dataUrl, engine } from './engine.js';
-import { clean } from './history.js';
+import { clean, place as step } from './history.js';
 import { change, friendly, inTurn, isDead, readConfig, readPresets } from './queue.js';
 import { pref } from './prefs.js';
 import { loadVendor, syncPrinter, syncSlot } from './presets.js';
 import { applyPurpose, forgetPurpose } from './purpose.js';
 import { remember } from './recent.js';
 import { scene } from './scene.js';
-import { forgetSession, saveSoon } from './session.js';
+import { forgetSession, saveNow, saveSoon } from './session.js';
 import { result, sendThumbnail } from './slicing.js';
 
 export const KINDS = /\.(stl|3mf|step|stp|obj|amf|drc|svg)$/i;
@@ -41,15 +41,18 @@ export async function addFiles(files) {
   for (const f of list) if (KINDS.test(f.name)) good.push(f); else say('error', t('badFile', { n: f.name }));
   if (!good.length) return;
   S.pending = [...(S.pending ?? []), ...good];
-  if (!S.project.name || !hasModel()) S.project.name = good[0].name;
+  if (!S.project.name || !S.objects.length) S.project.name = good[0].name;
   emit('state');
   if (S.printerReady) await openPending();
-  else if (!S.printer) emit('needPrinter');
+  else if (!S.printer || (S.engineReady && !S.working)) emit('needPrinter'); // also when the last one could not be loaded
 }
-export async function openPending() {
-  if (S.wantRecent) return; // openRecent() does it afterwards
-  while (S.printerReady && S.pending?.length) await openFile(S.pending.shift());
+let opening = null;
+/** One after the other, also when more come meanwhile: each has to find room beside those before it. */
+export function openPending() {
+  if (opening || S.wantRecent || !S.printerReady || !S.pending?.length) return opening; // a kept job goes first
+  return (opening = (async () => { try { while (S.printerReady && S.pending?.length) await openFile(S.pending.shift()); } finally { opening = null; } })());
 }
+const BIG = 20e6; // bytes
 /** What the engine and the STEP reader say when there is no model in a file. */
 const NOTHING = /^(Loading of a model file failed|no_model_in_file|The supplied file couldn't be read)/;
 async function openFile(file) {
@@ -57,21 +60,23 @@ async function openFile(file) {
   reading(true);
   let bytes, project = false, facts = null;
   try { bytes = await file.arrayBuffer(); if (/\.3mf$/i.test(file.name)) facts = await about3mf(bytes); } catch (e) { reading(false); say('error', t('brokenFile', { n: file.name, e: e.message })); return; }
-  if (facts && !file.sample) {
+  if (facts && !facts.broken && !file.sample) {
     reading(false);
     // 'project', 'models' or 'cancel'. The second question is for files without settings: only the dialog of the new page answers it.
     file.as ??= await question(facts.config ? 'openProject' : 'openForeign', { name: file.name }, 'models');
-    if (file.as === 'cancel') { if (!hasModel()) S.project.name = ''; emit('state'); return; }
+    if (file.as === 'cancel') { if (!S.objects.length) S.project.name = ''; emit('state'); return; }
     if (file.as === 'project') await question('opening', { file, facts });
     project = file.as === 'project' && Boolean(facts.config) && facts.from !== 'prusa';
     reading(true);
   }
-  if (file.as === 'project' && !project) await newProject(); // "Open" of a file that is no project of ours: its models alone
-  const first = !hasModel();
+  if (bytes.byteLength > BIG) await saveNow(); // when the memory is not enough, the new engine must have all that was there
+  if (file.as === 'project' && !project && !facts?.broken) await newProject(); // "Open" of a file that is no project of ours: its models alone
+  const first = !hasModel(), empty = !S.objects.length;
   const old = new Set(S.objects.map((o) => o.id));
   let left = 0, note = '', problem = null;
   const ok = await change(project ? 'Load Project' : 'Import Object', async () => {
     try {
+      if (facts?.broken) throw new EngineError('Loading of a model file failed.'); // the engine would stop at it
       const got = /\.(step|stp)$/i.test(file.name) ? await loadStep(file.name, bytes) : await loadModel(file.name, bytes, project);
       note = got.note ?? '';
       if (!/\.(3mf|amf)$/i.test(file.name)) await nameAfter(file.name, got.ids);
@@ -81,13 +86,14 @@ async function openFile(file) {
       if (isDead(e)) throw e;
       problem = e; // told below, in a box as on the desktop; here everything goes back quietly
       await engine.call('undo'); await engine.call('drop_redo');
+      S.es.redo = 0;
       if (project) { await readConfig(); syncPrinter(); syncSlot(); }
       throw new EngineError('canceled', 'canceled');
     }
-  }, { plates: facts ? 'all' : 'current' }); // only a 3MF can bring settings and plates
+  }, { risky: true, plates: facts ? 'all' : 'current' }); // only a 3MF can bring settings and plates
   reading(false);
   if (ok) {
-    if (first || project) S.project.name = file.name;
+    if (empty || project) S.project.name = file.name;
     if (project) { S.results = {}; S.project.handle = await handleOf(file); clean(); remember({ name: file.name, bytes, handle: S.project.handle }); }
     emit('goto', { tab: 'prepare' });
     if (first) scene.fit();
@@ -96,7 +102,7 @@ async function openFile(file) {
     if (left) note = t('leftAside', { n: left });
     if (note) say('info', note);
     else if (box && !project && !file.sized && /\.(stl|obj)$/i.test(file.name) && Math.max(...box.max.map((m, i) => m - box.min[i])) < 5) emit('tooSmall', { added });
-  } else if (!hasModel()) S.project.name = '';
+  } else if (!S.objects.length) S.project.name = '';
   emit('state');
   if (problem && !await question('importFailed', { error: friendly(problem), empty: NOTHING.test(problem.message) })) say('error', friendly(problem));
 
@@ -228,7 +234,8 @@ export async function saveProject({ as = false } = {}) {
     if (!handle && canWrite()) handle = await chooseFile();
   } catch (e) { if (e.name === 'AbortError') return false; handle = null; }
   try {
-    const bytes = await inTurn(async () => { await sendThumbnail(); return engine.send('exportFile', { command: 'export_3mf', path: '/work/out.3mf', args: { gcode: false } }); });
+    let now;
+    const bytes = await inTurn(async () => { now = step(); await sendThumbnail(); return engine.send('exportFile', { command: 'export_3mf', path: '/work/out.3mf', args: { gcode: false } }); });
     if (handle) {
       try { const out = await handle.createWritable(); await out.write(bytes); await out.close(); } catch (e) {
         console.warn(e);
@@ -237,7 +244,7 @@ export async function saveProject({ as = false } = {}) {
       }
     } else download(bytes, `${baseName()}.3mf`, 'model/3mf');
     S.project.name = handle?.name ?? `${baseName()}.3mf`; S.project.handle = handle;
-    clean();
+    clean(now);
     saveSoon(); // the kept job is no longer one to ask about
     remember({ name: S.project.name, bytes, handle });
     say('regular', t('saved'));

@@ -4,7 +4,9 @@ import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { emit, on } from './bus.js';
 import { engine } from './engine.js';
-import { change, queued, readObjects } from './queue.js';
+import { touched } from './history.js';
+import { afterOthers, change, queued, readObjects } from './queue.js';
+import { saveSoon } from './session.js';
 import { dropResult } from './slicing.js';
 
 export const MAX_PLATES = 36;
@@ -32,7 +34,7 @@ export async function removePlate(plate = S.plate) {
   }, { config: false, plates: [] });
   return ok;
 }
-export const renamePlate = (plate, name) => queued(async () => { await engine.call('rename_plate', { plate, name }); await readObjects(); emit('job', { what: ['plates'], plates: [] }); return true; });
+export const renamePlate = (plate, name) => queued(async () => { await engine.call('rename_plate', { plate, name }); await readObjects(); touched(); saveSoon(); emit('job', { what: ['plates'], plates: [] }); return true; });
 
 // ---- lock ---------------------------------------------------------------------------------------
 
@@ -41,8 +43,11 @@ export const isLocked = (plate = S.plate) => locked.has(plate);
 /** A locked plate is left alone by arranging and orienting. */
 export function lockPlate(plate = S.plate, lock = !isLocked(plate)) {
   if (lock) locked.add(plate); else locked.delete(plate);
+  saveSoon();
   emit('job', { what: ['plates'], plates: [] });
 }
+export const lockedPlates = () => [...locked];
+export const lockPlates = (plates) => { locked = new Set(plates); };
 on('opened', ({ project }) => { if (project) locked = new Set(); }); // another job
 
 // ---- order --------------------------------------------------------------------------------------
@@ -104,9 +109,11 @@ export function dropCopies(name, items) {
 }
 
 /** One more copy beside a copy: a twentieth of the plate to the right and up (04 §3.2). Answers its place, { object, instance }, or false. */
-export async function addCopy({ object, instance }) {
-  const b = span(S.es.printer.area), by = 0.05 * Math.max(b.x1 - b.x0, b.y1 - b.y0), from = S.objects.find((o) => o.id === object)?.instances.find((i) => i.id === instance);
+export const addCopy = ({ object, instance }) => afterOthers(async () => {
+  const b = span(S.es.printer.area), step = 0.05 * Math.max(b.x1 - b.x0, b.y1 - b.y0), all = S.objects.find((o) => o.id === object)?.instances ?? [], from = all.find((i) => i.id === instance);
   if (!from) return false;
+  let by = step; // further, where the copy of the click before stands already
+  while (all.some((i) => i.plate === from.plate && Math.hypot(i.matrix[12] - from.matrix[12] - by, i.matrix[13] - from.matrix[13] - by) < 0.01)) by += step;
   let made = 0;
   const ok = await change('Increase Instances', async () => {
     [made] = (await engine.call('duplicate', { object, instance, count: 1 })).added;
@@ -114,7 +121,7 @@ export async function addCopy({ object, instance }) {
     await engine.call('transform', { object, instance: made, matrix, drop: false });
   }, { config: false, plates: [from.plate] });
   return ok && { object, instance: made };
-}
+});
 
 // ---- arrange, orient -------------------------------------------------------------------------------
 

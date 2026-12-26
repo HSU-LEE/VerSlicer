@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {} };
-const { fits, read, rows } = await import('../../src/objects/tree.js'), { matches, paths } = await import('../../src/objects/search.js'), { TABS } = await import('../../src/pages/preferences.js'), { DEFAULTS } = await import('../../src/core/prefs.js');
+const { fits, homeOf, read, rows } = await import('../../src/objects/tree.js'), { forPart } = await import('../../src/objects/menus.js'), { S } = await import('../../src/state.js'), { matches, paths } = await import('../../src/objects/search.js'), { TABS } = await import('../../src/pages/preferences.js'), { DEFAULTS } = await import('../../src/core/prefs.js');
 const volume = (id, type = 'part') => ({ id, name: `v${id}`, type, extruder: 0, painted: {}, config: {} }), copy = (id, plate = 0) => ({ id, plate, printable: true });
 
 test('the list: plates, objects, parts in the order of their kind, instances, what stands outside', () => {
@@ -13,6 +13,19 @@ test('the list: plates, objects, parts in the order of their kind, instances, wh
   assert.deepEqual(list[1].children[0].children[3].children.map((n) => n.label), ['Instance 1', 'Instance 2']);
   assert.deepEqual([read('p:1').plate, read('v:2:21').volume, read('i:2:201').instance, read('o:3').object], [1, 21, 201, 3]);
   assert.deepEqual(paths(list).map((r) => r.text).slice(0, 4), ['Plate 1', 'Plate 1:one.stl', 'Plate 2 (Lid)', 'Plate 2 (Lid):two']);
+});
+test('a model that does not stand on its plate completely is listed outside', () => {
+  const at = (x, y, z = 10) => ({ id: 1, plate: 0, min: [x, y, 0], max: [x + 20, y + 20, z] }), es = S.es;
+  S.es = { printer: { area: [[0, 0], [256, 0], [256, 256], [0, 256]], excluded: [[0, 0], [18, 0], [18, 28], [0, 28]], height: 250 } };
+  assert.deepEqual([at(100, 100), at(300, 100), at(250, 100), at(10, 10), at(18, 10), at(100, 100, 251)].map(homeOf), [0, -1, -1, -1, 0, -1]);
+  const list = rows([{ id: 1, name: 'a', volumes: [volume(10)], instances: [at(300, 0)] }], ['']);
+  assert.deepEqual(list.map((n) => n.children.length), [0, 1]);
+  S.es = es;
+});
+test('settings pasted on a part make it print as the copied one', () => {
+  const keys = new Set(['wall_loops', 'sparse_infill_density', 'ironing_type']), preset = { wall_loops: '2', sparse_infill_density: '15%', ironing_type: 'no ironing', enable_support: '0' };
+  assert.deepEqual(forPart({ enable_support: '1', wall_loops: '3' }, {}, preset, keys), { wall_loops: '3' }, 'nothing that only an object can have');
+  assert.deepEqual(forPart({ wall_loops: '3', sparse_infill_density: '15%' }, { wall_loops: '3', ironing_type: 'top' }, preset, keys), { ironing_type: 'no ironing' }, 'what holds already is not repeated, what the other object had not goes back');
 });
 test('what can be chosen together', () => {
   assert.deepEqual(fits(['o:1', 'o:2', 'v:2:21']), ['o:1', 'o:2'], 'no part among objects');

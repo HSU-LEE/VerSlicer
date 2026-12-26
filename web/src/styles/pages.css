@@ -24,6 +24,7 @@
 .vs-page-card > span:last-child > span { display: block; }
 .vs-page-card:hover { border-color: var(--vs-brand); background: var(--vs-bg-focus); }
 :root[data-theme="dark"] .vs-page-card:hover { background: var(--vs-bg-selected); }
+:is(.vs-page-card, .vs-page-file):disabled { opacity: .5; pointer-events: none; }
 .vs-page-soft { color: var(--vs-page-soft); }
 .vs-page-board h2 { margin-top: 39px; padding: 6px 0; font-weight: 700; line-height: 30px; }
 .vs-page-files { display: flex; flex-wrap: wrap; }
@@ -175,7 +176,7 @@
   .vs-page-home { display: block; overflow: hidden auto; }
   .vs-page-home > aside { display: none; }
   .vs-page-board { padding: 16px 16px 24px; overflow: visible; }
-  .vs-page-cards { height: auto; gap: 12px; }
+  .vs-page-cards { height: auto; gap: 12px; align-items: stretch; }
   .vs-page-card { flex: 1 1 0; flex-direction: column; align-items: flex-start; box-sizing: border-box; width: auto; min-width: 0; height: auto; padding: 10px 12px 14px; gap: 4px; }
   .vs-page-card .vs-page-svg { margin-left: -8px; }
   .vs-page-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
@@ -209,10 +210,17 @@
 .vs-page-prefs .vs-line { margin-bottom: 8px; }
 .vs-page-pref { display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: center; gap: 5px; min-height: 26px; margin: 0 0 4px 10px; font: var(--vs-body-14); color: var(--vs-text-label); }
 .vs-page-prefvalue { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vs-page-pref.vs-off :is(button, input) { pointer-events: none; } /* a tap reaches the row, which says why */
 .vs-page-pref.vs-off > .vs-page-prefname { color: var(--vs-text-disabled, #909090); }
 .vs-page-prefs .vs-page-note { margin: 16px 10px; color: var(--vs-text); }
-@media (max-width: 759px), (max-height: 489px) {
-  .vs-page-preftabs { overflow-x: auto; }
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  .vs-page-preftabs .vs-tabs { height: 44px; }
+  .vs-page-preftabs .vs-tab { height: 43px; min-width: 44px; }
+  .vs-page-pref .vs-input { height: 40px; }
+  .vs-page-pref .vs-combo { width: 176px !important; } /* the longest entry */
+  .vs-page-pref .vs-button { height: 40px; }
+  .vs-page-pref .vs-check { margin: -13px; padding: 13px; }
+  :is(.vs-page-device, .vs-page-home) .vs-button-window { height: 36px; border-radius: 18px; }
   .vs-page-pref { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; margin-left: 0; }
 }
 .vs-page-preftabs .vs-tabs { justify-content: flex-start; gap: 14px; }

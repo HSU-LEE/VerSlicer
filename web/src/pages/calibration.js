@@ -2,7 +2,7 @@
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { on } from '../core/bus.js';
-import { button, el, icon, link, tooltip } from '../ui/index.js';
+import { button, el, icon, link, showTooltip, tooltip } from '../ui/index.js';
 import { sideColumn } from './device.js';
 import { show as explain } from './limits.js';
 import { AUTO_FLOW, FLOW_DYNAMICS } from './texts.js';
@@ -15,7 +15,7 @@ const page = (title, wiki, ...content) => [el('header', {}, el('h2', {}, title),
 const actions = (...labels) => el('div', { class: 'vs-page-actions' }, labels.map((label) => button({ label, onClick: why })));
 
 function dynamics() {
-  const help = el('button', { type: 'button', class: 'vs-page-help', 'aria-label': tr('How to use calibration result?') }, icon('cali_page_caption_help', 24));
+  const help = el('button', { type: 'button', class: 'vs-page-help', 'aria-label': tr('How to use calibration result?'), onclick: () => showTooltip(help) }, icon('cali_page_caption_help', 24));
   tooltip(help, () => el('img', { src: `data/images/${DIAGRAM}`, alt: '', height: 206 }), { delay: 0 });
   return page(tr('Flow Dynamics Calibration'), 'pa',
     block(tr('When do you need Flow Dynamics Calibration'), tr('We now have added the auto-calibration for different filaments, which is fully automated and the result will be saved into the printer for future use. You only need to do the calibration in the following limited cases:\n1. If you introduce a new filament of different brands/models or the filament is damp;\n2. If the nozzle is worn out or replaced with a new one;\n3. If the max volumetric speed or print temperature is changed in the filament setting.')),

@@ -81,3 +81,20 @@ test('the texts put together are in the catalogue', () => {
   assert.ok(texts.length >= 7, texts.length);
   assert.deepEqual(texts.filter((s) => !known.has(s)), []);
 });
+
+test('several changes of a preset arrive together, and only the entries they name change', async () => {
+  const { ready } = await import('./fake-engine.mjs'), { applyChanges, setExtruders } = await import('../../src/core/config-checks.js'), was = { ...S.defs };
+  const { engine } = await ready(), sent = [], call = engine.call.bind(engine);
+  Object.assign(S.defs, was);
+  engine.call = async (name, args) => { if (name === 'set_options') { sent.push(args.values); return { printer: { max_filaments: 16 }, filaments: ['a', 'b'] }; } return call(name, args); };
+  const printer = () => { S.cfg.printer = { nozzle_diameter: ['0.4', '0.4'], wipe: ['1', '1'], use_firmware_retraction: '0', retract_before_wipe: ['70%', '80%'], single_extruder_multi_material: '0', deretraction_speed: ['30', '40'] }; };
+  const { yes } = question('use_firmware_retraction', { ...S.cfg.printer, use_firmware_retraction: '1', wipe: ['1', '1'] }, '0', new Set(), { ...more, tab: 'printer' });
+  printer();
+  await applyChanges([{ scope: 'printer', key: 'use_firmware_retraction', to: '1' }, ...yes]);
+  printer();
+  await applyChanges([{ scope: 'printer', key: 'retract_before_wipe', to: 60, index: 1 }]);
+  printer();
+  await setExtruders(3);
+  assert.deepEqual(sent.slice(0, 2), [{ use_firmware_retraction: '1', wipe: ['0', '0'] }, { retract_before_wipe: ['70%', '60%'] }]);
+  assert.deepEqual([sent[2].deretraction_speed, sent[2].wipe], [['30', '40', '30'], ['1', '1', '1']], 'a new extruder is like the first');
+});

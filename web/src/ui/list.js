@@ -72,7 +72,7 @@ export function dropDown({ items, value, anchor, right, at, label = '', iconSize
     if (moves[e.key]) { const n = moves[e.key](); if (n >= 0) go(n, { reveal: true }); return true; }
     if (e.key === 'ArrowRight' && items[active]?.items) { choose(active); return true; }
     if (e.key === 'ArrowLeft' && right) { handle.close(); return true; }
-    if (e.key === 'Enter' || (e.key === ' ' && !typed && !search)) { choose(active); return true; }
+    if (e.key === 'Enter' || (e.key === ' ' && !typed && !(search && Date.now() - searchAt < 800))) { choose(active); return true; }
     if (e.key === 'Tab') { handle.close(); return false; }
     if (!typed && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       search = Date.now() - searchAt < 800 ? search + e.key : e.key; searchAt = Date.now();
@@ -88,6 +88,11 @@ export function dropDown({ items, value, anchor, right, at, label = '', iconSize
     const field = el('input', { class: 'vs-list-search', type: 'search', placeholder: tr('Search'), 'aria-label': tr('Search'), oninput: () => {
       const q = field.value.trim().toLowerCase();
       items.forEach((i, n) => { const row = rows[n]; if (row) row.hidden = Boolean(q) && !(i.label ?? '').toLowerCase().includes(q) && !i.items?.some((s) => s.label?.toLowerCase().includes(q)); });
+    }, onkeydown: (e) => {
+      if (!/^(Enter|ArrowDown|ArrowUp)$/.test(e.key) || e.isComposing) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Enter' && !(rows[active] && !rows[active].hidden)) go(step(-1, 1)); // the first one found
+      key(e);
     } });
     box.prepend(field);
   }

@@ -35,6 +35,8 @@ test('a 3MF tells who wrote it', async () => {
   assert.deepEqual(await of([['Application', 'PrusaSlicer-2.9.0']]), ['prusa', '']);
   assert.deepEqual(await of([['Application', 'Some CAD']]), ['other', '']);
   assert.equal((await about3mf(new Uint8Array(10))).from, 'other');
+  const whole = file([['Verslicer', '3.2.2']], {});
+  assert.deepEqual([(await about3mf(whole)).broken, (await about3mf(whole.slice(0, -30))).broken], [undefined, true], 'a download that broke off');
 });
 test('the messages of the desktop', () => {
   const say = (facts, known) => openingMessage({ version: '', config: null, ...facts }, ours, known)?.text[0] ?? null;

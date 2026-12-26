@@ -109,10 +109,11 @@ export default gizmo({
   refresh() { const kind = now?.kind, coords = frame.coords; measure(); if (host && (kind !== now.kind || coords !== frame.coords)) fill(); else numbers(); },
   leave() { hint(null); tell(''); if (drag) endPreview(true); dispose(layer); host?.querySelector('.vs-im-help')?.close(); layer = host = ui = now = drag = over = null; handles = []; },
   panel(h) { host = h; fill(); },
-  pointer(type, event) {
+  pointer(type, event, hit, handle = null) {
     if (type === 'down') {
-      const id = event.button ? null : grab(event, handles);
-      if (id === null || S.working) return false;
+      const id = handle ?? (event.button ? null : grab(event, handles));
+      if (id === null || !handles.length) return false;
+      if (S.working) return { wait: id };
       drag = { id, ctrl: event.ctrlKey || event.metaKey, start: at3(id), from: 0, by: 1 };
       const r = ratio(ray(spot(event)), drag);
       if (r) drag.from = (r - 1) * drag.start.distanceTo(drag.ctrl && id < 6 ? at3(ACROSS[id]) : box.center.clone().addScaledVector(box.axes[2], -size[2] / 2));

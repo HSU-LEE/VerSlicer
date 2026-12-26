@@ -3,6 +3,7 @@
 // Only words and values: settings/commit.js shows the dialogs.
 import { S, first } from '../state.js';
 import { tr } from '../i18n.js';
+import { staleAll } from './actions.js';
 import { engine } from './engine.js';
 import { ask, change } from './queue.js';
 import { PLATE_KEYS, context, isOn } from './config-rules.js';
@@ -80,7 +81,7 @@ const CHECKS = [
   { id: 'nozzle_first', on: ['nozzle_temperature_initial_layer'], ask: outOfRange('nozzle_temperature_initial_layer') },
   { id: 'chamber', on: ['chamber_temperature', 'chamber_temperatures'], ask: ({ c, v, key }) => { const max = MATERIALS[v('filament_type')]?.[2]; return max && isOn(c.P('support_chamber_temp_control')) && num(v(key)) > max && { text: fill(tr("Current chamber temperature is higher than the material's safe temperature, this may result in material softening and clogging. The maximum safe temperature for the material is %d"), max) }; } },
   { id: 'flow', on: ['filament_max_volumetric_speed'], ask: ({ v }) => num(v('filament_max_volumetric_speed')) < 0.5 && { text: tr('Too small max volumetric speed.\nReset to 0.5.'), ok: [set('filament_max_volumetric_speed', '0.5', 'filament')] } },
-  { id: 'firmware_wipe', on: ['use_firmware_retraction', 'wipe'], ask: ({ v }) => isOn(v('use_firmware_retraction')) && isOn(v('wipe')) && { title: tr('Firmware Retraction'), text: tr('The Wipe option is not available when using the Firmware Retraction mode.\n\nShall I disable it in order to enable Firmware Retraction?'), buttons: yesNo, yes: [set('wipe', '0', 'printer')], no: [set('use_firmware_retraction', '0', 'printer')] } },
+  { id: 'firmware_wipe', on: ['use_firmware_retraction', 'wipe'], ask: ({ v }) => isOn(v('use_firmware_retraction')) && isOn(v('wipe')) && { title: tr('Firmware Retraction'), text: tr('The Wipe option is not available when using the Firmware Retraction mode.\n\nShall I disable it in order to enable Firmware Retraction?'), buttons: yesNo, yes: [{ ...set('wipe', '0', 'printer'), all: true }], no: [set('use_firmware_retraction', '0', 'printer')] } },
   { id: 'nozzles_equal', on: ['nozzle_diameter'], ask: ({ c, now }) => c.nozzles > 1 && isOn(c.P('single_extruder_multi_material')) && c.list('nozzle_diameter').some((d) => num(d) !== num(now)) && { title: tr('Nozzle diameter'), text: tr('This is a single extruder multi-material printer, diameters of all extruders will be set to the new value. Do you want to proceed?'), buttons: yesNo, yes: [{ ...set('nozzle_diameter', now, 'printer'), all: true }], no: [set('nozzle_diameter', String(c.list('nozzle_diameter').find((d) => num(d) !== num(now))), 'printer')] } },
 
   // update_print_fff_config(): looked at after every change of a process, object or part
@@ -196,26 +197,29 @@ const isList = (key) => /s$/.test(S.defs[key]?.type ?? '') && !/^points$/.test(S
 const wire = (key, to) => { const s = to === true ? '1' : to === false ? '0' : String(to); return /^percent/.test(S.defs[key]?.type ?? '') && s !== 'nil' && s !== '' && !s.endsWith('%') ? `${s}%` : s; };
 /** Changes of the edited presets, one step together. [{ scope, key, to, index, all }] index: the entry of a list (nozzle, variant); to may be a whole list. */
 export const applyChanges = (changes) => change('Change settings', async () => {
+  // Those of one preset go together: the engine refuses what does not fit in between, firmware retraction while Wipe is still on.
+  const values = {};
   for (const { scope, key, to, index = 0, all } of changes) {
-    const now = S.cfg[scope]?.[key], list = isList(key), value = Array.isArray(to) ? to.map(String) : list && all ? [now].flat().map(() => wire(key, to)) : wire(key, to);
-    await engine.call('set_options', { scope, values: { [key]: value }, force: true, ...(list && !Array.isArray(value) && { index }) });
+    const own = (values[scope] ??= {}), now = [own[key] ?? S.cfg[scope]?.[key] ?? []].flat();
+    own[key] = Array.isArray(to) ? to.map(String) : !isList(key) ? wire(key, to) : Array.from({ length: Math.max(now.length, index + 1) }, (_, i) => (all || i === index ? wire(key, to) : now[i] ?? now[0]));
   }
+  for (const [scope, own] of Object.entries(values)) await engine.call('set_options', { scope, values: own, force: true });
 }, { objects: false });
 /** Values a printer has once per extruder. Lists of the same length that are none: limits of the axes (normal and silent mode), areas. */
 const PER_EXTRUDER = (key) => Array.isArray(S.cfg.printer[key]) && !/^(machine_m|printable_area$|bed_exclude_area$|head_wrap|wrapping_|default_filament_profile$|upward_)/.test(key);
-/** Another number of extruders, with the usual values for the new ones, and as many filaments (Preset::set_num_extruders).
+/** Another number of extruders, the new ones like the first (ConfigOptionVector::resize), and as many filaments (Preset::set_num_extruders).
  *  changes: others of the printer made in the same step */
 export const setExtruders = (count, changes = []) => change('Change settings', async () => {
   const now = S.cfg.printer, before = now.nozzle_diameter.length, values = Object.fromEntries(changes.map((c) => [c.key, wire(c.key, c.to)]));
-  if (count !== before) for (const key of Object.keys(now)) if (PER_EXTRUDER(key) && now[key].length === before) values[key] = Array.from({ length: count }, (_, i) => String(key === 'printer_extruder_id' ? i + 1 : now[key][i] ?? [S.defs[key]?.default ?? now[key][0]].flat()[0]));
+  if (count !== before) for (const key of Object.keys(now)) if (PER_EXTRUDER(key) && now[key].length === before) values[key] = Array.from({ length: count }, (_, i) => String(key === 'printer_extruder_id' ? i + 1 : now[key][i] ?? now[key][0]));
   const { printer, filaments } = await engine.call('set_options', { scope: 'printer', values, force: true }), semm = isOn(values.single_extruder_multi_material ?? now.single_extruder_multi_material), wanted = semm ? Math.min(filaments.length, printer.max_filaments) : count;
   if (wanted !== filaments.length) { await engine.call('set_filament_count', { count: wanted }); S.slot = Math.min(S.slot, wanted - 1); }
 });
 /** Settings of objects or parts: targets [{ object, volume }], values { key: text or null: as in the level above }. */
-export const applyToTargets = (targets, values) => change(`Change Option ${Object.keys(values)[0]}`, async () => {
+export const applyToTargets = (targets, values) => change(`Change Option ${Object.keys(values)[0]}`, async (now) => {
   const wired = Object.fromEntries(Object.entries(values).map(([key, to]) => [key, to === null ? null : wire(key, to)]));
-  for (const { object, volume } of targets) await engine.call('set_object_options', { object, ...(volume ? { volume } : {}), values: wired });
-}, { config: false });
+  for (const { object, volume } of targets) await engine.call('set_object_options', { object: now(object), ...(volume ? { volume: now(volume) } : {}), values: wired });
+}, staleAll(targets.map((t) => t.object)));
 /** Puts entries of lists back, the others stay. Plain values go through resetOptions(). */
 export const resetEntry = (scope, key, index) => applyChanges([{ scope, key, to: String([S.base[scope][key]].flat()[index] ?? ''), index }]);
 /** The values the "Default" of a tooltip means: those of the preset this one comes from. Rejects with busy while it slices. */

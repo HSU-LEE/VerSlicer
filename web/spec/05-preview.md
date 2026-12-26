@@ -13,7 +13,7 @@ All sizes are CSS px at 100 % (the desktop multiplies by the Retina factor). **E
 - Default ImGui spacing where nothing else is said: item spacing 8×4, frame padding 4×3, table cell padding 4×2.
 - Legend, G-code window and position window are **dark in both themes**: background `#1A1A1A` at 80 %, radius 8, no border, white text. Only the sliders, their menus and dialogs, the plate list and the canvas background change with the theme.
 - Brand orange `#FF8F4A`. A few places in this fork still use the old teal `#009687`; they are marked "teal". An identical copy must keep them.
-- Canvas background: light `#E7E7E7`, dark `#54545A`; red `#C0310A` when the sliced toolpath leaves the plate (CNV:98-101, 7592-7618).
+- Canvas background: light `#E7E7E7`, dark `#54545A`. It never turns red: the program has a red `#C0310A` for paths that leave the plate (CNV:98-101, 7592-7618), but nothing calls `enable_dynamic_background()`.
 
 ### Layout (CNV:7856, GCV:1506-1574)
 

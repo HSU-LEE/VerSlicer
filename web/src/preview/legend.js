@@ -5,8 +5,8 @@ import { run } from '../core/actions-registry.js';
 import { pref } from '../core/prefs.js';
 import { t, tr } from '../i18n.js';
 import { el, icon, narrow, popup, setIcon } from '../ui/index.js';
-import { OPTIONS, TYPES, shortTime, typeOf } from './data.js';
-import { fold, now, setType, toggle } from './current.js';
+import { OPTIONS, TYPES, shortTime, typeOf, usageOf } from './data.js';
+import { fold, now, setType, toggle, toView } from './current.js';
 
 const P = S.preview, bold = (text, attributes = {}) => el('b', attributes, text);
 let box, bar, body, foldButton, combo;
@@ -17,6 +17,8 @@ const metres = (m) => (inches() ? m * 1000 / 25.4 : m).toFixed(2), grams = (g) =
 const units = () => (inches() ? ['in', 'oz'] : ['m', 'g']);
 /** 1.22 m   3.70 g, on one line or two. */
 export const amount = ([m, g], glue) => { const [l, w] = units(); return `${metres(m)} ${l}${glue}${grams(g)} ${w}`; };
+
+export const cost = (...summaries) => summaries.reduce((n, s) => n + s.cost, 0).toFixed(2);
 
 /** A line "Cost: 0.29", and a heading with a rule under it. */
 export const line = (...cells) => el('div', { class: 'vs-pv-line' }, cells.map((c) => el('span', {}, c)));
@@ -34,14 +36,14 @@ function lineTypes({ summary, roles, options }) {
     roles.map(([id, name, color]) => { const r = summary.roles.find((x) => x.role === id) ?? { time: 0, m: 0, g: 0 }; return eyeRow({ color, cells: [tr(name), time(r.time), part(r.time), `${metres(r.m)}${l}`, `${grams(r.g)}${w}`], on: !P.hidden.has(id), name: String(id), onClick: () => toggle('hidden', id) }); }),
     options.map((o) => optionRow(o, o.id === 'travel' ? [time(summary.types[8] ?? 0), part(summary.types[8] ?? 0)] : [])));
 }
-/** Model, Support, Flushed, Tower and Total per filament: also in "All Plates". */
-export function filamentTable(rows, sum, colors) {
+/** Model, Support, Flushed, Tower and Total per filament: also in "All Plates", there without the row with their sums. */
+export function filamentTable(rows, sum, colors, sums = rows.length > 1) {
   const columns = [['model', 'Model'], ['support', 'Support'], ['flush', 'Flushed'], ['tower', 'Tower']].filter(([k]) => k === 'model' || sum[k][0] > 0), many = columns.length > 1;
   if (many) columns.push(['total', 'Total']);
   const cells = (r) => columns.map(([k]) => el('span', {}, amount(r[k], many ? '\n' : '    ')));
   return el('div', { class: 'vs-pv-table vs-pv-filaments', style: { '--columns': String(columns.length) } }, el('div', { class: 'vs-pv-head' }, bold(tr('Filament')), columns.map(([, name]) => bold(tr(name)))),
     rows.map((r) => el('div', { class: 'vs-pv-row' }, el('i', { style: { background: hex(colors[r.extruder]) } }), el('span', {}, String(r.extruder + 1)), cells(r))),
-    rows.length > 1 && [el('hr'), el('div', { class: 'vs-pv-row vs-pv-sum' }, el('span', {}, tr('Total')), cells(sum))]);
+    sums && [el('hr'), el('div', { class: 'vs-pv-row vs-pv-sum' }, el('span', {}, tr('Total')), cells(sum))]);
 }
 const range = (id, paths) => [title(tr(typeOf(id).title)), el('div', { class: 'vs-pv-rows' }, (typeOf(id).gcode && !paths.gcode ? [] : paths.range(id, P).rows()).map(([v, color]) => el('div', { class: 'vs-pv-row' }, el('i', { style: { background: color } }), el('span', {}, v.toFixed(typeOf(id).digits)))))];
 
@@ -49,18 +51,18 @@ function times({ summary }, usage) {
   const types = P.type === 'FeatureType', rows = [], prepare = summary.prepare_time;
   if (types) {
     const rest = [0, 1].map((i) => usage.sum.total[i] - usage.sum.support[i] - usage.sum.flush[i] - usage.sum.tower[i]);
-    rows.push([tr('Total Filament'), amount(usage.sum.total, '\u2003')], [tr('Model Filament'), amount(rest, '\u2003')], [tr('Cost'), summary.cost.toFixed(2)]);
+    rows.push([tr('Total Filament'), amount(usage.sum.total, '\u2003')], [tr('Model Filament'), amount(rest, '\u2003')], [tr('Cost'), cost(summary)]);
   }
   if (prepare) rows.push([tr('Prepare time'), shortTime(prepare)]);
   rows.push([tr('Model printing time'), shortTime(summary.time - prepare)], [tr('Total time'), shortTime(summary.time)]);
   return [title(tr(types ? 'Total Estimation' : 'Time Estimation'), 'vs-pv-when'), el('div', { class: 'vs-pv-times' }, rows.map(([a, b]) => [el('span', {}, `${a}:`), el('span', {}, b.split('\u2003').map((x) => el('span', {}, x)))]))];
 }
 function content(paths) {
-  const { summary } = paths, usage = paths.usage(), options = title(tr('Options'), 'vs-pv-options');
+  const { summary } = paths, usage = usageOf(summary), options = title(tr('Options'), 'vs-pv-options');
   const out = [];
   if (P.type === 'FeatureType') out.push(lineTypes(paths));
-  else if (P.type === 'Summary') out.push(line(`${tr('Total')}:`, amount(usage.sum.total, ' / ')), line(`${tr('Cost')}:`, summary.cost.toFixed(2)), line(`${tr('Total time')}:`, shortTime(summary.time)));
-  else if (P.type === 'ColorPrint') out.push(filamentTable(usage.rows, usage.sum, paths.colors), line(`${tr('Filament change times')}:`, String(summary.filament_changes)), line(`${tr('Tool changes')}:`, String(summary.extruder_changes ?? 0)), line(`${tr('Cost')}:`, summary.cost.toFixed(2)));
+  else if (P.type === 'Summary') out.push(line(`${tr('Total')}:`, amount(usage.sum.total, ' / ')), line(`${tr('Cost')}:`, cost(summary)), line(`${tr('Total time')}:`, shortTime(summary.time)));
+  else if (P.type === 'ColorPrint') out.push(filamentTable(usage.rows, usage.sum, paths.colors), line(`${tr('Filament change times')}:`, String(summary.filament_changes)), line(`${tr('Tool changes')}:`, String(summary.extruder_changes)), line(`${tr('Cost')}:`, cost(summary)));
   else {
     out.push(range(P.type, paths));
     if (typeOf(P.type).speed) out.push(options, el('div', { class: 'vs-pv-rows' }, eyeRow({ cells: [tr('Travel')], on: P.options.has('travel'), name: 'travel', onClick: () => toggle('options', 'travel') })));
@@ -74,7 +76,7 @@ let list = null;
 /** The 16 view types: a list of its own, in the look of the window. */
 function openTypes() {
   if (list) { list.close(); return; }
-  const rows = TYPES.map((type) => el('div', { role: 'option', id: `vs-pv-type-${type.id}`, 'aria-selected': String(type.id === P.type), onclick: () => pick(type.id), onpointermove: () => mark(TYPES.indexOf(type)) }, tr(type.name)));
+  const rows = TYPES.map((type) => el('div', { role: 'option', id: `vs-pv-type-${type.id}`, 'aria-selected': String(type.id === P.type), onclick: () => { pick(type.id); toView(); }, onpointermove: () => mark(TYPES.indexOf(type)) }, tr(type.name)));
   let at = TYPES.findIndex((type) => type.id === P.type);
   const node = el('div', { class: 'vs-pv-list', role: 'listbox', tabindex: '-1', 'aria-label': t('pvType') }, rows);
   const mark = (k) => { at = (k + rows.length) % rows.length; rows.forEach((r, i) => r.classList.toggle('vs-pv-over', i === at)); combo.setAttribute('aria-activedescendant', rows[at].id); };
@@ -116,7 +118,7 @@ function draw() {
 }
 export function mount(host) {
   foldButton = el('button', { type: 'button', class: 'vs-pv-tool', onclick: () => fold() }, icon('im_fold', 16));
-  const code = el('button', { type: 'button', class: 'vs-pv-tool', 'aria-label': tr('G-code'), data: { action: 'view.gcode_window' }, onclick: () => run('view.gcode_window') }, icon('im_code', 16));
+  const code = el('button', { type: 'button', class: 'vs-pv-tool', 'aria-label': tr('G-code'), data: { action: 'view.gcode_window' }, onclick: () => { const covered = narrow() && !P.folded; if (covered) fold(true); if (!covered || !pref('show_gcode_window')) run('view.gcode_window'); } }, icon('im_code', 16));
   combo = el('button', { type: 'button', class: 'vs-pv-combo', role: 'combobox', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': t('pvType'), onclick: openTypes, onkeydown: (e) => { if (!list && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); openTypes(); } } }, el('span'));
   bar = el('div', { class: 'vs-pv-bar' }, foldButton, code, combo);
   body = el('div', { class: 'vs-pv-body' });

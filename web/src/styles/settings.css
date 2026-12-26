@@ -43,6 +43,11 @@
 a.vs-set-label { cursor: pointer; }
 a.vs-set-label:hover, a.vs-set-label:focus-visible { color: var(--vs-link); text-decoration: underline; text-underline-offset: 3px; -webkit-text-stroke: .35px currentColor; }
 .vs-set-lit { color: #FF8F4A !important; }
+/* "6000" beside "mm/s² 또는 %": the unit gives way, not the number. */
+@supports (field-sizing: content) {
+  :root:lang(ko) .vs-set-page .vs-input > input:not([role="spinbutton"]) { field-sizing: content; flex: 1 0 auto; width: auto; max-width: 100%; }
+  :root:lang(ko) .vs-set-page .vs-input > .vs-unit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 .vs-set-reset { width: 16px; height: 16px; visibility: hidden; }
 .vs-set-reset.vs-set-on { visibility: visible; }
 .vs-set-line:not(.vs-set-latin) > .vs-input, .vs-set-line:not(.vs-set-latin) .vs-set-cell > .vs-input, .vs-set-line:not(.vs-set-latin) > .vs-set-pair { margin-bottom: 1px; } /* 31 of the 32 px of a line; the last one is the gap */
@@ -220,7 +225,7 @@ a.vs-set-label:hover, a.vs-set-label:focus-visible { color: var(--vs-link); text
   .vs-dlg-bed .vs-dialog-body, .vs-dlg-ram .vs-dialog-body { height: auto !important; max-height: calc(100dvh - 110px); overflow: auto; }
   .vs-dlg-ram-side { flex-basis: auto; }
   .vs-dlg-changes-body { height: 40dvh; } .vs-dlg-changes-head, .vs-dlg-changes-row { grid-template-columns: minmax(0, 1fr) 25% 25%; }
-  .vs-dlg-diff-pair > .vs-combo { min-width: 0; } .vs-dlg-diff { height: 45dvh; }
+  .vs-dlg-diff-pair > .vs-combo { min-width: 0; } .vs-dlg-diff { height: 45dvh; } .vs-dlg-diff-head { height: auto; align-items: stretch; } .vs-dlg-diff-head > * { height: auto; line-height: 1.2; }
 }
 @media (max-width: 479.98px) {
   .vs-set-line { padding-left: 16px; }

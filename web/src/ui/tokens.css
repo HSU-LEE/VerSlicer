@@ -2,9 +2,7 @@
    Light values are what Widgets/StateColor.cpp calls them, dark ones come from its table (spec/01-frame.md 7).
    The theme is <html data-theme="light|dark">. */
 
-/* OFL.txt beside the files covers this font. HarmonyOS Sans is only named, never sent: its licence is not checked. */
-@font-face { font-family: "NanumGothic"; font-weight: 400; font-display: swap; src: local("NanumGothic"), url("/data/fonts/NanumGothic-Regular.ttf"); }
-@font-face { font-family: "NanumGothic"; font-weight: 700; font-display: swap; src: local("NanumGothic Bold"), local("NanumGothicBold"), url("/data/fonts/NanumGothic-Bold.ttf"); }
+/* NanumGothic comes from fonts.js. HarmonyOS Sans is only named, never sent: its licence is not checked. */
 /* the signs of units: those of NanumGothic are dots at this size */
 @font-face { font-family: "vs-signs"; src: local("Arial"), local("Helvetica"), local("Roboto"), local("Liberation Sans"), local("DejaVu Sans"); unicode-range: U+B0, U+B2-B3, U+2103; }
 

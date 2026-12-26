@@ -25,6 +25,9 @@ const step = async (name, action) => { try { await action(); console.log('ok', n
 const box = (page, selector) => page.locator(selector).first().evaluate((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
 const words = (page, selector) => page.locator(selector).allTextContents();
 const tab = (page) => page.evaluate(() => T.S.tab);
+/** Counts the files a page hands over instead of saving them. */
+const watchFiles = (page) => page.evaluate(() => { window.files = []; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.files.push(this.download); else click.call(this); }; });
+const files = async (page) => { await page.waitForTimeout(800); return page.evaluate(() => window.files.splice(0)); };
 const shot = (page, name) => pictures && page.screenshot({ path: `${pictures}/${name}.png` });
 
 try {
@@ -96,6 +99,70 @@ try {
     assert.equal(await page.locator('.vs-dialog').count(), 0);
     await page.evaluate(() => document.getElementById('probe').remove());
   });
+  await step('Undo and Redo by key from anywhere but text fields', async () => {
+    await page.click('#tabs [data-tab="prepare"]');
+    const loops = page.locator('.vs-side-pages .vs-set-line[data-line="wall_loops"] input'), walls = () => page.evaluate(async () => { await new Promise((r) => setTimeout(r, 80)); await T.calm(); return T.S.cfg.print.wall_loops; });
+    await page.locator('.vs-side-pages .vs-tab', { hasText: 'Strength' }).click();
+    const thin = () => page.evaluate(async () => { await new Promise((r) => setTimeout(r, 80)); await T.calm(); return T.S.cfg.print.detect_thin_wall; });
+    await page.locator('.vs-side-pages .vs-set-line[data-line="detect_thin_wall"] :is(.vs-check, input)').first().click(); assert.equal(await thin(), '1');
+    await page.keyboard.press('Control+z'); assert.equal(await thin(), '0');
+    await page.keyboard.press('Control+y'); assert.equal(await thin(), '1');
+    await page.keyboard.press('Control+z'); assert.equal(await thin(), '0');
+    await loops.fill('5'); await page.keyboard.press('Enter'); assert.equal(await walls(), '5');
+    await page.keyboard.press('Control+z'); assert.equal(await walls(), '5', 'the text field has an undo of its own');
+    await page.keyboard.press('Tab'); assert.equal(await walls(), '2', 'what the field says counts when it is left');
+  });
+  await step('keys: nothing of the browser behind a dialog or a menu', async () => {
+    await page.evaluate(() => { window.left = []; document.addEventListener('keydown', (e) => setTimeout(() => { if (/^[a-z]$/.test(e.key) && !e.defaultPrevented) window.left.push(e.key); }), true); });
+    await page.evaluate(() => { T.run('help.about'); });
+    for (const key of ['s', 'p', 'o', 'r']) await page.keyboard.press(`Control+${key}`);
+    assert.equal(await page.locator('.vs-dialog').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.click('[data-tool="file"]');
+    await page.keyboard.press('Control+s'); await page.keyboard.press('Control+p');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(50);
+    assert.deepEqual(await page.evaluate(() => window.left), []);
+  });
+  await step('one file for a double click and for a key held down', async () => {
+    await page.click('#tabs [data-tab="preview"]');
+    await page.evaluate(() => T.calm());
+    await watchFiles(page);
+    await page.locator('.vs-frame-pair-print .vs-frame-chevron').click(); await page.click('[data-choose="print.connect"]');
+    await page.dblclick('[data-action="print.connect"]');
+    assert.equal((await files(page)).length, 1);
+    assert.equal(await page.locator('.vs-dialog').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.down('Control'); for (let i = 0; i < 5; i++) await page.keyboard.down('g'); await page.keyboard.up('g'); await page.keyboard.up('Control');
+    assert.equal((await files(page)).length, 1);
+    await page.click('#tabs [data-tab="prepare"]');
+    await page.dblclick('[data-tool="save"]');
+    assert.equal((await files(page)).length, 1);
+  });
+  await step('Home: pictures of the files, their number, grey while it slices', async () => {
+    await page.click('#tabs [data-tab="home"]');
+    await page.waitForFunction(() => document.querySelector('.vs-page-file img')?.naturalWidth > 0, null, { timeout: 5000 });
+    const grey = () => page.locator('.vs-page-card, .vs-page-file').evaluateAll((all) => all.map((n) => n.disabled));
+    assert.deepEqual(await grey(), [false, false, false]);
+    await page.evaluate(async () => { T.S.phase = 'slicing'; (await T.load('core/bus.js')).emit('state'); });
+    assert.deepEqual(await grey(), [true, true, true]);
+    await page.evaluate(async () => { T.S.phase = 'idle'; (await T.load('core/bus.js')).emit('state'); (await T.load('core/prefs.js')).setPref('max_recent_count', '0'); });
+    assert.deepEqual(await grey(), [false, false]);
+    await page.evaluate(async () => (await T.load('core/prefs.js')).resetPrefs(['max_recent_count']));
+  });
+  await step('Preferences: every control has a name, a greyed row says why', async () => {
+    await page.evaluate(() => { T.run('app.preferences'); });
+    for (const name of ['General', 'Control', 'Graphics', 'Online', 'Developer']) {
+      await page.locator('.vs-page-preftabs').getByRole('tab', { name }).click();
+      const nameless = await page.locator('.vs-page-pref').evaluateAll((all) => all.filter((r) => [...r.querySelectorAll('input, button:not([aria-hidden])')].some((n) => !n.getAttribute('aria-label') && !n.textContent)).map((r) => r.firstChild.textContent));
+      assert.deepEqual(nameless, [], name);
+    }
+    await page.locator('.vs-page-preftabs').getByRole('tab', { name: 'General' }).click();
+    await page.locator('.vs-page-pref.vs-off').first().click();
+    assert.match(await page.locator('.vs-tooltip').textContent(), /works only in the VerSlicer app/);
+    await page.keyboard.press('Escape');
+    await page.click('#tabs [data-tab="device"]');
+  });
   await step('pages of the other tabs', async () => {
     await page.click('#page-device .vs-page-noprinter');
     assert.equal(await page.getByRole('button', { name: 'Bind with Pin Code' }).count(), 1);
@@ -144,6 +211,16 @@ try {
     await shot(mac, 'frame-mac');
     await mac.context().close();
   });
+  await step('the font of a Korean page waits for the engine', async () => {
+    const korean = await open({ locale: 'ko-KR' }, { hold: true }), asked = [];
+    korean.on('request', (r) => { if (/NanumGothic/.test(r.url())) asked.push(r.url()); });
+    await korean.waitForTimeout(1500);
+    assert.equal(asked.length, 0);
+    assert.equal(await korean.evaluate(() => performance.getEntriesByType('resource').filter((r) => /NanumGothic/.test(r.name)).length), 0);
+    await korean.unroute(/verslicer\.wasm/); await korean.reload();
+    await korean.waitForFunction(() => window.verslicer?.state.engineReady && [...document.fonts].filter((f) => f.family === 'NanumGothic' && f.status === 'loaded').length === 2, null, { timeout: 60_000 });
+    await korean.context().close();
+  });
   await step('start picture: the download, and trying again after a failure', async () => {
     const slow = await open({}, { hold: true });
     await slow.locator('.vs-frame-splash').waitFor();
@@ -166,6 +243,7 @@ try {
     assert.ok(right <= width + 0.5, `something ends at ${right}`);
     for (const selector of ['.vs-frame-opener', '[data-tool="file"]', '[data-tab="home"]']) assert.ok((await box(phone, selector))[3] >= 44, selector);
     await phone.tap('.vs-frame-opener');
+    assert.deepEqual(await phone.locator('.vs-side-process-title').evaluate((n) => [n.scrollWidth - n.clientWidth, [...n.children].every((c) => c.getBoundingClientRect().right <= innerWidth)]), [0, true], 'the bar of the process is complete');
     assert.equal(await phone.locator('#sidebar').isVisible(), true);
     assert.equal(await phone.evaluate(() => document.getElementById('stage').inert), true);
     await phone.tap('.vs-frame-close');
@@ -173,6 +251,26 @@ try {
     await phone.tap('.vs-frame-pair-slice .vs-frame-chevron');
     const [, top, , tall] = await box(phone, '.vs-frame-list'), [, bar] = await box(phone, '#phonebar');
     assert.ok(top + tall <= bar + 4, 'the list opens upwards');
+    const [first] = await phone.locator('.vs-frame-list button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top)); assert.ok(first >= 0);
+    await phone.keyboard.press('Escape');
+    await phone.tap('.vs-frame-pair-print .vs-frame-chevron');
+    assert.ok((await box(phone, '.vs-frame-list'))[1] >= 4, 'the long list stays in the window');
+    await phone.keyboard.press('Escape');
+    assert.deepEqual(await phone.locator('.vs-frame-do').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1).map((b) => b.textContent)), [], 'cut');
+    // What has no button here is in the drop-down.
+    await phone.tap('[data-tool="more"]');
+    assert.ok((await words(phone, '.vs-menu-text')).includes('Calibration'));
+    await phone.keyboard.press('Escape');
+    await phone.evaluate(async () => (await T.load('pages/limits.js')).show('N14'));
+    await phone.getByRole('button', { name: 'Open the Calibration menu' }).tap();
+    await phone.locator('.vs-menu').getByText('Temperature').waitFor();
+    await phone.keyboard.press('Escape');
+    // A dialog and its buttons are complete, also above the keyboard.
+    await phone.evaluate(async () => (await T.load('pages/limits.js')).show('N2'));
+    assert.deepEqual(await phone.locator('.vs-dialog .vs-button-text').evaluateAll((all) => all.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent)), [], 'cut');
+    await phone.evaluate(() => { const v = window.visualViewport, tall = innerHeight; Object.defineProperty(v, 'height', { configurable: true, get: () => tall - 180 }); v.dispatchEvent(new Event('resize')); });
+    assert.equal(await phone.locator('.vs-dialog').evaluate((n) => Math.round(n.getBoundingClientRect().bottom)), height - 180);
+    assert.ok((await box(phone, '.vs-dialog'))[1] >= 0);
     await phone.context().close();
   });
   await step('no errors in the page', () => assert.deepEqual(errors, []));

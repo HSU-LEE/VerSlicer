@@ -22,17 +22,22 @@
   .vs-frame-side { gap: 6px; padding: 0; min-width: 0; flex: 0 1 auto; }
   .vs-frame-pair { min-width: 0; }
   .vs-frame-pair button { height: 40px; }
-  .vs-frame-chevron { width: 32px; border-radius: 20px 0 0 20px; }
+  .vs-frame-chevron { flex: none; width: 32px; border-radius: 20px 0 0 20px; }
   .vs-frame-do { padding: 0 12px 0 8px; border-radius: 0 20px 20px 0; overflow: hidden; text-overflow: ellipsis; }
   .vs-frame-pair-slice { flex: none; }
+  .vs-frame-list { max-height: calc(100dvh - 60px - var(--vs-phone-pad)); overflow: hidden auto; }
   .vs-frame-list button { height: 44px; }
 
-  @media (max-width: 479.98px) { .vs-frame-opener { flex: none; justify-content: center; width: 44px; } .vs-frame-opener span { display: none; } .vs-frame-side { flex: 1 1 auto; justify-content: flex-end; } }
+  @media (max-width: 479.98px) { .vs-frame-opener { flex: none; justify-content: center; width: 44px; } .vs-frame-opener span { display: none; } .vs-frame-side { flex: 1 1 auto; justify-content: flex-end; }
+    /* two lines rather than half a word */
+    .vs-frame-pair .vs-frame-do { min-width: 0; font: var(--vs-body-12); line-height: 15px; white-space: normal; word-break: keep-all; text-align: left; }
+    .vs-frame-pair-slice .vs-frame-do { max-width: 84px; }
+  }
 
   /* The sidebar as a sheet over everything. */
   #page-editor { grid-template-columns: minmax(0, 1fr); }
   #sidebar { display: none !important; }
-  .vs-frame-sheet #sidebar { display: block !important; position: fixed; z-index: 20; inset: calc(44px + env(safe-area-inset-top, 0px)) 0 0; width: auto !important; max-width: none; padding-bottom: var(--vs-phone-pad); overflow: hidden auto; overscroll-behavior: contain; background: var(--vs-bg); }
+  .vs-frame-sheet #sidebar { display: block !important; position: fixed; z-index: 20; inset: calc(44px + env(safe-area-inset-top, 0px)) 0 var(--vs-keyboard, 0px); width: auto !important; max-width: none; padding-bottom: var(--vs-phone-pad); overflow: hidden auto; overscroll-behavior: contain; background: var(--vs-bg); }
   .vs-frame-sheet .vs-frame-sheethead { display: flex; align-items: center; justify-content: space-between; position: fixed; z-index: 20; inset: 0 0 auto; height: calc(44px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 0 0 16px; background: var(--vs-bar); color: var(--vs-bar-text); font: var(--vs-head-14); }
   .vs-frame-close { position: relative; width: 48px; height: 44px; }
   .vs-frame-close::before, .vs-frame-close::after { content: ""; position: absolute; left: 16px; top: 21px; width: 16px; height: 2px; background: currentColor; rotate: 45deg; }

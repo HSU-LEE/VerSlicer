@@ -82,6 +82,18 @@ function listen() {
   addEventListener('scroll', (e) => { for (const p of [...open]) if (p.anchor && e.target !== document && e.target.contains?.(p.anchor) && moved(p)) p.close(); }, true);
 }
 
+/** A finger held still for half a second: show(event, x, y). Phones of Apple have no contextmenu event, the others send one too.
+ *  → { down(): a finger is on the element, off() } */
+export function longPress(node, show) {
+  let timer = 0, start = null;
+  const stop = () => { clearTimeout(timer); start = null; };
+  const down = (e) => { if (e.pointerType !== 'touch' || !e.isPrimary) { stop(); return; } start = { x: e.clientX, y: e.clientY }; timer = setTimeout(() => { if (start) show(e, start.x, start.y); }, 500); };
+  const move = (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) stop(); };
+  const on = { pointerdown: down, pointermove: move, pointerup: stop, pointercancel: stop };
+  for (const [type, fn] of Object.entries(on)) node.addEventListener(type, fn);
+  return { down: () => Boolean(start), off: () => { stop(); for (const [type, fn] of Object.entries(on)) node.removeEventListener(type, fn); } };
+}
+
 // ---- tooltips ------------------------------------------------------------------------------------
 
 const texts = new WeakMap();
@@ -113,6 +125,8 @@ function show(node, atElement) {
   tip.style.left = `${Math.max(2, Math.min(x, innerWidth - w - 2))}px`;
   tip.style.top = `${below + h + 2 > innerHeight ? Math.max(2, (atElement ? r.top : pointer.y) - h - 4) : below}px`;
 }
+/** Whether a contextmenu event comes from the keyboard. Its place is then no pointer: Chromium gives the middle of the element. */
+export const byKeyboard = (e) => e.button === -1 || (e.button !== 2 && !e.clientX && !e.clientY);
 /** Shows it now, under the element: what a tap does where a mouse would hover. */
 export function showTooltip(node) { hideTooltip(); if (texts.has(node)) { owner = node; show(node, true); } }
 function watch() {

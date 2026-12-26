@@ -25,7 +25,7 @@ try {
   const { page, run, calm, picture } = await open(), legend = page.locator('.vs-pv-legend'), layers = () => run('return [S.preview.low, S.preview.high]'), at = () => run('return S.preview.step');
   await run("await run('tab.toggle')"); await calm();
   assert.ok(await run('return Boolean(now.paths)'), 'opening the tab slices');
-  await page.waitForFunction(async () => (await import('/src/preview/current.js')).now.paths.gcode);
+  await run("while (!now.paths.gcode) await new Promise((r) => setTimeout(r, 50))");
   assert.equal(await legend.isVisible(), true);
   assert.match(await legend.innerText(), /Slicing results[\s\S]*Outer wall[\s\S]*Total time:/);
   step('opening Preview slices and shows the legend');
@@ -76,10 +76,24 @@ try {
   await page.locator('#view').focus(); await page.keyboard.press('End'); assert.equal(await at(), await run('return now.steps.ends.length - 1'));
   step('moves: keys, position, speed profile, G-code');
 
+  // The mouse takes no keys away from the view: after an eye, the list of types, a slider and a button they do the same.
+  await run("(await load('preview/current.js')).setLayers(0, 50)"); await legend.locator('[data-row="2"]').click(); await legend.locator('[data-row="2"]').click(); await run("(await load('preview/current.js')).setActive('high')");
+  await page.keyboard.press('ArrowUp'); assert.deepEqual(await layers(), [0, 51]);
+  await page.locator('.vs-pv-combo').click(); await page.getByRole('option', { name: 'Line Type', exact: true }).click(); await page.keyboard.press('ArrowUp');
+  assert.deepEqual([await layers(), await page.locator('.vs-pv-list').count()], [[0, 52], 0]);
+  await page.locator('.vs-pv-moves').click({ position: { x: 100, y: 18 } }); await page.keyboard.press('ArrowUp'); assert.deepEqual(await layers(), [0, 53]);
+  await page.locator('.vs-pv-one').click(); await page.keyboard.press('l'); assert.equal(await run('return S.preview.one'), false);
+  step('keys work after the mouse was used');
+
   await run("await run('plate.add'); await (await load('core/plates.js')).selectPlate(1); await run('shape.cylinder');"); await calm();
+  await run("run('slice.all')"); await page.waitForFunction(() => window.verslicer.state.preview.stats, null, { timeout: 90_000 }); // the button at the top ends with the statistics as well
+  await page.locator('[data-plate="0"]').click(); await calm();
+  await run("await (await load('core/options.js')).applyOptions([{ scope: 'printer', key: 'time_cost', to: '3600' }])"); await calm();
   await page.locator('[data-plate="all"]').click(); await page.waitForTimeout(200);
   await page.waitForFunction(() => window.verslicer.state.preview.stats, null, { timeout: 90_000 });
   assert.match(await page.locator('.vs-pv-stats').innerText(), /Total time:[\s\S]*Total cost:/);
+  const [paid, seconds] = await run('return [\'cost\', \'time\'].map((k) => Object.values(S.results).reduce((n, { summary: r }) => n + r[k], 0))');
+  assert.ok(paid > seconds && (await page.locator('.vs-pv-stats').innerText()).includes(paid.toFixed(2)), 'the time of the printer costs, too');
   assert.equal(await legend.isVisible(), false);
   await picture('all');
   await page.locator('[data-plate="0"]').click(); await calm();
@@ -96,6 +110,18 @@ try {
   await small.page.locator('.vs-pv-legend .vs-pv-tool').first().tap();
   assert.match(await small.page.locator('.vs-pv-legend').innerText(), /외벽/);
   await small.picture('phone');
+  await small.page.locator('.vs-pv-legend .vs-pv-tool').nth(1).tap(); // the G-code takes the place of the sheet and leaves the bar free
+  await small.page.locator('.vs-pv-code .vs-pv-now').waitFor();
+  const [code, bar] = [await small.page.locator('.vs-pv-code').boundingBox(), await small.page.locator('.vs-pv-legend').boundingBox()];
+  assert.ok(code.y + code.height <= bar.y, `G-code to ${code.y + code.height}, bar from ${bar.y}`);
+  await small.page.locator('.vs-pv-legend .vs-pv-tool').nth(1).tap();
+  await small.page.locator('.vs-pv-code').waitFor({ state: 'hidden' });
+  await small.run("const c = await load('preview/current.js'); c.setStep(3); c.unfold('unfolded')");
+  assert.equal(await small.page.locator('.vs-pv-position dl').isVisible(), true);
+  assert.equal(await small.page.locator('.vs-pv-speed button').isVisible(), false, 'no button for a window there is no room for');
+  await small.page.setViewportSize({ width: 844, height: 390 }); await small.page.waitForTimeout(200);
+  const [a, b] = [await small.page.locator('.vs-pv-high i').boundingBox(), await small.page.locator('.vs-pv-low i').boundingBox()];
+  assert.ok(b.y - a.y > 80, `the layer slider is ${b.y - a.y} px high on a phone on its side`);
   step('phone');
   assert.deepEqual(errors, []);
 } finally { await browser.close(); await server.close(); }

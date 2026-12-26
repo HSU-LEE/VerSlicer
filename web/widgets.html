@@ -25,6 +25,7 @@
 import './src/styles/index.css';
 import * as ui from './src/ui/index.js';
 import { lang } from './src/i18n.js';
+import { koreanFont } from './src/ui/fonts.js';
 import { define } from './src/core/actions-registry.js';
 const { el, im, icon } = ui;
 
@@ -36,6 +37,7 @@ else {
   }
   lang.index = document.documentElement.lang === 'ko' ? 0 : 1;
   lang.engine = await fetch(`data/${lang.index ? 'en' : 'ko'}.json`).then((r) => r.json()).catch(() => ({}));
+  if (!lang.index) await koreanFont('./');
   await ui.loadIcons();
   await build();
   fake();

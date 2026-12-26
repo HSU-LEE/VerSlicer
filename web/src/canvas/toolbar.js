@@ -116,7 +116,7 @@ for (const id of ['object.split_parts', 'object.to_parts']) define({ id, enabled
 // What was just added is what is selected, as on the desktop.
 define({ id: 'object.add_instance', enabled: () => Boolean(one()), run: async () => { const made = await addCopy(S.selected.at(-1)); if (made) select([made]); return Boolean(made); } });
 for (const [kind, label] of SHAPES) define({ id: `shape.${kind}`, run: async () => {
-  const old = new Set(S.objects.map((o) => o.id)), ok = await addShape(kind, label), made = S.objects.find((o) => !old.has(o.id));
+  const old = new Set(S.objects.map((o) => o.id)), ok = await addShape(kind, tr(label)), made = S.objects.find((o) => !old.has(o.id));
   if (ok && made) select([{ object: made.id, instance: made.instances[0].id }]);
   return ok;
 } });

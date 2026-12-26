@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PALETTE, Paths, Range, layerTime, longTime, lineWindow, readGcode, round, shortTime, splitLine, sumByFilament } from '../../src/preview/data.js';
+import { PALETTE, Paths, Range, layerTime, longTime, lineWindow, readGcode, round, shortTime, splitLine, sumByFilament, usageOf } from '../../src/preview/data.js';
 import { lang, tr } from '../../src/i18n.js';
 import { readWords } from '../../scripts/build-data.mjs';
 
@@ -55,17 +55,28 @@ test('speed, acceleration, jerk and pressure advance are read from the G-code', 
   const m = moves([[0, 0, 0, 0, 0, 0, 0], [T, 0, 0, 5, 1, 0, 0], [E, 1, 0, 9, 10, 10, 0], [T, 0, 0, 10, 0, 10, 0]]), g = await readGcode(new TextEncoder().encode(text), m);
   assert.equal(g.lines.length, 10);
   assert.deepEqual([...g.speed].slice(1), [100, 20, 20]);
-  assert.deepEqual([...g.acceleration].slice(1), [5000, 5000, 5000]); // never more than the machine can
+  assert.deepEqual([...g.acceleration].slice(1), [1250, 5000, 10000]); // never more than the machine can; Marlin has no limit for travels (GCodeProcessor.cpp apply_config)
   assert.deepEqual([...g.jerk].slice(1), [9, 6, 7]);
   assert.deepEqual([...g.advance].slice(1).map((v) => v.toFixed(2)), ['0.00', '0.02', '0.02']);
   assert.deepEqual(lineWindow(g, 9, 3).map(([k, l]) => [k, l.command, l.parameters, l.comment]), [[8, 'M900', ' K0.02 ', '; set'], [9, 'G1', ' X10 Y10 E1 F1200 ', '; F9'], [10, 'G1', ' X0', '']]);
   assert.equal(splitLine('x'.repeat(60)).command.length, 55);
 });
+test('the values follow every line the program reads: indented ones, ;VG1, M201, M566, and seams with the line after them', async () => {
+  const read = async (text, list) => { const m = moves([[0, 0, 0, 0, 0, 0, 0], ...list]), g = await readGcode(new TextEncoder().encode(text.join('\n')), m); return Object.fromEntries(['speed', 'acceleration', 'jerk'].map((k) => [k, [...g[k]].slice(1).map((v) => Number(v.toFixed(2)))])); };
+  const marlin = ['; gcode_flavor = marlin', '; machine_max_acceleration_extruding = 5000', '; machine_max_jerk_x = 9', '; machine_max_jerk_y = 8', '; machine_max_jerk_z = 3'];
+  let r = await read([...marlin, '    G1 X5 F600', '\tM204 S400', ';VG1 E2 F1200', 'G1 X9 E1', 'M204 S700', 'G1 Z1 F3000'], [[T, 0, 0, 6, 5, 0, 0], [E, 2, 0, 9, 9, 0, 0], [SEAM, 2, 0, 9, 9, 0.1, 0], [T, 0, 0, 11, 9, 0, 0]]);
+  assert.deepEqual(r, { speed: [10, 20, 50, 50], acceleration: [1250, 400, 700, 700], jerk: [9, 9, 8, 3] }); // the last one goes up, though the start code hides it
+  r = await read(['; gcode_flavor = marlin2', '; machine_max_acceleration_extruding = 5000', '; machine_max_acceleration_x = 5000', '; machine_max_junction_deviation = 0.1', 'M201 X400', 'G1 X9 E1 F60'], [[E, 2, 0, 6, 9, 0, 0]]);
+  assert.deepEqual(r.jerk, [10]); // sqrt(0.1 * 400 * 2.5)
+  r = await read(['; gcode_flavor = reprapfirmware', 'M566 X600 Y900', 'G1 X9 E1 F60'], [[E, 2, 0, 3, 9, 0, 0]]);
+  assert.deepEqual(r.jerk, [10]);
+  r = await read(['; gcode_flavor = repetier', '; machine_max_acceleration_extruding = 9000', '; machine_max_jerk_x = 20', 'G1 X9 E1 F60'], [[E, 2, 0, 4, 9, 0, 0]]);
+  assert.deepEqual([r.acceleration, r.jerk], [[1500], [10]]); // the program does not know the limits of this firmware
+});
 test('support, tower and flushing are told apart from the model', () => {
-  const list = [[0, 0, 0, 1, 0, 0, 0], [E, 1, 0, 2, 10, 0, 0.2], [E, 17, 0, 3, 30, 0, 0.2], [E, 14, 0, 4, 40, 0, 0.2]];
-  const p = paths(list, { filaments: [{ extruder: 0, m: 5, g: 15 }], roles: [{ role: 1, m: 1 }, { role: 17, m: 2 }, { role: 14, m: 1 }] }), { rows, sum } = p.usage();
+  const made = { filaments: [{ extruder: 0, m: 5, g: 15, model: [1, 3], support: [1, 3], flush: [1, 3], tower: [2, 6] }] }, { rows, sum } = usageOf(made);
   assert.deepEqual([rows[0].model[0], rows[0].tower[0], rows[0].support[0], rows[0].flush[0], sum.total[1]], [1, 2, 1, 1, 15]);
-  assert.deepEqual(sumByFilament([p.usage(), p.usage()]).map((r) => [r.extruder, r.total[0], r.flush[1]]), [[0, 10, 6]]);
+  assert.deepEqual(sumByFilament([usageOf(made), usageOf(made)]).map((r) => [r.extruder, r.total[0], r.flush[1]]), [[0, 10, 6]]);
 });
 test('times as the program writes them', () => {
   assert.deepEqual([0, 0.4, 4.6, 184, 3600 + 29, 3599.9, 7170, 86400 + 7200 + 180].map(shortTime), ['0s', '<1s', '4s', '3m4s', '1h0m', '59m59s', '2h0m', '1d2h3m']);

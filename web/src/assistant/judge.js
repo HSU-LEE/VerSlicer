@@ -16,7 +16,7 @@ const COMMAND = /(?:해|어|여|아|꿔|려|켜|꺼|춰|워|쳐|빼)\s?(?:줘|�
 const commands = (t, words) => startsWithVerb(words) || COMMAND.test(t.replace(EXPLAIN, ' ')) || / (?:(?:fix|make) (?:it|this)|(?:slice|undo) it|(?:print|find) me) /.test(` ${words.join(' ')} `);
 function mentions(t, words) {
   if (/바꿔|변경|켜|꺼|올려|낮춰|줄여|늘려|키워|돌려|적용|추가|넣어|지워|맞춰|고쳐|되돌려/.test(t) || words.some((w) => VERBS.has(w))) return true;
-  return (words.length <= 6 && /.\d/.test(t)) || /\d[\d.]*\s*(?:%|mm|°|도|개|배|겹|로|으로)/.test(t);
+  return (words.length <= 5 && /.\d/.test(t)) || /\d[\d.]*\s*(?:%|mm|°|도|개|배|겹|로|으로)/.test(t);
 }
 const defines = (t, s) => /뭐야|뭐예요|뭐에요|뭔가요|뭔지|뭐지|무엇|무슨|차이|의미|설명해/.test(t) || / (?:what is|what s|what are|what does|what do|explain|difference|meaning|tell me about) /.test(s);
 const asks = (t, s) => defines(t, s) || /왜|어떻게|어떤|언제|알려|가르쳐|야 ?해\?|야 ?돼\?|야 ?하나|야 되나|나요|가요\?|까요|인가|되나|될까|좋아\?|좋을까/.test(t)

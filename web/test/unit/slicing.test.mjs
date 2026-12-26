@@ -119,3 +119,24 @@ test('before the project goes: saved, thrown away or kept', async () => {
   assert.equal(asked.length, 1);
   assert.equal(S.project.dirty, false);
 });
+
+test('after a cancelled slice the selection and a change under way mean the same objects in the new engine', async () => {
+  const { S, engine } = await ready(), { applyToObject } = await import('../../src/core/options.js'), { applyToTargets } = await import('../../src/core/config-checks.js');
+  const named = () => engine.job.objects.forEach((o, i) => { o.name = `cube ${i}`; });
+  await add(engine); await add(engine);
+  named();
+  await change('x', async () => {});
+  endless(engine);
+  const send = engine.send.bind(engine), call = engine.call.bind(engine), set = [];
+  engine.send = async (op, args) => { if (op === 'load') { for (let n = 0; n < 3; n++) await engine.call('add'); engine.job.objects.shift(); named(); } return send(op, args); }; // the new numbers are others
+  engine.call = async (name, args) => { if (name === 'set_object_options') { set.push(args.object); return null; } return call(name, args); };
+  for (const apply of [(id) => applyToObject(id, { wall_loops: '4' }), (id) => applyToTargets([{ object: id }], { wall_loops: '4' })]) {
+    const { id, instances: [{ id: instance }] } = S.objects[1];
+    S.selected = [{ object: id, instance }];
+    slicing.slicePlate();
+    await begun(S);
+    assert.equal(await apply(id), true);
+    assert.notEqual(S.objects[1].id, id);
+    assert.deepEqual([set.pop(), S.selected], [S.objects[1].id, [{ object: S.objects[1].id, instance: S.objects[1].instances[0].id }]]);
+  }
+});

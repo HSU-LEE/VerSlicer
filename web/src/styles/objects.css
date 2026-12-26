@@ -5,6 +5,7 @@
 .vs-obj-found > div { height: 30px; padding: 5px 20px; font: var(--vs-body-14); color: var(--vs-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 .vs-obj-found > div:hover, .vs-obj-found > div[aria-selected="true"] { background: var(--vs-bg-selected); }
 .vs-obj-icon { display: grid; place-items: center; width: 24px; height: 20px; padding: 0; border: 0; background: none; }
+.vs-obj-faulty { flex: none; display: grid; width: 16px; height: 16px; padding: 0; border: 0; background: none; }
 .vs-obj-filament { display: grid; place-items: center; width: 50px; height: 26px; padding: 0; border: 0; background: none; }
 .vs-obj-filament .vs-color { pointer-events: none; }
 .vs-obj-default { color: inherit; font: var(--vs-body-13); }

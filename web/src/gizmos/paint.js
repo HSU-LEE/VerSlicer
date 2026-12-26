@@ -326,6 +326,7 @@ function tool(kind, own) {
     wheel(event) {
       const up = event.deltaY < 0 || (!event.deltaY && event.deltaX < 0) ? 1 : -1, { brush } = now;
       if ((event.ctrlKey && ctrlHeld) || (isMac && event.metaKey)) { // two fingers on a trackpad also say "ctrl", but no key is down then: that is zoom
+        if (stroke?.marks?.size) { const { state, right, at } = stroke; send(stroke.marks, state, stroke.trace); stroke = { state, right, marks: new Map(), at, trace: new Trace(state) }; } // what was painted keeps the size it was painted with
         if (brush.tool === 'fill') brush.angle = clamp(brush.angle + up, 0, 90); else brush.radius = clamp(brush.radius + up * 0.2, set.least, 8);
         now.ui.size.value = brush.tool === 'fill' ? brush.angle : brush.radius;
         const hit = hitAt(spot(event)); over = null; point(event, hit);
@@ -339,6 +340,7 @@ function tool(kind, own) {
     key(event) {
       if (kind === 'color' && event.altKey && event.shiftKey && event.key === 'Enter') { now.brush.wires = !now.brush.wires; wires(); return true; }
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+      if (stroke) return true; // another brush only for the next stroke
       const n = kind === 'color' ? /^(?:Digit|Numpad)(\d)$/.exec(event.code) : null;
       if (n) { // 1 waits half a second for a second digit
         const d = Number(n[1]);

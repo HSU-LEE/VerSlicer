@@ -1,14 +1,15 @@
 // The plates at the left of the preview with pictures and states, "Slice all", and the statistics of all plates (05 §9, GLCanvas3D.cpp:8238).
 import { S } from '../state.js';
 import { emit, on } from '../core/bus.js';
+import { define } from '../core/actions-registry.js';
 import { selectPlate } from '../core/plates.js';
 import { pref } from '../core/prefs.js';
 import { fresh, hasPrintable, slicePreview, sliceAll } from '../core/slicing.js';
 import { t, tr } from '../i18n.js';
 import { view } from '../canvas/viewport.js';
 import { el, icon } from '../ui/index.js';
-import { Paths, shortTime, sumByFilament, sum } from './data.js';
-import { filamentTable, line, title } from './legend.js';
+import { shortTime, sumByFilament, sum, usageOf } from './data.js';
+import { cost, filamentTable, line, title } from './legend.js';
 
 const P = S.preview, SIZE = 200;
 let box, stats, pictures = new Map(), old = true, asked = false, going = false; // asked: "All Plates" is chosen; going: it slices for it
@@ -44,7 +45,7 @@ async function all() {
   if (S.phase === 'slicing') return;
   asked = going = true;
   draw();
-  try { await sliceAll(); } finally { going = false; draw(); }
+  try { return await sliceAll(); } finally { going = false; draw(); }
 }
 function allButton() {
   const plates = filled(), states = plates.map(stateOf), done = states.filter((s) => s === 'sliced').length, slicing = S.phase === 'slicing', failed = states.includes('failed'), ready = done === plates.length;
@@ -76,14 +77,15 @@ function draw() {
 }
 /** "Statistics of All Plates", in the place of everything else. */
 function drawStats() {
-  const results = filled().map((n) => fresh(n)), usages = results.map((r) => (r.usage ??= new Paths(r, S.es.colors).usage())), rows = sumByFilament(usages);
-  const total = (key) => results.reduce((n, r) => n + r.summary[key], 0);
-  stats.replaceChildren(filamentTable(rows, sum(rows), S.es.colors.map((c) => c.slice(0, 7))), title(tr('Total Estimation'), 'vs-pv-when'), line(`${tr('Total time')}:`, shortTime(total('time'))), line(`${tr('Total cost')}:`, total('cost').toFixed(2)));
+  const results = filled().map((n) => fresh(n)), usages = results.map((r) => usageOf(r.summary)), rows = sumByFilament(usages);
+  const time = results.reduce((n, r) => n + r.summary.time, 0);
+  stats.replaceChildren(filamentTable(rows, sum(rows), S.es.colors.map((c) => c.slice(0, 7)), false), title(tr('Total Estimation'), 'vs-pv-when'), line(`${tr('Total time')}:`, shortTime(time)), line(`${tr('Total cost')}:`, cost(...results.map((r) => r.summary))));
 }
 export function mount(host) {
   box = el('div', { class: 'vs-pv-plates', role: 'group', 'aria-label': tr('Select Plate'), hidden: true });
   stats = el('section', { class: 'vs-pv-dark vs-pv-stats', 'aria-label': tr('Statistics of All Plates'), hidden: true });
   host.append(box, stats);
+  define({ id: 'slice.all', run: () => { emit('goto', { tab: 'preview' }); return all(); } }); // it ends with the statistics, too (Plater.cpp on_action_slice_all)
   for (const name of ['job', 'printer']) on(name, () => { old = true; draw(); });
   for (const name of ['tab', 'plate', 'slicing', 'progress', 'result', 'state', 'prefs']) on(name, draw);
 }

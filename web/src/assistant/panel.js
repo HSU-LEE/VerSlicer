@@ -5,13 +5,13 @@ import * as ai from '../ai.js';
 import { prefs } from '../store.js';
 import { define } from '../core/actions-registry.js';
 import { emit, on } from '../core/bus.js';
-import { ask, button, comboBox, el, link, narrow, openDialog, textInput, tooltip } from '../ui/index.js';
+import { ask, button, comboBox, dialogOpen, el, link, narrow, openDialog, textInput, tooltip } from '../ui/index.js';
 import { canUndoLast, chat, greet, reason, reset, reviewWith, send, setMode, status, stop, undoLast } from './chat.js';
 import { open as review } from './review.js';
-import { listen, listening } from './voice.js';
+import { hush, listen, listening } from './voice.js';
 
 const NARROWEST = 300, USUAL = 340;
-let host, ui = null, drawn = 0, timer = 0, dots = 0, latin = true;
+let host, ui = null, timer = 0, dots = 0, latin = true;
 
 export function mount(node) {
   host = node;
@@ -71,7 +71,6 @@ function build() {
     ui.list,
     el('div', { class: 'vs-ai-row vs-ai-ask' }, ui.field, ui.mic, ui.send),
     ui.status));
-  drawn = 0;
   new ResizeObserver(() => { for (const row of ui.rows.children) fit(row); toEnd(); }).observe(ui.list);
 }
 /** The edge that changes the width. */
@@ -94,6 +93,7 @@ function go() {
   const text = ui.field.value;
   if (!text.trim()) return;
   ui.field.value = '';
+  hush(); // later words would come back into the empty field
   send(text);
 }
 
@@ -110,7 +110,11 @@ function draw() {
   tooltip(ui.sign, linked ? t('asSignOutTip') : t('asConnectTip'));
   ui.models.hidden = !linked;
   for (const [id, node] of [['tell', ui.tell], ['change', ui.change]]) { node.setStyle(S.aiMode === id ? 'confirm' : 'regular'); node.setAttribute('aria-pressed', S.aiMode === id); }
+  if (ui.known !== ai.knownModels()) { ui.known = ai.knownModels(); ui.models.items = ui.known.map((m) => ({ value: m.id, label: m.name })); ui.models.value = ai.chosenModel(); }
+  const writes = ui.field.contains(document.activeElement);
   for (const node of [ui.sign, ui.tell, ui.change, ui.models, ui.fresh, ui.field]) node.disabled = chat.busy;
+  if (chat.busy) ui.wrote ||= writes || document.activeElement === ui.send;
+  else if (ui.wrote) { ui.wrote = false; if (document.activeElement === document.body && !narrow() && !dialogOpen()) ui.field.input.focus({ preventScroll: true }); } // the field lost it while it was off; the keys of the plate must not get what is typed next
   ui.field.input.placeholder = hint();
   ui.mic.setLabel(listening() ? tr('Listening') : tr('Mic'));
   ui.mic.setAttribute('aria-pressed', listening());
@@ -124,18 +128,23 @@ function draw() {
   if (moved) toEnd();
 }
 const kindOf = (m) => m.kind ?? m.role;
+const shown = new WeakMap(); // row -> its message
 function drawRows() {
-  const nodes = ui.rows.children;
-  if (drawn > S.chat.length || (nodes[0] && nodes[0].dataset.first !== S.chat[0]?.text)) { ui.rows.replaceChildren(); drawn = 0; }
-  nodes[drawn]?.remove(); // "Working"
-  const added = drawn < S.chat.length;
-  for (; drawn < S.chat.length; drawn++) {
-    const m = S.chat[drawn], before = S.chat[drawn - 1], small = (x) => x.kind === 'progress';
-    const gap = !before ? 0 : small(m) && small(before) ? 4 : small(m) || small(before) ? 6 : before.role === m.role ? 4 : 10;
+  const nodes = [...ui.rows.children], small = (x) => x.kind === 'progress';
+  // The first text changes with the mode; long chats lose their oldest bubbles.
+  if (nodes[0] && nodes[0].dataset.first !== S.chat[0]?.text) nodes.splice(0).forEach((n) => n.remove());
+  const kept = new Set(S.chat), have = new Set();
+  for (const n of nodes) if (kept.has(shown.get(n))) have.add(shown.get(n)); else n.remove(); // "Working" is no message
+  let added = false;
+  for (const [i, m] of S.chat.entries()) {
+    if (have.has(m)) continue;
+    const before = S.chat[i - 1], gap = !before ? 0 : small(m) && small(before) ? 4 : small(m) || small(before) ? 6 : before.role === m.role ? 4 : 10;
     const node = bubble(m.text, kindOf(m), gap);
-    if (!drawn) node.dataset.first = m.text;
+    shown.set(node, m);
+    if (!i) node.dataset.first = m.text;
     ui.rows.append(node);
     fit(node);
+    added = true;
   }
   clearInterval(timer);
   if (chat.busy) {
@@ -200,6 +209,7 @@ async function signIn() {
   });
   async function check() {
     if (!key.value.trim()) { key.input.focus(); return; }
+    if (!ai.looksLikeKey(key.value)) { wrong.textContent = t('asKeyBad'); key.select(); return; }
     dialog.buttons.ok.disabled = true;
     wrong.textContent = '';
     ai.connect(key.value);
@@ -208,18 +218,13 @@ async function signIn() {
     if (list) dialog.close('ok'); else key.select();
   }
   if (await dialog.closed !== 'ok') { if (!list) ai.disconnect(); draw(); return; }
-  showModels(list);
   greet();
   status(tr('Ready'));
   ui.field.input.focus();
 }
 async function loadModels() {
   status(tr('Loading models…'));
-  try { showModels(await ai.models()); status(tr('Ready')); } catch (e) { status(reason(e)); }
-}
-function showModels(list) {
-  ui.models.items = list.map((m) => ({ value: m.id, label: m.name }));
-  ui.models.value = ai.chosenModel();
+  try { await ai.models(); status(tr('Ready')); } catch (e) { status(reason(e)); }
 }
 async function signOut() {
   if (await ask({ title: tr('Sign out'), text: t('asSignOutAsk'), buttons: ['yes', 'no'], primary: 'no' }) !== 'yes') return;

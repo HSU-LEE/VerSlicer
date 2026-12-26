@@ -21,6 +21,16 @@ export function props(node, table) {
   return node;
 }
 
+/** A click handler for what saves a file: the second click of a double click, and those while it still runs, do nothing. */
+export function single(fn) {
+  let running = false;
+  return async (e) => {
+    if (running || e.detail > 1) return;
+    running = true;
+    try { await fn(e); } finally { running = false; }
+  };
+}
+
 let count = 0;
 export const newId = (kind = 'id') => `vs-${kind}-${++count}`;
 

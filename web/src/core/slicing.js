@@ -103,14 +103,22 @@ on('job', ({ what }) => {
   timer = setTimeout(slicePreview, 1000 * Math.max(0, Number(pref('auto_slice_change_delay_seconds')) || 0));
 });
 
-/** Stops a slice. The engine cannot be interrupted: a new one takes its place and gets the job back. */
+/** Stops a slice. The engine cannot be interrupted: a new one takes its place and gets the job back.
+ *  The answer is then a Map of the numbers of objects, copies and parts: before → now. */
 export async function cancel() {
   if (S.phase !== 'slicing') return;
   run++;
   S.phase = 'idle';
-  if (sent) { holds = null; markStale([S.plate]); await revive(undefined, true); } // before that nothing runs that would have to be stopped
+  let ids = null;
+  if (sent) { const old = S.objects; holds = null; markStale([S.plate]); await revive(undefined, true); ids = renumbered(old, S.objects); } // before that nothing runs that would have to be stopped
   else await taking; // it may be on another plate
   emit('state');
+  return ids;
+}
+/** The same objects in a new engine. An empty Map when they are not the same. */
+export function renumbered(old, now) {
+  const all = (list) => list.flatMap((o) => [o.id, ...o.instances.map((i) => i.id), ...o.volumes.map((v) => v.id)]), shape = (list) => list.map((o) => `${o.name}/${o.instances.length}/${o.volumes.length}`).join('|'), a = all(old), b = all(now);
+  return new Map(shape(old) === shape(now) ? a.map((id, i) => [id, b[i]]) : []);
 }
 /** The same for a button: waits its turn. */
 export const cancelSlice = () => queued(cancel, { stops: true });
@@ -128,17 +136,20 @@ export function progress({ percent, text }) {
 // ---- the sliced file ----------------------------------------------------------------------------
 
 const exportSliced = () => engine.send('exportFile', { command: 'export_3mf', path: '/work/out.gcode.3mf', args: { gcode: true } });
-/** Takes the sliced file out of the engine before a change that leaves this result true. stale: the plates it does not. */
+/** Takes the sliced file out of the engine before a change that leaves this result true. stale: the plates it does not.
+ *  The answer: the plates whose file is gone now, also when the change does not happen. */
 export async function rescue(stale = []) {
   const plate = holds, r = fresh(plate);
   holds = null;
-  if (!r || r.file || stale.includes(plate) || isReviving()) return;
+  if (!r || r.file || isReviving()) return [];
+  if (stale.includes(plate)) return [plate];
   const now = S.plate;
   try {
     if (plate !== now) await engine.call('set_plate', { plate });
     r.file = new Blob([await exportSliced()]);
     if (plate !== now) await engine.call('set_plate', { plate: now });
-  } catch (e) { console.warn('sliced file', e); }
+    return [];
+  } catch (e) { console.warn('sliced file', e); return [plate]; }
 }
 /** The .gcode.3mf of a result as bytes. Plates can have moved up since it was made. */
 async function sliced3mf(r) {

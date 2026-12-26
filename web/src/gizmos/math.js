@@ -111,13 +111,6 @@ export function ball(parts) {
   return b;
 }
 
-/** Other copies of an object turn and grow with the one that was changed, each keeping its own place and its own turn on the plate.
- *  before, after: matrices of the changed copy; other: matrix of another one. */
-export function follow(before, after, other) {
-  const bare = (m) => m.clone().setPosition(0, 0, 0), at = V().setFromMatrixPosition(other);
-  return bare(other).multiply(bare(before).invert()).multiply(bare(after)).setPosition(at.x, at.y, at.z);
-}
-
 /** Where a plane goes through triangles: [x, y, z, x, y, z, …], two points of the scene each. parts: [{ positions, indices, matrix }] */
 export function section(parts, normal, constant) {
   const out = [];

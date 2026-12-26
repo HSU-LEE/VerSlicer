@@ -106,6 +106,58 @@ try {
   await run('const act = await load("core/actions.js"); act.select(S.objects.slice(1).map((o) => ({ object: o.id, instance: o.instances[0].id }))); await act.remove(S.selected); await calm(); await run("arrange.all")');
   assert.deepEqual(await run('return [S.plates.length, S.objects.length]'), [1, 1]);
 
+  step('something else right after the arrows, and in the middle of a drag');
+  const stand = () => run('const i = S.objects[0].instances[0]; return [i.min[0], S.es.undo]'), calmed = async () => { await page.waitForTimeout(450); await run(''); };
+  await run('await run("view.default"); await run("edit.select_all")');
+  let from = await stand();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('Control+z'); await calmed();
+  assert.deepEqual(await stand(), from, 'Undo takes the arrow back, not the step before');
+  await page.evaluate(async () => { const { engine } = await import('/src/core/engine.js'); window.quick = engine.call; engine.call = async (...a) => { await new Promise((r) => setTimeout(r, 60)); return window.quick.apply(engine, a); }; });
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight']) { await page.keyboard.press(key); await page.waitForTimeout(380); }
+  await calmed();
+  assert.ok(Math.abs((await stand())[0] - from[0] - 30) < 0.01, 'none is lost while the engine is slow');
+  await page.evaluate(async () => { (await import('/src/core/engine.js')).engine.call = window.quick; });
+  await run('await run("object.center")'); from = await stand();
+  for (const key of ['Escape', 'Delete', 'Tab']) {
+    p = await at(await middle());
+    await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(p[0] + 60, p[1], { steps: 4 }); await page.keyboard.press(key); await page.waitForTimeout(100); await page.mouse.move(p[0] + 90, p[1]); await page.mouse.up(); await run('');
+    if (key === 'Delete') { assert.equal(await run('return S.objects.length'), 0); await run('await run("edit.undo")'); }
+    if (key === 'Tab') await run('(await load("core/bus.js")).emit("goto", { tab: "prepare" })');
+    assert.deepEqual(await stand(), from, `${key}: the drag counts for nothing`);
+    await run('await run("edit.select_all")');
+  }
+
+  step('outline and copies stay with the model, a closed message stays closed');
+  await run('(await load("core/prefs.js")).setPref("show_outline", true); await (await load("core/actions.js")).addInstances(1); await calm(); (await load("core/actions.js")).select([{ object: S.objects[0].id, instance: S.objects[0].instances[0].id }])');
+  p = await at(await middle());
+  await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(p[0] - 60, p[1], { steps: 4 });
+  assert.equal(await run('const o = S.objects[0], m = view.instance(o.id, o.instances[0].id).children[0].matrixWorld.elements; return view.layer("overlay").children.length > 0 && view.layer("overlay").children.every((l) => Math.abs(l.matrixWorld.elements[12] - m[12]) < 0.001)'), true, 'the outline goes along');
+  await page.mouse.up(); await run('(await load("core/prefs.js")).setPref("show_outline", false); await run("view.front"); await run("view.fit"); await run("view.front")'); await page.waitForTimeout(100);
+  p = await at(await run('const i = S.objects[0].instances[0]; return [(i.min[0] + i.max[0]) / 2, i.min[1], 10]'));
+  await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(p[0] + 5, p[1] - 80, { steps: 4 }); await page.mouse.up(); await run('');
+  assert.ok((await run('return S.objects[0].instances.map((i) => i.min[2])')).every((z) => Math.abs(z) < 0.001), 'lifting one does not sink the other');
+  await run('await run("edit.undo"); await run("edit.undo"); await run("edit.undo"); await run("view.default"); await run("edit.select_all"); await (await load("core/actions.js")).moveBy(120, 0)');
+  await page.locator('[data-id="outside"] .vs-cv-x').click();
+  await run('await run("edit.deselect"); await run("edit.select_all")'); await page.waitForTimeout(100);
+  assert.equal(await page.locator('[data-id="outside"]').count(), 0);
+  await run('await run("edit.undo")');
+
+  step('modifiers and parts: a click takes them, drag and arrows move them in their object');
+  await run('await run("edit.deselect")'); p = await at(await middle());
+  await page.keyboard.down('Alt'); await page.mouse.click(...p); await page.keyboard.up('Alt');
+  assert.deepEqual(await run('return [S.selected.length, S.selected[0]?.volume]'), [1, undefined], 'the only part is the object');
+  await run('const act = await load("core/actions.js"); await act.addPart(S.objects[0].id, "modifier", "m"); await calm(); await run("edit.deselect")');
+  const partAt = async () => at(await run('const o = S.objects[0], m = view.part(o.id, o.instances[0].id, o.volumes[1].id); m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld); return [(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z]')), matrices = () => run('const o = S.objects[0]; return [o.instances[0].matrix[12], ...o.volumes.map((v) => v.matrix[12] * o.instances[0].matrix[0])]');
+  p = await partAt(); await page.mouse.click(...p);
+  assert.deepEqual(await run('return S.selected.map((s) => s.volume === S.objects[0].volumes[1].id)'), [true]);
+  let had = await matrices();
+  await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(p[0] + 40, p[1], { steps: 4 }); await page.mouse.up(); await run('');
+  let has = await matrices();
+  assert.ok(has[0] === had[0] && has[1] === had[1] && has[2] > had[2] + 5, JSON.stringify([had, has]));
+  await page.keyboard.press('ArrowLeft'); await calmed(); had = has; has = await matrices();
+  assert.ok(has[0] === had[0] && Math.abs(has[2] - had[2] + 10) < 0.01, JSON.stringify([had, has]));
+  await run('await run("edit.undo"); await run("edit.undo"); await run("edit.undo"); await run("edit.select_all")');
+
   step('rectangle, Ctrl, empty space');
   await run('await (await load("core/actions.js")).addShape("sphere", "Sphere", 20); await run("view.top"); await run("edit.deselect"); (await load("canvas/camera.js")).fitBed()');
   const a = await at([-10, -10, 0]), b = await at([266, 266, 0]);
@@ -157,6 +209,13 @@ try {
     notify({ id: 'one', level: 'warning', text: 'Twice the same', link: { text: 'Jump', run() {} } }); notify({ level: 'warning', text: 'Twice the same ' });
     const now = [count().length, /Jump/.test(count()[0].innerText)]; dismiss('one'); return now;`);
   assert.deepEqual(said, [1, true], 'the same words once, with the link');
+  const links = await run(`const { notify, dismiss } = await load('canvas/notify.js'), links = [];
+    for (const name of ['one', 'two']) notify({ id: 'link', level: 'warning', text: 'The same', link: { text: name, run() { links.push(name); } } });
+    document.querySelector('[data-id="link"] .vs-cv-link').click(); dismiss('link');
+    notify({ id: 'long', level: 'error', text: Array.from({ length: 60 }, (_, i) => 'Line ' + i).join('\\n') }); document.querySelector('[data-id="long"] .vs-cv-more').click();
+    const top = document.querySelector('[data-id="long"]').getBoundingClientRect().top - document.querySelector('.vs-cv-notes').getBoundingClientRect().top; dismiss('long');
+    return [links, Math.abs(top) < 2];`);
+  assert.deepEqual(links, [['two'], true], 'the link of the newer one; a long message shows its beginning and its cross');
   await page.close();
 
   step('phone: one finger turns, two pinch, a finger moves what is selected');

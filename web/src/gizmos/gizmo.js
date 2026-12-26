@@ -10,7 +10,8 @@ const DEFAULTS = {
   enter(ctx) {}, leave() {},            // ctx: { view, selection }
   refresh(ctx) {},                      // selection or model changed while it is open; draw() follows
   panel(host) {},                       // fills the panel under the bar
-  pointer(type, event, hit) { return false; }, // 'down' | 'move' | 'up' | 'cancel', hit: view.pick(); true: it is the tool's, the view must not move
+  pointer(type, event, hit, handle) { return false; }, // 'down' | 'move' | 'up' | 'cancel', hit: view.pick(); true: it is the tool's, the view must not move
+                                        // { wait: handle }: the engine is still busy; 'down' comes again with this handle when it is done
   wheel(event) { return false; },
   key(event) { return false; },
   draw(group) {},                       // handles, in the emptied view.layer('gizmo'); afterwards change them and call view.request()

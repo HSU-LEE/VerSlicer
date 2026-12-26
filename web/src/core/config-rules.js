@@ -130,7 +130,7 @@ export function corrections(key, cfg, more) {
     const printer = (k, to) => out.push({ scope: 'printer', key: k, to });
     if (!isOn(c.get('single_extruder_multi_material'))) for (const k of ['manual_filament_change', 'purge_in_prime_tower']) if (isOn(c.get(k))) printer(k, '0');
     const shapers = (SHAPERS[c.get('gcode_flavor')] ?? 'Default Disable').split(' ');
-    if (has('input_shaping_type') && !shapers.includes(c.get('input_shaping_type'))) printer('input_shaping_type', shapers[0]);
+    if (/^(gcode_flavor|input_shaping_emit)$/.test(key) && has('input_shaping_type') && !shapers.includes(c.get('input_shaping_type'))) printer('input_shaping_type', shapers[0]);
     const kind = /\/(\w+)/.exec(c.get('thumbnails'))?.[1]?.toUpperCase();
     if (key === 'thumbnails' && kind && has('thumbnails_format') && c.get('thumbnails_format') !== kind) printer('thumbnails_format', kind);
   }

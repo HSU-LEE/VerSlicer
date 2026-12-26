@@ -33,6 +33,11 @@ function draw() {
   if (!editor) showSidebar(false);
   if (title.textContent !== words) title.textContent = words;
 }
+/** How much of the window the on-screen keyboard covers, for the sheets at the lower edge. Two fingers that zoom are no keyboard. */
+function keyboard() {
+  const v = globalThis.visualViewport, covered = v.scale < 1.01 ? innerHeight - v.offsetTop - v.height : 0;
+  document.documentElement.style.setProperty('--vs-keyboard', `${covered > 80 ? Math.round(covered) : 0}px`); // less is a bar of the browser
+}
 export function mount(host) {
   title = el('span', {});
   opener = el('button', { type: 'button', class: 'vs-frame-opener', 'aria-label': t('frSettings'), 'aria-expanded': 'false', 'aria-controls': 'sidebar', onclick: () => showSidebar(!open) }, icon('process', 20), title);
@@ -48,6 +53,7 @@ export function mount(host) {
     if (i < 0 || (e.shiftKey ? i === 0 : i === all.length - 1)) { e.preventDefault(); all.at(e.shiftKey ? -1 : 0).focus(); }
   });
   for (const type of ['resize', 'orientationchange']) addEventListener(type, arrange);
+  for (const type of ['resize', 'scroll']) globalThis.visualViewport?.addEventListener(type, keyboard);
   for (const event of ['tab', 'printer', 'state', 'slicing']) on(event, draw);
   arrange();
 }

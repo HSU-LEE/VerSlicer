@@ -1,7 +1,7 @@
 // The tree of the object list, of Compare presets, of the zip dialog …, and the table with cells.
 import { el, props, px, newId, focus } from './el.js';
 import { iconNode } from './icons.js';
-import { tooltip } from './popup.js';
+import { byKeyboard, longPress, tooltip } from './popup.js';
 
 /* A node: { id, label, icon or icons: [...], children: [...], open = true, bold, title, className, selectable = true, rename }
    rename: true, or the text to begin with when it differs from the label */
@@ -17,7 +17,7 @@ import { tooltip } from './popup.js';
  *  tree.selected, tree.select(ids, { reveal, quiet = true }), tree.open(id, open), tree.edit(id), tree.current */
 export function tree({ nodes = [], columns = [], name, label, multi = false, selected = [], indent = 18, canSelect, onSelect, onOpen, onActivate, onRename, onMenu, onKey, className = '' } = {}) {
   const id = newId('tree'), folded = new Map(), chosen = new Set(selected);
-  let list = nodes, rows = [], current = null, anchor = null, editing = null, clickTimer = 0;
+  let list = nodes, rows = [], current = null, anchor = null, editing = null, clickTimer = 0, pressed = false, waiting = false;
   const body = el('div', { class: 'vs-tree-body', role: 'rowgroup' });
   const head = columns.some((c) => c.title) || name ? el('div', { class: 'vs-tree-head', role: 'row' }) : null;
   const node = el('div', { class: `vs-tree ${className}`.trim(), id, role: 'treegrid', tabindex: '0', 'aria-label': label, 'aria-multiselectable': multi ? 'true' : undefined }, head, body);
@@ -25,7 +25,8 @@ export function tree({ nodes = [], columns = [], name, label, multi = false, sel
   const place = (rowId) => rows.findIndex((r) => r.node.id === rowId);
 
   function draw() {
-    if (editing) return; // the field would lose what is typed; the next update comes after it
+    waiting = pressed; // new rows between press and click would take the click away
+    if (editing || pressed) return; // the field would lose what is typed; the next update comes after it
     const shown = columns.filter((c) => !c.hidden), next = [];
     node.style.setProperty('--vs-columns', `minmax(0, 1fr) ${shown.map((c) => (typeof c.width === 'number' ? `${c.width}px` : c.width ?? '30px')).join(' ')}`);
     head?.replaceChildren(el('span', { role: 'columnheader' }, name ?? ''), ...shown.map((c) => el('span', { role: 'columnheader', class: 'vs-tree-cell' }, c.title ?? '')));
@@ -104,8 +105,15 @@ export function tree({ nodes = [], columns = [], name, label, multi = false, sel
   }
 
   const own = (e) => e.target.closest('button, input, a, select, [data-own]'); // things in cells look after themselves
+  const release = () => { pressed = false; if (waiting) draw(); };
+  body.addEventListener('pointerdown', () => {
+    pressed = true;
+    const up = () => { for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, up, true); setTimeout(release); }; // the click comes first
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, up, true);
+  });
   body.addEventListener('click', (e) => {
     const row = e.target.closest('.vs-tree-row'), target = rows.find((r) => r.row === row)?.node;
+    release();
     if (!target || own(e)) return;
     if (e.target.classList.contains('vs-tree-fold') && e.target.classList.length > 1) { fold(target.id, !isOpen(target)); return; }
     const again = chosen.size === 1 && chosen.has(target.id) && e.target.classList.contains('vs-tree-label') && e.detail === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey;
@@ -119,13 +127,18 @@ export function tree({ nodes = [], columns = [], name, label, multi = false, sel
     if (!target || own(e) || (e.target.classList.contains('vs-tree-fold') && e.target.classList.length > 1)) return;
     if (onActivate) onActivate(target.id); else if (target.rename) edit(target.id); else fold(target.id, !isOpen(target));
   });
+  function menu(e, x, y, key = false) {
+    if (!onMenu || editing) return;
+    const target = key ? current : rows.find((r) => r.row === e.target.closest('.vs-tree-row'))?.node.id ?? null;
+    if (target !== null && !chosen.has(target)) pick(target);
+    const r = (rows[place(target)]?.row ?? node).getBoundingClientRect();
+    onMenu([...chosen], key ? { x: r.left + 24, y: r.bottom } : { x, y }, target);
+  }
+  const hold = longPress(node, menu);
   node.addEventListener('contextmenu', (e) => {
     if (!onMenu || editing) return;
     e.preventDefault();
-    const key = !e.clientX && !e.clientY, target = key ? current : rows.find((r) => r.row === e.target.closest('.vs-tree-row'))?.node.id ?? null;
-    if (target !== null && !chosen.has(target)) pick(target);
-    const r = (rows[place(target)]?.row ?? node).getBoundingClientRect();
-    onMenu([...chosen], key ? { x: r.left + 24, y: r.bottom } : { x: e.clientX, y: e.clientY }, target);
+    if (!hold.down()) menu(e, e.clientX, e.clientY, byKeyboard(e)); // else it is the browser's own long press; ours is under way
   });
   let typed = '', typedAt = 0;
   node.addEventListener('keydown', (e) => {

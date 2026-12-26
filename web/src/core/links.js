@@ -20,7 +20,9 @@ export function readLink() {
   if (job) try { link = decode(job); } catch { /* cut off on the way */ }
   if (!plain(link)) link = {};
   S.link = { v: 1, p: Object.hasOwn(PURPOSES, link.p) ? link.p : 'plain', s: plain(link.s) ? link.s : {}, m: model ?? (typeof link.m === 'string' ? link.m : '') };
-  history.replaceState(null, '', location.pathname);
+  const left = new URLSearchParams(location.search); // a language stays
+  left.delete('model');
+  history.replaceState(null, '', location.pathname + `?${left}`.replace(/^\?$/, ''));
   if (S.link.m) fetchModel(S.link.m);
 }
 /** Inside an action only. Settings from a link are data from a stranger: only known print settings, never code. */

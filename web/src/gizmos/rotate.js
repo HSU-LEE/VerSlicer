@@ -102,10 +102,11 @@ export default gizmo({
   refresh() { now = chosen(); if (same(now) !== last) { last = same(now); opened = turnOf(own()); } numbers(); },
   leave() { hint(null); tell(''); if (drag) endPreview(true); dispose(layer); host?.querySelector('.vs-im-help')?.close(); layer = host = ui = now = drag = over = null; rings = []; },
   panel(h) { host = h; fill(); },
-  pointer(type, event) {
+  pointer(type, event, hit, handle = null) {
     if (type === 'down') {
-      const axis = event.button ? null : grab(event, rings.map((r) => ({ id: r.axis, node: r.knob, off: !r.all.visible })));
-      if (axis === null || S.working) return false;
+      const axis = handle ?? (event.button ? null : grab(event, rings.map((r) => ({ id: r.axis, node: r.knob, off: !r.all.visible }))));
+      if (axis === null || !rings[axis]) return false;
+      if (S.working) return { wait: axis };
       drag = { axis, angle: 0 }; over = axis;
       pose();
       return true;

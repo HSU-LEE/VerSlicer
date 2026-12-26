@@ -2,19 +2,29 @@
 // Reading commands go through ask(). Never wait for one of them from inside an action: it would wait for itself.
 import { S } from '../state.js';
 import { t, trMessage } from '../i18n.js';
-import { store } from '../store.js';
 import { emit } from './bus.js';
 import { EngineError, engine } from './engine.js';
 import { scene } from './scene.js';
 import { recorded } from './history.js';
-import { lastSession, restoreSession, saveSoon } from './session.js';
+import { lastSession, putBack, restoreSession, saveSoon, unsaved } from './session.js';
 import { cancel, markStale, rescue } from './slicing.js';
-import { switchPrinter, syncPrinter, syncSlot } from './presets.js';
+import { restoreOwn, switchPrinter, syncPrinter, syncSlot } from './presets.js';
 
 let working = Promise.resolve(), reviving = false;
 export const isReviving = () => reviving;
 /** Resolves when everything that was asked for until now is done. */
 export const settled = () => working;
+let counting = Promise.resolve();
+/** For functions that count from what is there and then call change(): of two fast clicks the second has to see what the
+ *  first did. Runs when nothing waits any more. Never from inside an action. */
+export function afterOthers(run) {
+  S.working++;
+  const answer = counting.then(async () => {
+    try { for (let last = null; last !== working;) await (last = working); return await run(); } finally { S.working--; emit('state'); }
+  });
+  counting = answer.catch(() => {});
+  return answer;
+}
 
 /** The engine answers nothing while it slices. Whoever waited for it here would keep everybody behind it waiting too, Cancel included. */
 const free = () => { if (S.phase === 'slicing') throw new EngineError('busy', 'busy'); };
@@ -44,16 +54,18 @@ export async function failed(e) {
 }
 
 /** Runs one change. name: the desktop's name of the undo step. plates: whose slicing result is no longer true.
+ *  risky: it often fails, and what was sliced must outlive that. The action gets a function (id) → id of now: a slice that
+ *  had to be stopped leaves a new engine, in which objects, copies and parts have other numbers.
  *  The answer is what the action returns, true when that is nothing (undefined, or the null of most engine commands); false: it failed and nothing was changed. */
-export function change(name, action, { objects = true, config = true, undo = true, plates = config ? 'all' : 'current' } = {}) {
+export function change(name, action, { objects = true, config = true, undo = true, risky = false, plates = config ? 'all' : 'current' } = {}) {
   return queued(async () => {
-    let taken = false;
+    let taken = false, lost = [], ids = null;
     try {
-      if (S.phase === 'slicing') await cancel();
+      if (S.phase === 'slicing') ids = await cancel();
       const old = plates === 'all' ? S.plates.map((_, i) => i) : plates === 'current' ? [S.plate] : plates;
-      await rescue(old);
+      lost = await rescue(risky ? [] : old);
       if (undo) { await engine.call('snapshot', { name }); taken = true; }
-      const result = await action();
+      const result = await action((id) => ids?.get(id) ?? id);
       if (config) { await readConfig(); syncSlot(); }
       if (objects) await readObjects();
       else if (undo && !config) { S.es.undo++; S.es.redo = 0; }
@@ -70,6 +82,7 @@ export function change(name, action, { objects = true, config = true, undo = tru
         if (taken) await engine.call('undo').then(() => engine.call('drop_redo')).catch(() => {});
         if (config) { await readConfig().catch(() => {}); syncPrinter(); syncSlot(); }
         if (objects) await readObjects().catch(() => {});
+        markStale(lost);
       }
       await failed(e);
       return false;
@@ -95,6 +108,7 @@ export async function readConfig() {
   const scopes = ['print', 'filament', 'printer'];
   const [es, project, ...both] = await Promise.all([engine.call('state'), engine.call('config', { scope: 'project' }),
     ...scopes.map((scope) => engine.call('config', { scope })), ...scopes.map((scope) => engine.call('base_config', { scope }))]);
+  for (const d of Object.values(es.dirty)) d.changed = d.changed.filter((key) => !/_settings_id$/.test(key)); // names, no settings (skipped_in_dirty of Preset.cpp)
   S.es = es;
   S.cfg = { print: both[0], filament: both[1], printer: both[2], project };
   S.base = { print: both[3], filament: both[4], printer: both[5] };
@@ -144,11 +158,11 @@ export async function revive(session, exact = false) {
   S.busy = t('compiling');
   emit('state');
   try {
-    const s = session === undefined ? lastSession() ?? await store.get('session') : session;
+    const s = session === undefined ? lastSession() : session, changed = unsaved();
     await engine.restart();
-    await engine.send('restoreUserFiles', { files: (await store.get('presets')) ?? {} });
+    await restoreOwn();
     await engine.call('load_profiles');
-    if (s) await restoreSession(s); else await switchPrinter(S.printer, false);
+    if (s) await restoreSession(s, exact); else { await switchPrinter(S.printer, false); if (session === undefined) await putBack(changed); }
     if (!exact) markStale('all');
   } catch (e) {
     console.error(e);

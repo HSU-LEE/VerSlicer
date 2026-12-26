@@ -32,11 +32,12 @@ function old(raw) {
   return String.fromCharCode(...raw);
 }
 
-/** Who wrote a 3MF, and what it carries: { from: 'own' | 'bambu' | 'prusa' | 'other', version, config: the project's settings or null } (bbs_3mf.cpp). */
+/** Who wrote a 3MF, and what it carries: { from: 'own' | 'bambu' | 'prusa' | 'other', version, config: the project's settings or null, broken: it is no ZIP, or only
+ *  a part of one } (bbs_3mf.cpp). */
 export async function about3mf(buffer) {
   const facts = { from: 'other', version: '', config: null };
   let files;
-  try { files = entries(buffer); } catch { return facts; }
+  try { files = entries(buffer); } catch { return { ...facts, broken: true }; }
   const find = (name) => files.find((f) => f.name.toLowerCase() === name), model = find('3d/3dmodel.model'), config = find('metadata/project_settings.config');
   try {
     // The names stand in front of the meshes.

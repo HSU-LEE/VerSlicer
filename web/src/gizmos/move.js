@@ -86,10 +86,11 @@ export default gizmo({
   },
   leave() { hint(null); tell(''); if (drag) endPreview(true); dispose(layer); host?.querySelector('.vs-im-help')?.close(); layer = host = now = drag = over = null; handles = []; },
   panel(h) { host = h; fill(); },
-  pointer(type, event) {
+  pointer(type, event, hit, handle = null) {
     if (type === 'down') {
-      const id = event.button ? null : grab(event, handles);
-      if (id === null || S.working) return false;
+      const id = handle ?? (event.button ? null : grab(event, handles));
+      if (id === null || !handles[id]) return false;
+      if (S.working) return { wait: id };
       const start = V().setFromMatrixPosition(handles[id].node.matrixWorld), axis = box.axes[id];
       drag = { id, axis, start, from: alongAxis(ray(spot(event)), start, axis), by: 0 };
       light(id);

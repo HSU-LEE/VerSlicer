@@ -4,8 +4,8 @@ import { t, tr } from '../i18n.js';
 import { emit } from '../core/bus.js';
 import { parentValues, reservedTags, fill, setExtruders, slotType } from '../core/config-checks.js';
 import { choices, isOn } from '../core/config-rules.js';
-import { ask, checkBox, closePopups, colorField, comboBox, contextMenu, el, iconButton, pickColor, showTooltip, spinInput, textArea, textInput, tooltip } from '../ui/index.js';
-import { commit, commitTyped, modelSource, partOf, presetSource, tellError } from './commit.js';
+import { ask, checkBox, closePopups, colorField, comboBox, contextMenu, el, focus, iconButton, pickColor, showTooltip, spinInput, textArea, textInput, tooltip } from '../ui/index.js';
+import { commit, commitTyped, isListed, modelSource, partOf, presetSource, tellError } from './commit.js';
 
 const WIKI = 'https://www.orcaslicer.com/wiki/';
 const sequence = (label) => ({ type: 'enum', label, values: ['Auto', 'Customize'], labels: ['Auto', 'Customize'] });
@@ -93,7 +93,7 @@ function control(key, source, index, { height, code, full, lineOf }) {
     const node = textArea({ width: '100%', height: height ? height * 10 : 48, label: name || tr(lineOf ?? ''), title: key === 'post_process' ? () => t('stScripts') : tip, onChange: (text) => {
       const tags = code && /gcode/.test(key) ? reservedTags(text) : [];
       if (tags.length) tellTags(tags, lineOf);
-      commit(source, key, key === 'post_process' ? text.split('\n') : text, index);
+      commit(source, key, key === 'post_process' ? (text ? text.split('\n') : []) : text, index);
     } });
     return plain(node, (v) => { if (document.activeElement !== node || node.dataset.sent === v) node.value = v; });
   }
@@ -108,7 +108,8 @@ function control(key, source, index, { height, code, full, lineOf }) {
   const node = textInput({ unit, label: name, title: tip, width: full ? '100%' : 120, inputmode: /^(float|int|percent)/.test(d.type) ? 'decimal' : undefined, 'data-enter': '', onChange: typed });
   return plain(node, (v) => { node.value = v === 'nil' ? '' : strip(v); });
 }
-const kindIndex = (key, index) => (/s$/.test(defOf(key).type) && !/^points/.test(defOf(key).type) ? index : undefined);
+/** The entry a field edits, undefined when it holds the whole list. */
+const kindIndex = (key, index) => (isListed(key) && key !== 'post_process' ? index : undefined);
 function tellTags(tags, title) {
   const lines = `:\n${tags.map((tag) => `;${tag}\n`).join('')}`, text = tags.length > 1 ? 'Following lines %s contain reserved keywords.\nPlease remove them, or will beat G-code visualization and printing time estimation.' : 'Following line %s contains reserved keywords.\nPlease remove it, or will beat G-code visualization and printing time estimation.';
   ask({ icon: 'warning', title: `${tr('Reserved keywords found')} ${tr(title ?? '')}`.trim(), text: fill(tr(text), lines) });
@@ -121,6 +122,12 @@ export function resetButton(source, onClick) {
   const node = iconButton({ icon: source.preset ? 'undo' : 'lock_normal', className: 'vs-set-reset', title: () => tr(source.preset ? 'Click to drop current modify and reset to saved value.' : 'Click to reset current value and attach to the global value.'), name: tr('Reset'), onClick });
   node.update = (on) => { node.classList.toggle('vs-set-on', on); node.tabIndex = on ? 0 : -1; if (on) node.removeAttribute('aria-hidden'); else node.setAttribute('aria-hidden', 'true'); };
   return node;
+}
+/** Before a button that was pressed goes away: without the focus somewhere the window would not hear Esc any more. next: where the keyboard goes on. */
+export function keepFocus(node, next) {
+  if (node !== document.activeElement) return;
+  const place = node.closest('.vs-dialog, .vs-set-scroll');
+  if (next && node.matches(':focus-visible')) focus(next); else place?.focus({ preventScroll: true });
 }
 /** Asks the assistant about a setting, with the words of Assistant/AssistantSettingExplain.cpp. */
 async function explain(key) {
@@ -149,7 +156,9 @@ export function makeField(key, source, index = 0, options = {}) {
     update(enabled = true, ghost) {
       const has = source.has(key), value = has ? source.value(key, index) : '';
       c.update(ghost ?? value, { mixed: has && source.mixed(key), disabled: !enabled });
-      reset.update(source.preset ? this.changed() : source.own(key));
+      const on = source.preset ? this.changed() : source.own(key);
+      if (!on) keepFocus(reset, c.node.input ?? c.node);
+      reset.update(on);
     },
   };
 }

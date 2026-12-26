@@ -3,7 +3,7 @@
 #assistant { display: flex; min-height: 0; background: var(--vs-bg); color: var(--vs-text); }
 .vs-ai-sash { flex: none; width: 5px; background: #DDDCDA; cursor: ew-resize; touch-action: none; }
 .vs-ai-sash:focus-visible { outline-offset: -1px; }
-.vs-ai-pane { display: flex; flex-direction: column; width: var(--vs-ai-width, 340px); min-height: 0; padding-bottom: 14px; }
+.vs-ai-pane { display: flex; flex-direction: column; width: max(300px, min(var(--vs-ai-width, 340px), 100vw - 700px)); min-height: 0; padding-bottom: 14px; } /* the plate keeps room when the window gets smaller */
 .vs-ai-caption { display: flex; flex: none; height: 17px; margin-bottom: 14px; }
 .vs-ai-caption h2 { flex: 1 1 auto; padding-left: 3px; font: var(--vs-body-10); line-height: 16px; color: var(--vs-text-faint); }
 .vs-ai-close { position: relative; width: 20px; }

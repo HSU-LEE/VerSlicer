@@ -4,7 +4,7 @@ import { S, isMac } from '../state.js';
 import { t, tr } from '../i18n.js';
 import { on } from '../core/bus.js';
 import { run } from '../core/actions-registry.js';
-import { closePopups, el, focus, icon, openMenu, setIcon } from '../ui/index.js';
+import { closePopups, el, focus, icon, openMenu, setIcon, single } from '../ui/index.js';
 import { macBar, menu } from './menus.js';
 import { isPhone } from './phone.js';
 
@@ -24,7 +24,7 @@ function opensMenu(button, name, { row, ...where }) {
     menuOf = button;
     button.classList.add('vs-frame-open');
     button.setAttribute('aria-expanded', 'true');
-    const done = openMenu(menu(name, Boolean(row)), button, { label: button.textContent.trim() || button.getAttribute('aria-label'), ...where, onSide: (step) => {
+    const done = openMenu(menu(name === 'more' && isPhone() ? 'phone' : name, Boolean(row)), button, { label: button.textContent.trim() || button.getAttribute('aria-label'), ...where, onSide: (step) => {
       const all = row ? [...row.children] : [...bar.querySelectorAll('[aria-haspopup]:not(:disabled)')];
       all.at((all.indexOf(button) + step) % all.length)?.showMenu(true);
     } });
@@ -48,7 +48,7 @@ function opensMenu(button, name, { row, ...where }) {
 const tool = (id, name, picture, label, onclick) => el('button', { type: 'button', class: 'vs-frame-tool', data: { tool: id }, 'aria-label': name, onclick }, icon(picture, 18), label ? el('span', {}, label) : null);
 
 function desktopBar() {
-  const save = () => run('file.save') || run('file.save_as');
+  const save = single(() => run('file.save') || run('file.save_as'));
   const full = document.documentElement.requestFullscreen ? tool('full', t('frFullscreen'), 'topbar_max', '', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})) : null;
   return el('div', { class: 'vs-frame-bar', role: 'toolbar', 'aria-label': t('frMenus') },
     opensMenu(tool('file', tr('File'), 'topbar_file', tr('File')), 'file', { gap: 3 }), opensMenu(tool('more', t('frMenus'), 'topbar_dropdown'), 'more', { gap: 3 }),

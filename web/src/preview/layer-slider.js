@@ -6,7 +6,7 @@ import { define } from '../core/actions-registry.js';
 import { t, tr } from '../i18n.js';
 import { el, icon, popup, setIcon, tooltip } from '../ui/index.js';
 import { layerTime } from './data.js';
-import { activeLayer, lastLayer, moveActive, now, setActive, switchOneLayer } from './current.js';
+import { activeLayer, lastLayer, moveActive, now, setActive, switchOneLayer, toView } from './current.js';
 
 const P = S.preview;
 const APART = 7.2; // how much the thumbs keep between them
@@ -65,7 +65,7 @@ function down(e) {
   e.preventDefault();
   const hit = P.one ? null : ['high', 'low'].map((name) => [Math.abs(place(name === 'low' ? P.low : P.high, name) - y), name]).filter(([d]) => d <= near).sort((a, b) => a[0] - b[0])[0];
   if (hit) setActive(hit[1]);
-  thumbs[P.one ? 'high' : P.active].focus({ preventScroll: true });
+  toView();
   const start = y - place(activeLayer(), active()), grabbed = Math.abs(start) <= near, to = (v) => moveActive(layerAt(v, active()));
   if (!grabbed) to(y);
   box.setPointerCapture(e.pointerId);

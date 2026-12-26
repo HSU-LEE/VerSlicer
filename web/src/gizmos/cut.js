@@ -9,7 +9,7 @@ import { view } from '../canvas/viewport.js';
 import { gizmo } from './gizmo.js';
 import { AXIS, GREY, Overlay, WHITE, YELLOW, chain, cone, dispose, flat, grab, lines, ray, sphere, spot, tell } from './handles.js';
 import { AXES, M, V, alongAxis, extent, meet, ringAngle, section, step } from './math.js';
-import { help, later, unit, wide } from './panels.js';
+import { help, later, rewrite, unit, wide } from './panels.js';
 import { chosen, cutBy, oneWhole } from './selection.js';
 
 const UPPER = [0, 1, 1], LOWER = [1, 0, 1], PLAIN = [0.9, 0.9, 0.9], BAD = [1, 0.8, 0.8], X = 0, Y = 1, Z = 2, PLANE = 3;
@@ -173,7 +173,7 @@ async function perform() {
 function fill() {
   const first = Math.max(wide(tr('Mode')), wide(tr('Build Volume')), wide(tr('Cut position'))) + 16, name = (words) => el('span', { class: 'vs-giz-name', style: { width: `${first}px` } }, words), row = (...cells) => el('div', { class: 'vs-giz-row' }, ...cells);
   ui = {
-    size: el('span', { class: 'vs-giz-size-text' }), z: im.number({ width: 40, name: tr('Cut position'), onChange: (v) => put(center.clone().setZ(v / unit().factor)) }),
+    size: el('span', { class: 'vs-giz-size-text' }), z: im.number({ width: 40, name: tr('Cut position'), onChange: (v) => { put(center.clone().setZ(v / unit().factor)); rewrite(ui.z, center.z * unit().factor); } }),
     revert: im.iconButton({ icon: () => icon('revert_btn', 16, { mask: true }), title: tr('Reset cutting plane'), onClick: reset }), reset: im.button({ label: tr('Reset cut'), title: tr('Reset cutting plane and remove connectors'), onClick: reset }),
     upper: side(upper, '#00FFFF', tr('Upper part')), lower: side(lower, '#FF00FF', tr('Lower part')), go: im.button({ label: tr('Perform cut'), onClick: perform }), warnings: el('div', { class: 'vs-giz-warnings', role: 'status' }),
   };
@@ -200,7 +200,7 @@ export default gizmo({
       if (line) { line.end = spot(event); [line.to] = near(event); byLine(); return true; }
       const id = find(event, hit);
       if (event.shiftKey && (id === null || id === PLANE)) { const [from, sight] = near(event); line = { from, to: from, sight, begin: spot(event), end: spot(event) }; tell(''); pose(); view.request(); return true; }
-      if (event.ctrlKey || event.metaKey || id === null || S.working) return false;
+      if (event.ctrlKey || event.metaKey || id === null) return false;
       over = id;
       if (id === X || id === Y) drag = { id, turn: turn.clone(), angle: 0 };
       else { const n = normal(), at = id === Z ? center.clone().addScaledVector(n, radius / 2) : meet(ray(spot(event)), center, n); drag = { id, n, at, from: alongAxis(ray(spot(event)), at, n), center: center.clone(), begin: spot(event), moved: false }; }

@@ -16,8 +16,8 @@ export function mount(host) {
   const arrow = icon('tips_arrow', 16, { className: 'vs-side-arrow' });
   const scope = switchButton({ labels: [tr('Global'), tr('Objects')], maxWidth: 120, name: tr('Objects'), className: 'vs-side-scope', 'data-control': 'scope', onChange: (on) => { stop(); S.scope = shown = on ? 'objects' : 'global'; emit('state'); } });
   const mode = modeSwitch({ value: S.mode, onChange: (value) => setMode(value) });
-  const tool = (name, title, onClick, action) => iconButton({ icon: name, title, onClick, className: 'vs-side-tool', 'data-control': action });
-  const cycle = tool('advanced', tr('Cycle settings visibility'), () => mode.next(), 'mode'), all = tool('table', () => `${tr("View all object's settings")}\n${t('obLater')}`, null, 'table'), both = tool('compare', tr('Compare presets'), () => compare.open('print'), 'compare');
+  const tool = (name, title, onClick, action, spoken = title) => iconButton({ icon: name, title, name: spoken, onClick, className: 'vs-side-tool', 'data-control': action });
+  const cycle = tool('advanced', tr('Cycle settings visibility'), () => mode.next(), 'mode'), all = tool('table', () => `${tr("View all object's settings")}\n${t('obLater')}`, null, 'table', tr("View all object's settings")), both = tool('compare', tr('Compare presets'), () => compare.open('print'), 'compare');
   host.append(titleBar({ icon: 'process', title: tr('Process'), left: [scope, arrow], className: 'vs-side-title vs-side-process-title' }, cycle, mode, all, both));
   cycle.classList.add('vs-side-near');
   all.disabled = true; // until objects/table.js is built

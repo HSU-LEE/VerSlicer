@@ -54,10 +54,11 @@ occt-import-js|https://github.com/kovacsv/occt-import-js`.split('\n').map((l) =>
 /** about({ version: '3.2.2', build: 'ab12cd34' }); both come from the engine's version command. */
 export function about({ version = '', build = '' } = {}) {
   const picture = isDark() ? 'OrcaSlicer_about_dark.png' : 'OrcaSlicer_about.png';
+  const head = el('div', { class: 'vs-about-head', style: { backgroundImage: `url("data/images/${picture}")` } }, el('div', {}, el('p', { class: 'vs-about-version' }, version), build ? el('p', { class: 'vs-about-build' }, `Build ${build}`) : null));
   return openDialog({
-    title: tr('About %s').replace('%s', 'VerSlicer'), padding: false, className: 'vs-about',
+    title: tr('About %s').replace('%s', 'VerSlicer'), padding: false, className: 'vs-about', focus: head, // not the first link, which stands at the end
     body: [
-      el('div', { class: 'vs-about-head', style: { backgroundImage: `url("data/images/${picture}")` } }, el('div', {}, el('p', { class: 'vs-about-version' }, version), build ? el('p', { class: 'vs-about-build' }, `Build ${build}`) : null)),
+      head,
       el('div', { class: 'vs-about-text' }, TEXTS.map((t) => el('p', {}, tr(t)))),
       el('div', { class: 'vs-about-foot' },
         el('div', {}, el('p', {}, 'Copyright © 2026 VerSlicer.\nBased on OrcaSlicer. Original copyright and license notices are preserved.'), link({ label: 'https://hsu-lee.github.io/VerSlicer_Web/', href: 'https://hsu-lee.github.io/VerSlicer_Web/', bold: false }), link({ label: 'https://github.com/hsu-lee/VerSlicer', href: 'https://github.com/hsu-lee/VerSlicer', bold: false })),

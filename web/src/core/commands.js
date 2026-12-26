@@ -12,7 +12,7 @@ import { MAX_PLATES, addPlate, removePlate } from './plates.js';
 import { pref, setPref } from './prefs.js';
 import { cancelSlice, fresh, hasPrintable, sliceAll, slicePlate } from './slicing.js';
 
-const canvas = 'canvas', preview = 'preview', frame = 'frame', list = 'list', view = [canvas, preview], edit = [canvas, list];
+const canvas = 'canvas', preview = 'preview', frame = 'frame', list = 'list', view = [canvas, preview], edit = [canvas, list], anywhere = [frame, canvas, list];
 // [id, label or [text, context], icon, keys, when, limit]
 const COMMANDS = [
   // File
@@ -26,7 +26,7 @@ const COMMANDS = [
   ['export.toolpaths', 'Export toolpaths as OBJ…', 'menu_export_toolpaths'], ['export.configs', 'Export Preset Bundle…', 'menu_export_config'],
   ['file.preset_bundle', 'Preset Bundle'],
   // Edit
-  ['edit.undo', 'Undo', 'menu_undo', 'C+Z', edit], ['edit.redo', 'Redo', 'menu_redo', 'C+Y', edit],
+  ['edit.undo', 'Undo', 'menu_undo', 'C+Z', anywhere], ['edit.redo', 'Redo', 'menu_redo', 'C+Y', anywhere],
   ['edit.cut', 'Cut', 'menu_cut', 'C+X', edit], ['edit.copy', 'Copy', 'menu_copy', 'C+C', edit], ['edit.paste', 'Paste', 'menu_paste', 'C+V', edit],
   ['edit.delete', 'Delete selected', 'menu_remove', ['Del', 'Backspace'], edit], ['edit.delete_all', 'Delete all', 'menu_remove', 'C+D', edit],
   ['edit.clone', 'Clone selected', 'menu_remove', 'C+K', edit], ['plate.duplicate', 'Duplicate Current Plate', 'menu_remove'],
@@ -101,7 +101,7 @@ const exportable = () => { const r = fresh(); return idle() && Boolean(r) && !r.
 const chosen = () => S.selected[0]?.object;
 
 connect('file.new', async () => await mayLeaveProject() && newProject());
-connect('file.save', () => saveProject(), () => idle() && S.project.dirty && hasModel());
+connect('file.save', () => saveProject(), () => idle() && S.project.dirty);
 connect('file.save_as', () => saveProject(), () => idle() && hasModel());
 connect('export.sliced', () => exportSliced(), exportable);
 connect('print.export_sliced', () => exportSliced(), exportable);
@@ -112,7 +112,7 @@ connect('edit.undo', undo, () => canUndo() && S.tab === 'prepare');
 connect('edit.redo', redo, () => canRedo() && S.tab === 'prepare');
 connect('edit.delete', () => act.remove(S.selected), picked);
 connect('object.delete', () => act.remove(S.selected), picked);
-connect('edit.delete_all', act.removeAll, () => prepare() && S.objects.length > 0);
+connect('edit.delete_all', act.removeEverything, () => prepare() && S.objects.length > 0);
 connect('edit.select_all', () => act.select(act.everything()), () => prepare() && hasModel());
 connect('plate.select_all', () => act.select(act.everything()), () => prepare() && hasModel());
 connect('edit.select_all_plates', () => act.select(S.objects.flatMap((o) => o.instances.map((i) => ({ object: o.id, instance: i.id })))), () => prepare() && S.objects.length > 0);
@@ -139,7 +139,7 @@ for (const [axis, id] of ['object.mirror_x', 'object.mirror_y', 'object.mirror_z
 for (const [id, into] of [['object.split_objects', 'objects'], ['object.to_objects', 'objects'], ['object.split_parts', 'parts'], ['object.to_parts', 'parts']]) connect(id, () => act.split(chosen(), into), oneObject);
 connect('object.export_stl', () => exportStl(chosen()), oneObject);
 
-for (const [kind, label, icon] of SHAPES) define({ id: `shape.${kind}`, label, icon, keys: '', when: '', enabled: idle, run: () => act.addShape(kind, label) });
+for (const [kind, label, icon] of SHAPES) define({ id: `shape.${kind}`, label, icon, keys: '', when: '', enabled: idle, run: () => act.addShape(kind, tr(label)) });
 for (const [name, label, file] of HANDY) define({ id: `handy.${name}`, label, icon: '', keys: '', when: '', enabled: idle, run: () => addHandyModel(file) });
 
 /** Menu entries that switch a preference; the parts that draw listen to 'prefs'. */

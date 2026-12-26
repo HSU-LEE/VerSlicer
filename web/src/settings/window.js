@@ -25,6 +25,6 @@ export async function openWindow(scope, page, { locked = false } = {}) {
   const bar = mountPresetBar(body, scope, { locked }), pages = mountPages(body, { tab: scope, page });
   open = { scope, handle, pages };
   await handle.closed;
-  open = null;
+  if (open?.handle === handle) open = null; // another window can have taken its place
   bar.close(); pages.close();
 }

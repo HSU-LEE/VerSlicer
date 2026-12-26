@@ -1,12 +1,12 @@
 // Lay on face: plates on the flat sides of the convex hull; a click puts the model on that side (04 §5.6; GLGizmoFlatten.cpp).
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { layFlat } from '../core/actions.js';
 import { view } from '../canvas/viewport.js';
 import { gizmo } from './gizmo.js';
 import { Overlay, dispose, flat, grab } from './handles.js';
+import { M, V, around } from './math.js';
 import { standingPlanes } from './planes.js';
-import { chosen, drift, oneWhole } from './selection.js';
+import { apply, chosen, drift, oneWhole } from './selection.js';
 
 const COLOR = [0.96, 0.93, 0.93], ALPHA = 0.5;
 let layer = null, plates = [], over = null, made = { key: '', planes: [] };
@@ -41,9 +41,10 @@ export default gizmo({
   pointer(type, event) {
     if (type === 'move' && event.pointerType !== 'touch') { light(event.buttons ? null : grab(event, plates)); return over !== null; }
     if (type !== 'down' || event.button || event.ctrlKey || event.metaKey || S.working) return false;
-    const id = grab(event, plates), item = chosen().items[0];
+    const id = grab(event, plates), now = chosen();
     if (id === null) return false;
-    layFlat({ object: item.object, instance: item.instance, normal: made.planes[id].normal.toArray() });
+    const down = M().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(made.planes[id].normal, V(0, 0, -1)));
+    apply('Gizmo-Place on Face', now, (item) => around(V().setFromMatrixPosition(item.place), down), { together: true }); // the other copies follow, as in the program
     return true;
   },
   draw,

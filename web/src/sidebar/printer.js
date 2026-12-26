@@ -40,14 +40,14 @@ export function mount(host) {
   cover.addEventListener('error', () => { if (!cover.src.endsWith('printer_placeholder.png')) cover.src = 'data/images/printer_placeholder.png'; });
   const printers = comboBox({ label: tr('Printer'), width: '100%', height: 30, maxWidth: 'double', placeholder: t('sdChoose'), className: 'vs-side-plain', title: () => S.printer?.preset ?? '', 'data-control': 'printer',
     items: () => [...printerItems(), command('Select/Remove printers (system presets)', () => choosePrinters()), command('Create printer', () => createPrinter.open())],
-    onChange: async (_, item) => { await changePrinter(item.target); draw(); } });
+    onChange: async (_, item) => { await changePrinter(item.target); again(); } });
   const pencil = iconButton({ icon: 'edit', title: tr('Click to edit preset'), className: 'vs-side-pencil', 'data-control': 'printer-edit', onClick: () => openWindow('printer') });
   const printerCard = card('printer', printers, cover, printers, pencil);
 
-  const nozzles = comboBox({ label: tr('Nozzle'), width: 66, height: 26, items: nozzleItems, className: 'vs-side-plain', 'data-control': 'nozzle', onChange: async (value) => { await changeNozzle(value); draw(); } });
+  const nozzles = comboBox({ label: tr('Nozzle'), width: 66, height: 26, items: nozzleItems, className: 'vs-side-plain', 'data-control': 'nozzle', onChange: async (value) => { await changeNozzle(value); again(); } });
   const material = el('span', { class: 'vs-side-small' }), nozzleCard = card('nozzle', nozzles, el('span', { class: 'vs-side-small' }, tr('Nozzle')), nozzles, material);
 
-  const beds = comboBox({ label: tr('Bed type'), width: 24, height: 30, items: bedItems, text: () => '', className: 'vs-side-plain', 'data-control': 'bed', onOpen: () => preview(false), onChange: async (value) => { await chooseBed(value); draw(); } });
+  const beds = comboBox({ label: tr('Bed type'), width: 24, height: 30, items: bedItems, text: () => '', className: 'vs-side-plain', 'data-control': 'bed', onOpen: () => preview(false), onChange: async (value) => { await chooseBed(value); again(); } });
   const picture = el('img', { class: 'vs-side-plate', alt: '', draggable: 'false' }), bedCard = card('bed', beds, beds, picture);
   host.append(el('div', { class: 'vs-side-cards' }, printerCard, nozzleCard, bedCard));
 
@@ -77,6 +77,8 @@ export function mount(host) {
   new ResizeObserver(fit).observe(printerCard);
 
   let last = '';
+  /** After a choice: the list shows what came of it, also when it was given up and nothing else changed. */
+  const again = () => { last = ''; draw(); };
   function draw() {
     const ready = S.printerReady, entry = S.printers.find((p) => p.vendor === S.printer?.vendor && p.model === S.printer?.model), material_ = ready ? NOZZLES[first(S.cfg.printer.nozzle_type)] : null;
     const two = ready && S.es.printer.nozzles.length > 1, plates = ready && S.es.printer.multi_beds, bed = ready ? first(S.cfg.project.curr_bed_type) : null, dirty = ready && S.es.dirty.printer.changed.length > 0;

@@ -102,3 +102,16 @@ test('model actions: the only model is meant, several need a choice', async () =
   assert.deepEqual(act.boxOf(act.everything()), { min: [0, 0, 0], max: [10, 10, 10] });
   assert.equal(await act.remove([]), undefined);
 });
+
+test('a change of an object makes the results of all plates with a copy of it old, a move only that of its own', async () => {
+  const { S, engine } = await ready(), act = await import('../../src/core/actions.js'), { readObjects } = await import('../../src/core/queue.js'), I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 5, 5, 1];
+  await engine.call('add'); await engine.call('add', { plate: 1 }); engine.job.plates = ['', '', ''];
+  const [a, b] = engine.job.objects;
+  a.instances[0].matrix = I; a.instances.push({ ...a.instances[0], id: 3000, plate: 2 }); b.instances[0].matrix = I;
+  await readObjects();
+  const old = async (run) => { S.results = Object.fromEntries([0, 1, 2].map((n) => [n, { summary: { plate: n }, stale: false }])); await run(); return Object.keys(S.results).filter((n) => S.results[n].stale); };
+  assert.deepEqual(await old(() => act.setFilament([{ object: a.id }], 2)), ['0', '2']);
+  assert.deepEqual(await old(() => act.scaleBy(2, 2, 2, [{ object: a.id, instance: 3000 }])), ['0', '2']);
+  assert.deepEqual(await old(() => act.moveBy(5, 0, 0, [{ object: a.id, instance: 3000 }])), ['2']);
+  assert.deepEqual(await old(() => act.remove([{ object: b.id, instance: b.instances[0].id }])), ['1'], 'not the plate on show');
+});

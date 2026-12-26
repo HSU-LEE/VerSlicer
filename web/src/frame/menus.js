@@ -16,7 +16,7 @@ const lettered = (id, text) => ({ id, label: () => tr(text).replace('%s', 'VerSl
 /** An action with something of its own in the menu: a round tick, or no key because the program does not write it there. */
 const own = (id, more) => ({ id, label: labelOf(id), icon: get(id).icon, enabled: () => isEnabled(id), ...(get(id).checked && { checked: () => isChecked(id) }), run: () => run(id), ...more });
 
-const recent = () => ({ label: tr('Recent files'), enabled: idle, items: recentFiles().slice(0, Number(pref('max_recent_count'))).map((f, i) => ({ label: `${i + 1} ${f.name}`, title: f.date ? new Date(f.date).toLocaleString() : undefined, run: async () => { if (await mayLeaveProject()) await openRecent(f.id); } })) });
+const recent = () => ({ label: tr('Recent files'), enabled: idle, items: recentFiles().slice(0, Number(pref('max_recent_count'))).map((f, i) => ({ label: `${i + 1} ${f.name}`, title: [f.name, f.date && new Date(f.date).toLocaleString()].filter(Boolean).join('\n'), run: async () => { if (await mayLeaveProject()) await openRecent(f.id); } })) });
 const importing = () => ({ label: tr('Import'), items: ['file.import', 'file.import_zip', 'file.import_configs'] });
 const exporting = () => ({ label: tr('Export'), items: ['export.stl', 'export.stls', 'export.drc', 'export.drcs', 'export.generic_3mf', 'export.sliced', 'export.sliced_all', 'export.gcode', 'export.toolpaths', 'export.configs'] });
 
@@ -38,8 +38,9 @@ const MENUS = {
   help: (mac) => [mac ? 'help.shortcuts' : own('help.shortcuts'), 'help.wizard', '-', 'help.config_folder', 'help.tip', 'help.updates', 'help.network_test', ...(mac ? [] : [lettered('help.about', '&About %s')])],
   more: (mac) => [{ label: tr('Edit'), items: menu('edit', mac) }, { label: tr('View'), items: menu('view', mac) }, { label: tr('Smart Print'), items: menu('smart', mac) },
     'app.preferences', 'file.preset_bundle', { label: tr('Help'), items: menu('help', mac) }],
+  phone: (mac) => { const all = menu('more', mac); all.splice(2, 0, { label: tr('Calibration'), items: menu('calibration', mac) }); return all; }, // its button has no room there
 };
-/** name: 'app' (the Apple menu), 'file', 'edit', 'view', 'calibration', 'smart', 'help', 'more' (the drop-down). */
+/** name: 'app' (the Apple menu), 'file', 'edit', 'view', 'calibration', 'smart', 'help', 'more' (the drop-down), 'phone' (the same there). */
 export const menu = (name, mac = isMac) => MENUS[name](mac);
 /** The menu bar of the Mac: [name, title]. */
 export const macBar = () => [['app', 'VerSlicer'], ['file', tr('File')], ['edit', tr('Edit')], ['view', tr('View')], ['calibration', tr('Calibration')], ['smart', tr('Smart Print')], ['help', tr('Help')]];

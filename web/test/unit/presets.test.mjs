@@ -14,6 +14,7 @@ S.defs.curr_bed_type = { values: ['Cool Plate', 'Engineering Plate', 'High Temp 
 engine.vendors.set('BBL', {
   a: { type: 'machine_model', name: 'Bambu Lab P1S', not_support_bed_type: 'Smooth Cool Plate;Cool Plate', default_materials: 'Bambu PLA Basic @BBL X1C;Generic PLA @BBL X1C;Bambu ABS @BBL X1C;Bambu PETG HF @BBL X1C' },
   b: { type: 'filament', name: 'Bambu PLA Basic @base', filament_id: 'GFA00' }, c: { type: 'filament', name: 'Bambu PLA Basic @BBL X1C', inherits: 'Bambu PLA Basic @base' }, d: { type: 'filament', name: 'Generic PLA @BBL X1C', default_filament_colour: ['#26a69a'] },
+  e: { type: 'filament', name: 'fdm_filament_pla', nozzle_temperature: ['210'] }, f: { type: 'filament', name: 'Own PLA', inherits: 'fdm_filament_pla' },
 });
 const spool = (name, vendor, type, more) => ({ name, alias: name.replace(/ @.*/, ''), vendor, type, compatible: true, user: false, ...more });
 
@@ -46,6 +47,11 @@ test('the filament list: own ones, then a second list for each maker', () => {
   setPref('group_filament_presets', '2');
   assert.deepEqual(labels(p.filamentItems(0)).slice(0, 3), ['[User presets]', 'ABS > Alpha', 'PLA > zeta']);
   setPref('group_filament_presets', '1');
+});
+
+test('a preset inherits from those of its own maker', () => {
+  engine.vendors.set('OrcaFilamentLibrary', { a: { type: 'filament', name: 'fdm_filament_pla', nozzle_temperature: ['220'] }, b: { type: 'filament', name: 'Generic PLA @System', inherits: 'fdm_filament_pla' } });
+  assert.deepEqual(['Generic PLA @System', 'Own PLA'].map((n) => p.profileValue('filament', n, 'nozzle_temperature')[0]), ['220', '210']);
 });
 
 test('taking a slot out', () => {

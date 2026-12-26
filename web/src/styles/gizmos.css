@@ -86,3 +86,9 @@
 .vs-giz-facts { display: grid; grid-template-columns: max-content minmax(0, 260px); gap: 4px 12px; }
 .vs-giz-facts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vs-giz-left { display: inline-block; min-width: 110px; }
+/* A phone: the choice of axes gets a line of its own, so that units and reset arrows fit beside the numbers. */
+.vs-cv-sheet .vs-giz-table { width: auto !important; grid-template-columns: minmax(0, 1fr) repeat(3, 60px) 18px 16px !important; column-gap: 6px; }
+.vs-cv-sheet .vs-giz-name:has(> .vs-im-combo) { grid-column: 1 / -1; }
+.vs-cv-sheet .vs-giz-name:has(> .vs-im-combo) + .vs-giz-cell { grid-column: 2; }
+.vs-cv-sheet .vs-giz-name { white-space: normal; line-height: 15px; }
+.vs-cv-sheet .vs-giz-table .vs-im-number { padding: 0 2px; letter-spacing: -.3px; }

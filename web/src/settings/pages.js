@@ -204,7 +204,7 @@ export function mountPages(host, { tab, target, page: first } = {}) {
 /** Settings of a plate. The engine keeps those of a project but cannot change them (E4): what they are is shown, greyed. */
 function plateSource() {
   const extra = () => ({ curr_bed_type: S.es?.bed_type, first_layer_sequence_choice: 'Auto', other_layers_sequence_choice: 'Auto' }), base = presetSource('print');
-  return { ...base, tab: 'plate', preset: false, cfg: () => ({ ...S.cfg.print, ...extra() }), has: () => true, value: (key) => String(extra()[key] ?? S.cfg.print[key] ?? ''), changed: () => false, apply: async () => false, reset: async () => false };
+  return { ...base, tab: 'plate', places: () => [], preset: false, cfg: () => ({ ...S.cfg.print, ...extra() }), has: () => true, value: (key) => String(extra()[key] ?? S.cfg.print[key] ?? ''), changed: () => false, apply: async () => false, reset: async () => false };
 }
 
 /** Opens the page of a setting and lights it up. Answers false when it is on no page that is open. */

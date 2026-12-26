@@ -193,6 +193,9 @@
   .vs-side-slot > .vs-color { width: 28px !important; height: 28px !important; }
   .vs-side-title { height: 44px; }
   .vs-side-tool { width: 24px; height: 24px; }
+  /* the whole row fits beside "Global | Objects" at 360 px */
+  .vs-side-process-title .vs-side-scope { margin-left: 6px; } .vs-side-process-title .vs-side-arrow { margin-left: 0; }
+  .vs-side-process-title .vs-side-near { margin-right: 2px; } .vs-side-process-title > :is(.vs-mode, .vs-side-tool:not(:last-child, .vs-side-near)) { margin-right: 4px; }
   .vs-side-diameter .vs-combo { height: 40px; }
   .vs-side-group { height: 98px; }
   .vs-side-tree, .vs-side-pages { flex: none !important; overflow: visible; }

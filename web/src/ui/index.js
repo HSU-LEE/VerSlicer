@@ -6,7 +6,7 @@
    () => text), className. label / name is what a screen reader says when nothing beside the control says it. Other attributes
    ('data-key': 'layer_height') go on the element of button, iconButton, comboBox, switchButton, colorField, staticBox; textInput and checkBox put them on the input.
 
-   el.js      el(tag, { class, onclick, style: {}, data: {} }, …children)   newId(kind)   narrow() phone layout?   focusables(box)   focus(node)
+   el.js      el(tag, { class, onclick, style: {}, data: {} }, …children)   newId(kind)   narrow() phone layout?   focusables(box)   focus(node)   single(fn) no second click
    icons.js   icon(name, size = 16, { state: 'hover'|'disabled'|'focused'|'active', mask, width, className }) → <img>, follows the theme
               setIcon(node, name, state)   iconUrl(name, state)   hasIcon(name)   loadIcons()   isDark()
               Write names in full in quotes ('menu_copy'): the build looks for them. mask: one colour, currentColor (canvas toolbar).
@@ -34,7 +34,7 @@
    tree.js    tree({ nodes, columns, multi, selected, canSelect, onSelect(ids), onOpen, onActivate, onRename(id, text), onMenu(ids, at, id), onKey(event, ids) })   .nodes .columns .selected .current .select(ids, { reveal }) .open(id, open) .edit(id)
               grid({ columns: [{ id, title, width, align, sortable, cell(row) }], rows: [{ id }], sort, onSort, onCell(row, column), onKey })   .rows .sort .cell
    popup.js   popup(element, { below | above | right: anchor, at: { x, y }, gap, align, keep, sheet, onClose })   → { element, place(), close({ focus }) }   closePopups()   popupOpen()
-              tooltip(node, text | () => text | element, { look: 'canvas', delay = 500 })   showTooltip(node)   hideTooltip()
+              tooltip(node, text | () => text | element, { look: 'canvas', delay = 500 })   showTooltip(node)   hideTooltip()   longPress(node, show(event, x, y))
    menu.js    openMenu(items, { x, y } | element, { ctx, label, align, gap, onSide }) → Promise<id | null>      contextMenu(node, (event) => items) right click, menu key, long press
               item = 'action.id' | '-' | { id, ctx, label } | { label, items } | { label, run, icon, keys, enabled, checked, radio }
    dialog.js  openDialog({ title, body, buttons, width, height, padding, modal, resizable, left, extra, primary, focus, className, canClose(result), onClose(result) })   → { close(result), closed: Promise<result>, buttons, body, box, setTitle }   dialogOpen()

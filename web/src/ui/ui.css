@@ -60,7 +60,7 @@
 .vs-combo-icon { flex: none; display: inline-flex; margin: 0 3px 1px 0; }
 .vs-combo-pictured .vs-combo-icon { margin-left: 1px; margin-right: 4px; }
 .vs-combo-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-@media (pointer: coarse) { .vs-input input, .vs-area, .vs-list-search { font-size: 16px; } } /* a smaller one makes iOS zoom in */
+@media (pointer: coarse) { .vs-input input, .vs-area, .vs-list-search, .vs-tree .vs-tree-field { font-size: 16px; } } /* a smaller one makes iOS zoom in */
 
 /* ---- DropDown ---- */
 #layers { position: relative; z-index: 100; }
@@ -202,7 +202,7 @@ button.vs-box:focus-visible { border-color: var(--vs-brand); background: var(--v
 .vs-color-many { text-shadow: 1px 0 #262E30, -1px 0 #262E30, 0 1px #262E30, 0 -1px #262E30; }
 
 /* ---- Menus ---- */
-.vs-menu { min-width: 100px; padding: 3px 0; border: 1px solid var(--vs-menu-border); background: var(--vs-menu-bg); color: var(--vs-menu-text); font: var(--vs-body-13); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
+.vs-menu { min-width: 100px; max-width: min(600px, calc(100vw - 8px)); padding: 3px 0; border: 1px solid var(--vs-menu-border); background: var(--vs-menu-bg); color: var(--vs-menu-text); font: var(--vs-body-13); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
 .vs-menu-item { position: relative; display: flex; align-items: center; width: 100%; height: 25px; padding: 0 9px 0 5px; white-space: nowrap; outline: none; }
 .vs-menu-item:is(:focus, [aria-expanded="true"]) { background: var(--vs-menu-hover); color: var(--vs-menu-on); outline: none; }
 .vs-menu-item[aria-disabled] { color: var(--vs-menu-off); background: none; }
@@ -213,7 +213,7 @@ button.vs-box:focus-visible { border-color: var(--vs-brand); background: var(--v
 [aria-checked="true"] > .vs-menu-check { position: relative; }
 [aria-checked="true"] > .vs-menu-check::after { content: ""; position: absolute; left: 4.5px; top: 1px; width: 5px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 40deg; }
 [aria-checked="true"] > .vs-menu-radio::after { content: ""; margin: auto; width: 8px; height: 8px; border-radius: 4px; background: currentColor; }
-.vs-menu-text { flex: 1 1 auto; padding-right: 12px; }
+.vs-menu-text { flex: 1 1 auto; min-width: 0; padding-right: 12px; overflow: hidden; text-overflow: ellipsis; }
 .vs-menu-keys { margin-left: 13px; color: var(--vs-menu-off); }
 .vs-menu-item:focus .vs-menu-keys { color: inherit; }
 .vs-menu-item[aria-disabled] .vs-menu-keys { opacity: .55; }
@@ -262,7 +262,7 @@ button.vs-box:focus-visible { border-color: var(--vs-brand); background: var(--v
 .vs-license-text a { color: inherit; }
 
 /* ---- Tree, Grid ---- */
-.vs-tree { overflow: hidden auto; background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-13); outline: none; user-select: none; -webkit-user-select: none; }
+.vs-tree { overflow: hidden auto; background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-13); outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .vs-tree-row, .vs-tree-head { display: grid; grid-template-columns: var(--vs-columns); align-items: center; min-height: 20px; position: relative; }
 .vs-tree-row { border-bottom: 1px solid transparent; background-clip: padding-box; }
 .vs-tree-head { position: sticky; top: 0; z-index: 1; min-height: 26px; padding-left: 5px; background: var(--vs-bg); font: var(--vs-head-13); color: var(--vs-text-table); }
@@ -283,16 +283,18 @@ button.vs-box:focus-visible { border-color: var(--vs-brand); background: var(--v
 .vs-grid td:focus-visible { box-shadow: inset 0 0 0 2px var(--vs-brand); }
 
 /* ---- Phones: lists and menus are sheets at the bottom edge, dialogs take the width (PLAN 7) ---- */
-.vs-sheet { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; min-width: 0 !important; max-width: none !important; max-height: 70dvh; padding-bottom: env(safe-area-inset-bottom); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 24px rgba(0, 0, 0, .3); }
+.vs-sheet { left: 0 !important; right: 0; top: auto !important; bottom: var(--vs-keyboard, 0px); width: 100%; min-width: 0 !important; max-width: none !important; max-height: min(70dvh, 100dvh - var(--vs-keyboard, 0px)); padding-bottom: env(safe-area-inset-bottom); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 24px rgba(0, 0, 0, .3); }
 .vs-sheet.vs-list::after { border-width: 1px 0 0; border-radius: 12px 12px 0 0; }
 .vs-sheet .vs-list-rows { max-height: none; }
 .vs-sheet .vs-list-row, .vs-sheet .vs-menu-item { height: 44px; }
 .vs-sheet.vs-menu { border-width: 1px 0 0; font-size: 16px; }
 @media (max-width: 759.98px), (max-height: 489.98px) {
-  .vs-dialog-layer { place-items: end center; }
+  .vs-dialog-layer { place-items: end center; bottom: var(--vs-keyboard, 0px); } /* frame/phone.js measures the keyboard */
+  .vs-dialog { max-height: calc(100dvh - var(--vs-keyboard, 0px)); resize: none; }
   .vs-dialog, .vs-about .vs-dialog-body { width: 100% !important; }
   .vs-dialog-body { width: 100% !important; }
-  .vs-dialog-buttons .vs-button { flex: 1 1 0; height: 44px; }
+  .vs-dialog-buttons .vs-button { flex: 1 1 auto; height: 44px; }
+  .vs-about .vs-button-window { height: 36px; border-radius: 18px; }
   .vs-dialog-buttons .vs-stretch { display: none; }
   .vs-dialog-caption { height: 44px; padding: 0 44px; } .vs-dialog-close { width: 44px; height: 43px; } .vs-dialog-close::before, .vs-dialog-close::after { left: 16px; top: 21px; }
   .vs-ask .vs-dialog-body { min-width: 0; padding-left: 16px; gap: 16px; }

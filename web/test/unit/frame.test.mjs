@@ -54,11 +54,12 @@ test("the menus hold the desktop's entries in its order", () => {
   inOrder(idsOf(exporting.items), 'export_menu = new wxMenu');
   inOrder(idsOf(menu('calibration', false)).filter((id) => !/shaping|guide/.test(id)), 'm_topbar->GetCalibMenu()');
   assert.deepEqual(menu('more', false).map((e) => e.label ?? reg.labelOf(e)), ['Edit', 'View', 'Smart Print', 'Preferences', 'Preset Bundle', 'Help']);
+  assert.deepEqual(menu('phone', false).map((e) => e.label ?? reg.labelOf(e)), ['Edit', 'View', 'Calibration', 'Smart Print', 'Preferences', 'Preset Bundle', 'Help'], 'its button is hidden on a phone');
   assert.deepEqual(macBar().map(([, title]) => title), ['VerSlicer', 'File', 'Edit', 'View', 'Calibration', 'Smart Print', 'Help']);
 });
 
 test('every entry of every menu is a command, on both systems', () => {
-  for (const mac of [true, false]) for (const name of ['app', 'file', 'edit', 'view', 'calibration', 'smart', 'help', 'more']) for (const id of idsOf(menu(name, mac))) assert.ok(reg.get(id), id);
+  for (const mac of [true, false]) for (const name of ['app', 'file', 'edit', 'view', 'calibration', 'smart', 'help', 'more', 'phone']) for (const id of idsOf(menu(name, mac))) assert.ok(reg.get(id), id);
   assert.ok(!idsOf(menu('file', false)).includes('file.new_window'), 'New Window is only on the Mac');
   assert.ok(!idsOf(menu('edit', true)).includes('edit.delete'), 'Delete selected is not on the Mac');
 });

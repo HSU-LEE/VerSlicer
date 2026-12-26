@@ -50,10 +50,10 @@ function outline() {
   for (const s of S.selected) for (const mesh of view.instance(s.object, s.instance)?.children ?? []) {
     if (!mesh.userData.volume || (s.volume && s.volume !== mesh.userData.volume)) continue;
     let own = edges.get(mesh.geometry);
-    if (!own) { const g = mesh.geometry.clone(); g.computeVertexNormals(); own = { hull: g, lines: new THREE.EdgesGeometry(mesh.geometry, 40) }; edges.set(mesh.geometry, own); }
+    if (!own) { const g = mesh.geometry.clone(), lines = new THREE.EdgesGeometry(mesh.geometry, 40); g.computeVertexNormals(); own = { hull: g, lines }; edges.set(mesh.geometry, own); mesh.geometry.addEventListener('dispose', () => { g.dispose(); lines.dispose(); }); }
     const [r, g, b] = brighten(rgba(S.es.colors[0])), color = new THREE.Color(0.2126 * r + 0.7152 * g + 0.0722 * b > 0.75 ? '#1C2A35' : '#FCFCFC');
     const hull = new THREE.Mesh(own.hull, new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { size: { value: new THREE.Vector2(view.cam.width, view.cam.height) }, width: { value: 2 }, color: { value: color } }, vertexShader: OUT, fragmentShader: 'uniform vec3 color; void main() { gl_FragColor = vec4(color, 1.0); }' })), lines = new THREE.LineSegments(own.lines, new THREE.LineBasicMaterial({ color }));
-    for (const m of [hull, lines]) { m.matrixAutoUpdate = false; m.matrix.copy(mesh.matrixWorld); m.raycast = () => {}; group.add(m); }
+    for (const m of [hull, lines]) { m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.matrixWorld = mesh.matrixWorld; m.raycast = () => {}; group.add(m); } // the same matrix: it goes along with a drag
   }
   view.request();
 }
@@ -63,6 +63,6 @@ export function mount(host) {
   frame = el('div', { class: 'vs-cv-rectangle', hidden: true });
   host.prepend(labels, frame);
   for (const name of ['view', 'job', 'selection', 'tool', 'tab']) on(name, draw);
-  for (const name of ['job', 'selection', 'tool', 'tab']) on(name, outline);
+  on('models', outline);
   on('prefs', ({ key }) => { if (key === 'show_labels') { draw(); view.request(); } if (key === 'show_outline') outline(); });
 }

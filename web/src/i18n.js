@@ -40,6 +40,8 @@ export function addTexts(texts) {
 
 /** A text of the desktop program or the engine as the program shows it: in Korean, or in the English of its own catalogue. context: as in the catalogue, tr('Left', 'Camera'). */
 export const tr = (text, context) => lang.engine[context ? `${context}\u0004${text}` : text] || text || '';
+/** A text with a number (%1$d). The catalogue has the words for one; Korean has no others. */
+export const trCount = (one, many, n) => (lang.index && n !== 1 ? many : tr(one)).replace('%1$d', n);
 
 /** Engine messages arrive with values filled in, so look for a catalogue entry with the same shape. */
 export function trMessage(text) {

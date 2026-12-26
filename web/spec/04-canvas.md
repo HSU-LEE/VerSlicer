@@ -29,7 +29,7 @@ Draw order in View3D (`Canvas:1909-2215`): background, opaque objects, selection
 | Thing | Light | Dark | Source |
 |---|---|---|---|
 | Canvas background (flat, the shader's top and bottom colour are equal) | rgb(231,231,231) `#E7E7E7` | rgb(84,84,90) `#54545A` | `Canvas:98-99, 7590` |
-| Background when an object / tool path is outside the plate (only where "dynamic background" is on: Preview) | `#C0310A` | `#C0310A` | `Canvas:100-101` |
+| Background when an object / tool path is outside the plate (only with "dynamic background", which nothing switches on: never seen) | `#C0310A` | `#C0310A` | `Canvas:100-101` |
 | Accent (ORCA colour of this fork) | `#FF8F4A` | `#FF8F4A` | `libslic3r/Color.hpp:141` |
 | X / Y / Z | `#FF3C5B` / `#64C818` / `#2F88E9` | same | `Color.hpp:143-145` |
 | X / Y / Z hovered grabber | channel x1.2 (X: r x1.2, g,b x1.4) | same | `Gizmos/GLGizmoBase.cpp:28` |

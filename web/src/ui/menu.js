@@ -1,7 +1,7 @@
 // Context menus and the menus of the top bar.
 import { el, narrow, focus } from './el.js';
 import { iconNode } from './icons.js';
-import { popup } from './popup.js';
+import { byKeyboard, longPress, popup } from './popup.js';
 import * as actions from '../core/actions-registry.js';
 
 /* An entry of a menu:
@@ -102,17 +102,13 @@ function show(items, at, { label, finish, closed, onSide, parent }) {
 /** Opens a menu on right click, on the menu key and, by finger, on a long press (500 ms).
  *  make(event) → entries or null. Returns a function that takes it away again. */
 export function contextMenu(node, make, options) {
-  let timer = 0, start = null;
   const show = (e, x, y) => { const items = make(e); if (items?.length) openMenu(items, { x, y }, options); return Boolean(items?.length); };
+  const hold = longPress(node, show);
   const menu = (e) => {
-    if (start) { e.preventDefault(); return; } // the browser's own long press; ours is under way
-    const r = e.target.getBoundingClientRect(), key = e.button !== 2 && !e.clientX && !e.clientY;
+    if (hold.down()) { e.preventDefault(); return; } // the browser's own long press; ours is under way
+    const r = e.target.getBoundingClientRect(), key = byKeyboard(e);
     if (show(e, key ? r.left + 8 : e.clientX, key ? r.bottom : e.clientY)) e.preventDefault();
   };
-  const stop = () => { clearTimeout(timer); start = null; };
-  const down = (e) => { if (e.pointerType !== 'touch' || !e.isPrimary) { stop(); return; } start = { x: e.clientX, y: e.clientY }; timer = setTimeout(() => { if (start) show(e, start.x, start.y); }, 500); };
-  const move = (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) stop(); };
-  const on = { contextmenu: menu, pointerdown: down, pointermove: move, pointerup: stop, pointercancel: stop };
-  for (const [type, fn] of Object.entries(on)) node.addEventListener(type, fn);
-  return () => { stop(); for (const [type, fn] of Object.entries(on)) node.removeEventListener(type, fn); };
+  node.addEventListener('contextmenu', menu);
+  return () => { hold.off(); node.removeEventListener('contextmenu', menu); };
 }

@@ -13,7 +13,7 @@ const GLOBALS = new Set(`undefined NaN Infinity arguments globalThis window self
   fetch atob btoa prompt matchMedia getComputedStyle postMessage requestAnimationFrame cancelAnimationFrame setTimeout clearTimeout setInterval clearInterval queueMicrotask structuredClone addEventListener removeEventListener
   Object Array String Number Boolean Symbol BigInt Math JSON Date RegExp Map Set WeakMap WeakSet WeakRef Promise Proxy Reflect Intl Error TypeError RangeError parseInt parseFloat isNaN isFinite encodeURIComponent decodeURIComponent
   ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array
-  URL URLSearchParams Blob File FileReader FormData Response Request Headers TextEncoder TextDecoder DecompressionStream CompressionStream WebAssembly Worker Event EventTarget CustomEvent KeyboardEvent PointerEvent MouseEvent AbortController
+  URL URLSearchParams Blob File FileReader FormData Response Request Headers TextEncoder TextDecoder DecompressionStream CompressionStream TransformStream MessageChannel FontFace WebAssembly Worker Event EventTarget CustomEvent KeyboardEvent PointerEvent MouseEvent AbortController
   Node Element HTMLElement HTMLInputElement Image ImageData OffscreenCanvas createImageBitmap Path2D CSS DOMParser ResizeObserver IntersectionObserver MutationObserver DOMMatrix DOMRect Notification CSSStyleSheet NodeFilter`.split(/\s+/));
 
 const trees = new Map(files.map((f) => [f, parseAst(fs.readFileSync(f, 'utf8'))]));

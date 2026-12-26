@@ -2,6 +2,7 @@
 import { S, first } from '../state.js';
 import { isVector } from '../settings.js';
 import { sameValue } from '../words.js';
+import { staleAll } from './actions.js';
 import { engine } from './engine.js';
 import { change } from './queue.js';
 
@@ -30,13 +31,13 @@ const PLATE_TEMP = { 'Cool Plate': 'cool_plate_temp', 'Engineering Plate': 'eng_
 export function resolveChanges(list) {
   const out = [];
   for (const c of list) {
+    const to = (key) => (typeof c.to === 'function' ? c.to(first(S.cfg[c.scope][key])) : c.to);
     if (c.key === 'bed') {
       const plate = PLATE_TEMP[S.es.bed_type] ?? 'hot_plate_temp';
-      for (const key of [plate, `${plate}_initial_layer`]) out.push({ ...c, key });
+      for (const key of [plate, `${plate}_initial_layer`]) out.push({ ...c, key, to: to(key) });
       continue;
     }
     if (!(c.key in (S.cfg[c.scope] ?? {}))) continue;
-    const to = (key) => (typeof c.to === 'function' ? c.to(first(S.cfg[c.scope][key])) : c.to);
     out.push({ ...c, to: to(c.key) });
     if (c.key === 'nozzle_temperature') out.push({ ...c, key: 'nozzle_temperature_initial_layer', to: to('nozzle_temperature_initial_layer') });
   }
@@ -62,7 +63,7 @@ export const applyOptions = (changes) => change('Change settings', () => setOpti
 export const applyWhole = (scope, key, value) => change('Change settings', () => engine.call('set_options', { scope, values: { [key]: value.replace(/\s/g, '') } }).then(() => true));
 export const resetOptions = (scope, keys) => change('Reset settings', () => engine.call('reset_options', { scope, keys }).then(() => true), { objects: false });
 /** Settings of one object, or of one part of it; null gives a key back to the process preset. */
-export const applyToObject = (object, values, volume) => change('Change settings', () => {
+export const applyToObject = (object, values, volume) => change('Change settings', (now) => {
   for (const [key, v] of Object.entries(values)) if (/^percent/.test(S.defs[key]?.type ?? '') && v !== null && !String(v).endsWith('%')) values[key] = `${v}%`;
-  return engine.call('set_object_options', { object, ...(volume ? { volume } : {}), values }).then(() => true);
-}, { config: false });
+  return engine.call('set_object_options', { object: now(object), ...(volume ? { volume: now(volume) } : {}), values }).then(() => true);
+}, staleAll([object]));

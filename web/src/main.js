@@ -1,12 +1,12 @@
 // The page in the desktop's layout: order of the start, and who fills which part.
 import './styles/index.css';
-import { S, hasModel } from './state.js';
+import { S } from './state.js';
 import { pref } from './core/prefs.js';
 import { prefs } from './store.js';
-import { t, tr } from './i18n.js';
+import { lang, t, tr } from './i18n.js';
 import { define, run } from './core/actions-registry.js';
 import { answer, emit, on } from './core/bus.js';
-import { engine } from './core/engine.js';
+import { BASE, engine } from './core/engine.js';
 import { addFiles, keepHandle, openProject } from './core/files.js';
 import { isReviving } from './core/queue.js';
 import { offerRestore, saveNow } from './core/session.js';
@@ -14,6 +14,7 @@ import { chooseLanguage, registerWorker, startEngine } from './core/start.js';
 import './core/commands.js';
 import './texts.js';
 
+import { koreanFont } from './ui/fonts.js';
 import { loadIcons } from './ui/icons.js';
 import { about } from './dialogs/about.js';
 import { ask } from './dialogs/ask.js';
@@ -171,7 +172,7 @@ async function main() {
   defineCommands();
   takeFiles();
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
-  addEventListener('beforeunload', (e) => { if (S.leaving) return; if (S.phase === 'slicing' || isReviving() || (S.project.dirty && hasModel())) e.preventDefault(); });
+  addEventListener('beforeunload', (e) => { if (S.leaving) return; if (S.phase === 'slicing' || isReviving() || (S.project.dirty && S.objects.length)) e.preventDefault(); });
   on('dirty', () => emit('state')); // the star in the title, the Save button
   emit('state');
   const byLink = /[?&]model=/.test(location.search); // first the question whether to fetch it; the model then asks for a printer itself
@@ -179,8 +180,12 @@ async function main() {
     greetOldVisitors(); offerRestore();
     if (!S.printer && !byLink) choosePrinters(); // as the program's setup wizard on the first start
   });
+  const font = lang.index ? null : koreanFont(BASE, engineHere()).then((there) => { if (there) { emit('font'); emit('state'); } });
   await startEngine();
+  await font; // so that the service worker hears of its files
   await registerWorker();
 }
+/** Resolves when the engine is downloaded, or cannot be. */
+const engineHere = () => new Promise((resolve) => { const off = on('state', () => { if (S.engineReady || S.compiling || S.engineError) { off(); resolve(); } }); });
 window.verslicer = { state: S, get engine() { return engine; }, get stage() { return viewport.view; } }; // for support and tests
 main().catch((e) => { console.error(e); S.engineError = t('engineFail'); emit('state'); });

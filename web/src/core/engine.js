@@ -13,6 +13,6 @@ export async function fetchJson(path) {
 }
 
 export let engine = null;
-/** size: bytes of the WebAssembly file, for the progress of the download. Tests put their own engine here. */
+/** Tests put their own engine here. */
 export const useEngine = (e) => (engine = e);
-export const createEngine = (size) => useEngine(new Engine(BASE, size, VERSION));
+export const createEngine = () => useEngine(new Engine(BASE, VERSION));

@@ -272,6 +272,6 @@ export function mount() {
   for (const name of ['printer', 'plate', 'job', 'theme', 'tab', 'tool', 'assembly']) on(name, draw);
   on('prefs', ({ key }) => { if (['show_axes', 'show_plate_gridlines', 'language'].includes(key)) draw(); });
   loadIcons()?.then(draw);
-  document.fonts?.load('700 40px "NanumGothic"', '01 제목').catch(() => {}).then(() => { for (const [k, t] of textures) if (k.startsWith('text:')) { t.dispose(); textures.delete(k); } draw(); });
+  on('font', () => { for (const [k, t] of textures) if (k.startsWith('text:')) { t.dispose(); textures.delete(k); } draw(); });
   draw();
 }

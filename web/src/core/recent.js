@@ -12,12 +12,15 @@ const ROOM = 300e6; // bytes for all copies together
 let list = []; // [{ id, name, date, size, picture: Blob | null }], newest first
 const loaded = store.get('recents').then((kept) => { if (kept?.length) { list = [...list, ...kept]; emit('state'); } });
 
+/** Another tab can have added some. */
+async function latest() { await loaded; list = (await store.get('recents')) ?? list; }
+
 /** [{ id, name, date, picture? }], newest first; the first can be the job kept from the last visit, id 'session'. */
 export const recentFiles = () => [...(S.recent ? [{ id: 'session', ...S.recent }] : []), ...list.map(({ id, name, date, picture }) => ({ id, name, date, ...(picture ? { picture } : {}) }))];
 
 /** A project was opened or saved. */
 export async function remember({ name, bytes, handle = null }) {
-  await loaded;
+  await latest();
   const picture = await pictureOf(bytes), most = Number(pref('max_recent_count')) || 0, same = [];
   for (const r of list) if (r.name === name) same.push(r);
   const id = `${Date.now()}`, old = list;
@@ -34,6 +37,7 @@ async function pictureOf(bytes) {
   try { const file = entries(bytes).find((f) => /^Metadata\/plate_1\.png$/i.test(f.name)); return file ? new Blob([await file.read()], { type: 'image/png' }) : null; } catch { return null; }
 }
 export async function forgetRecent(id) {
+  await latest();
   const gone = id ? list.filter((r) => r.id === id) : list;
   list = list.filter((r) => !gone.includes(r));
   await store.set('recents', list);

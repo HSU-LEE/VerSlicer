@@ -1,5 +1,6 @@
 // The context menus of canvas and list as data, by what is selected (04 §11, 06 §9; GUI_Factories.cpp). Entries are action
 // ids; what an action needs before it can start is said here, next to the menus that show it. Role F.
+import * as THREE from 'three';
 import { S, hasModel, isMac } from '../state.js';
 import { t, tr } from '../i18n.js';
 import * as act from '../core/actions.js';
@@ -10,10 +11,13 @@ import { exportStl } from '../core/files.js';
 import { selectPlate } from '../core/plates.js';
 import { applyToObject } from '../core/options.js';
 import { pref, setPref } from '../core/prefs.js';
+import { dropMoved, moveItems } from '../canvas/input.js';
+import { view } from '../canvas/viewport.js';
 import { openSimplify } from '../gizmos/simplify.js';
 import { swatch } from '../sidebar/filaments.js';
 import { showScope } from '../sidebar/sidebar.js';
 import { ask, checkBox, el, openDialog, spinInput } from '../ui/index.js';
+import { sameValue } from '../words.js';
 
 const idle = () => S.phase !== 'slicing' && S.printerReady && !S.busy && S.tab === 'prepare';
 const ids = () => [...new Set(S.selected.map((s) => s.object))];
@@ -22,6 +26,11 @@ const copies = () => S.selected.filter((s) => !s.volume);
 const object = () => (ids().length === 1 ? act.objectOf(S.selected[0].object) : null);
 /** What the settings and the filament of the selection belong to: [{ object, volume? }] */
 export const rowsOf = (selection = S.selected) => { const seen = new Set(); return selection.map(({ object: o, volume }) => ({ object: o, ...(volume && { volume }) })).filter((r) => { const k = `${r.object}:${r.volume}`; return !seen.has(k) && seen.add(k); }); };
+/** The chosen parts of each object: Map of object -> Set of volumes */
+function partsBy(selection = S.selected) { const by = new Map(); for (const { object: o, volume } of selection) if (volume) by.set(o, (by.get(o) ?? new Set()).add(volume)); return by; }
+/** Whether an object would be left without a solid part. */
+const lastSolid = ([id, gone]) => act.objectOf(id).volumes.every((v) => v.type !== 'part' || gone.has(v.id));
+const refuse = (text) => { ask({ icon: 'error', title: tr('%s error').replace('%s', 'VerSlicer'), text }); return false; };
 /** All copies of the chosen objects when whole objects are meant, or just the chosen ones. */
 const printed = () => copies().length > 0 && copies().every((s) => act.instanceOf(s)?.printable !== false);
 
@@ -32,22 +41,47 @@ function filaments(rows = rowsOf()) {
   const follows = rows.some((r) => r.volume && act.objectOf(r.object)?.volumes.find((v) => v.id === r.volume)?.type === 'modifier');
   return [...(follows ? [{ label: tr('Default'), run: () => act.setFilament(rows, 0) }] : []), ...S.es.filaments.map((name, slot) => ({ label: S.presets.filament.find((p) => p.name === name)?.alias ?? name, icon: () => swatch(slot, 20), run: () => act.setFilament(rows, slot + 1) }))];
 }
-const paints = () => rowsOf().some((r) => !r.volume || /^(part|modifier)$/.test(act.objectOf(r.object)?.volumes.find((v) => v.id === r.volume)?.type));
+/** In the assembly view "Default" is always there, and the one in use is marked and greyed (append_menu_item_change_extruder). */
+function assemblyFilaments() {
+  const rows = rowsOf(), [{ object: o, volume }] = rows, of = act.objectOf(o), now = rows.length > 1 ? -1 : volume ? of.volumes.find((v) => v.id === volume).extruder || 1 : of.extruder || 1;
+  const list = filaments(rows);
+  return [...(list.length > S.es.filaments.length ? [] : [{ label: tr('Default'), run: () => act.setFilament(rows, 0) }]), ...list].map((e, slot) => (slot === now ? { ...e, label: `${e.label} (${tr('current')})`, enabled: false } : e));
+}
+/** Blockers, enforcers and negative parts have neither a filament nor settings. */
+const prints = (r) => !r.volume || /^(part|modifier)$/.test(act.objectOf(r.object)?.volumes.find((v) => v.id === r.volume)?.type);
+const paints = () => rowsOf().some(prints);
 const change = (label) => ({ label: () => tr(label), shown: () => (S.es?.filaments.length ?? 0) > 1 && paints(), items: () => filaments() });
 /** Three switches of the object that say where the material of a filament change may go. */
 const flush = () => ({ label: tr('Flush Options'), shown: () => copies().length > 0 && (S.es?.filaments.length ?? 0) > 1 && used() > 1, items: [['flush_into_infill', 'Flush into objects\' infill'], ['flush_into_objects', 'Flush into this object'], ['flush_into_support', 'Flush into objects\' support']].map(([key, label]) => {
   const own = () => String(object()?.config[key] ?? S.cfg.print[key]) === '1';
   return { label: tr(label), checked: own, enabled: String(S.cfg.print.enable_prime_tower) === '1' && Boolean(object()), run: () => applyToObject(object().id, { [key]: own() ? '0' : '1' }) };
 }) });
-/** How many filaments the models on the plate use. */
+/** How many filaments the models on the plate of the selection use. */
 function used() {
-  const seen = new Set();
-  for (const o of S.objects) if (o.instances.some((i) => i.plate === S.plate)) for (const v of o.volumes) if (v.type === 'part') { seen.add(v.extruder || o.extruder); if (v.painted.color) return 2; }
+  const seen = new Set(), plate = act.instanceOf(S.selected[0])?.plate;
+  for (const o of S.objects) if (o.instances.some((i) => i.plate === plate)) for (const v of o.volumes) if (v.type === 'part') { seen.add(v.extruder || o.extruder); if (v.painted.color) return 2; }
   return seen.size;
 }
 
 let copied = null; // { kind: 'part' | 'object', values }
 const kindOf = (rows) => (rows.length && rows.every((r) => r.volume) ? 'part' : 'object');
+/** What pasting gives a part of an object, so that it prints as the copied one (ObjectList::paste_settings_into_list): only what a part
+ *  can have; what its object has already stays there, and what only its object has goes back to the preset.
+ *  own: settings of the object, preset: the global ones, keys: Set of the settings of parts */
+export function forPart(values, own, preset, keys) {
+  const out = {};
+  for (const k of Object.keys(own)) if (keys.has(k) && !(k in values)) out[k] = preset[k];
+  for (const [k, v] of Object.entries(values)) if (keys.has(k) && !sameValue(v, own[k] ?? preset[k])) out[k] = v;
+  return out;
+}
+const pasteRows = () => rowsOf().filter(prints);
+async function paste() {
+  const rows = pasteRows(), { kind, values } = copied;
+  if (kind === 'object') return act.setOwnSettings(rows, values);
+  const keys = new Set(S.pages.filter((p) => p.tab === 'part').flatMap((p) => p.groups.flatMap((g) => g.lines.flatMap((l) => l.options ?? []))));
+  for (const id of new Set(rows.map((r) => r.object))) await act.setOwnSettings(rows.filter((r) => r.object === id), forPart(values, act.ownSettings({ object: id }), S.cfg.print, keys));
+  return true;
+}
 /** A box that says where the program went by itself, until it is told not to (ParamsPanel.cpp:36). */
 export async function toObjects(title, text, key) {
   showScope('objects');
@@ -79,32 +113,34 @@ const mirror = () => ({ label: tr('Mirror'), enabled: () => idle() && S.selected
 const split = () => ({ label: tr('Split'), enabled: () => isEnabled('object.to_objects') || isEnabled('object.to_parts'), items: ['object.to_objects', 'object.to_parts'] });
 const units = ['object.from_inches', 'object.from_meters'];
 const type = () => ({ label: tr('Change type'), enabled: idle, items: TYPES.map(([id, label]) => ({ label: tr(label), checked: () => parts().some((p) => act.objectOf(p.object)?.volumes.find((v) => v.id === p.volume)?.type === id), run: () => changeType(id) })) });
-/** An object keeps at least one solid part. */
-function changeType(to) {
-  const [p] = parts(), solid = act.objectOf(p.object).volumes.filter((v) => v.type === 'part'), moved = parts().map((x) => x.volume);
-  if (to !== 'part' && solid.every((v) => moved.includes(v.id))) return ask({ icon: 'error', title: tr('%s error').replace('%s', 'VerSlicer'), text: tr('The type of the last solid object part is not to be changed.') });
-  return act.setPartType(p.object, moved, to);
+/** An object keeps at least one solid part. In the 3D view the parts can be of several objects. */
+async function changeType(to) {
+  const all = [...partsBy()], typeOf = (id, volume) => act.objectOf(id).volumes.find((v) => v.id === volume).type;
+  if (to !== 'part' && all.some(lastSolid)) return refuse(tr('The type of the last solid object part is not to be changed.'));
+  for (const [id, volumes] of all) if ([...volumes].some((v) => typeOf(id, v) !== to)) await act.setPartType(id, [...volumes], to);
+  return true;
 }
+const remove = () => ([...partsBy()].some(lastSolid) ? refuse(tr('Deleting the last solid part is not allowed.')) : act.remove(S.selected));
 const removing = () => ({ id: 'object.delete', icon: '', keys: isMac ? keyText(get('edit.delete')) : tr('Del') });
 const subdivide = () => ({ id: 'object.subdivide', label: tr('Subdivision mesh') + tr('(Lost color)') });
 const settings = ['object.edit_settings', 'object.copy_settings', 'object.paste_settings'];
 
 const MENUS = {
   empty: () => [...adding(), '-', { id: 'view.labels', keys: '' }],
-  plate: () => ['plate.select_all', { id: 'edit.select_all_plates', keys: '' }, 'plate.delete_all', 'plate.arrange', 'plate.reload', 'plate.rotate', 'plate.delete', '-', ...adding(), 'plate.replace_all', ...(isEnabled('plate.unlock') ? ['plate.unlock'] : ['plate.lock']), 'plate.rename'],
+  plate: (ctx) => ['plate.select_all', { id: 'edit.select_all_plates', keys: '' }, 'plate.delete_all', 'plate.arrange', 'plate.reload', 'plate.rotate', 'plate.delete', '-', ...adding(), 'plate.replace_all', isEnabled('plate.unlock', ctx) ? 'plate.unlock' : 'plate.lock', 'plate.rename'],
   object: () => [{ id: 'object.add_instance', icon: '' }, { id: 'object.remove_instance', icon: '' }, 'object.set_instances', 'object.fill_bed', '-', 'object.individual', '-',
     { id: 'edit.clone', label: tr('Clone'), icon: '' }, 'object.fix', 'object.simplify', subdivide(), '-', 'object.boolean', 'object.center', 'object.drop', split(), mirror(), removing(), '-',
     addTo('Add part', 'menu_add_part', 'part'), addTo('Add negative part', 'menu_add_negative', 'negative'), addTo('Add modifier', 'menu_add_modifier', 'modifier'), addTo('Add support blocker', 'menu_support_blocker', 'support_blocker'), addTo('Add support enforcer', 'menu_support_enforcer', 'support_enforcer'), 'object.height_range', '-',
     'object.printable', '-', 'object.auto_drop', '-', ...settings, 'object.table', flush(), '-', 'object.reload', 'object.replace', 'object.replace_all', 'object.export_stl', 'object.export_drc', ...units, change('Change Filament')],
-  part: () => [removing(), 'object.fix', 'object.simplify', subdivide(), 'object.center', 'object.drop', mirror(), split(), '-', ...settings, type(), 'object.reload', 'object.replace', 'object.replace_all', ...units, change('Change Filament'), 'object.table'],
+  part: () => [removing(), 'object.fix', object()?.volumes.length > 1 ? soon('Simplify Model') : 'object.simplify', subdivide(), 'object.center', 'object.drop', mirror(), split(), '-', ...settings, type(), 'object.reload', 'object.replace', 'object.replace_all', ...units, change('Change Filament'), 'object.table'],
   instance: () => ['object.individual'],
   several: () => (parts().length
     ? ['object.center', 'object.drop', 'object.fix', removing(), ...units, 'object.replace_all', split(), ...settings, '-', type(), change('Set Filament for selected items')]
     : ['object.assemble', 'object.center', 'object.drop', 'object.fix', removing(), '-', 'object.printable', '-', 'object.auto_drop', '-', ...settings, '-', ...units, 'object.replace_all', change('Set Filament for selected items'), '-', 'object.export_stl', 'object.export_stls', 'object.export_drc', 'object.export_drcs']),
-  assembly: () => [removing(), '-', change(S.selected.length > 1 ? 'Set Filament for selected items' : 'Change filament')],
+  assembly: () => [removing(), '-', { ...change(S.selected.length > 1 ? 'Set filament for selected items' : 'Change filament'), items: assemblyFilaments }],
 };
-/** kind: 'empty', 'plate', 'object', 'part', 'instance', 'several' or 'assembly' */
-export const menuFor = (kind) => MENUS[kind]?.() ?? [];
+/** kind: 'empty', 'plate', 'object', 'part', 'instance', 'several' or 'assembly'; ctx: { plate } the one that was clicked */
+export const menuFor = (kind, ctx) => MENUS[kind]?.(ctx) ?? [];
 
 // ---- what the entries do --------------------------------------------------------------------------------
 
@@ -124,16 +160,27 @@ const filled = (ctx) => idle() && (ctx?.plate === undefined ? hasModel() : S.obj
 define({ id: 'plate.select_all', enabled: filled }); define({ id: 'plate.delete_all', enabled: filled });
 
 define({ id: 'object.set_instances', enabled: only1, run: askInstances });
-const inMiddle = () => { const b = act.boxOf(copies()), { all: p } = act.freePlate(); return Boolean(b) && Math.hypot((b.min[0] + b.max[0] - p.x0 - p.x1) / 2, (b.min[1] + b.max[1] - p.y0 - p.y1) / 2) < 0.01; };
-define({ id: 'object.center', enabled: () => idle() && copies().length > 0 && !parts().length && !inMiddle(), run: () => act.center() });
+/** Moves the chosen parts in the scene, as their tools do. make(middle, box) → matrix */
+function moveParts(name, make) { const items = parts(), box = view.boxOf(items); moveItems(items, make(box.getCenter(new THREE.Vector3()), box)); return dropMoved(name); }
+const shift = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+/** From the middle of the selection to that of its plate: [x, y], or null. */
+function toMiddle() {
+  const { all: p } = act.freePlate(), [first] = S.selected, c = parts().length ? view.boxOf(parts()) : act.boxOf(copies());
+  if (!c || c.isEmpty?.()) return null;
+  const [ox, oy] = c.isBox3 ? view.plateOrigin(Math.max(0, act.instanceOf(first).plate)) : [0, 0], [a, b] = c.isBox3 ? [c.min.toArray(), c.max.toArray()] : [c.min, c.max];
+  return [ox + (p.x0 + p.x1) / 2 - (a[0] + b[0]) / 2, oy + (p.y0 + p.y1) / 2 - (a[1] + b[1]) / 2];
+}
+const inMiddle = () => { const way = toMiddle(); return !way || Math.hypot(...way) < 0.01; };
+define({ id: 'object.center', enabled: () => idle() && S.selected.length > 0 && !inMiddle(), run: () => (parts().length ? moveParts('Move Object', () => shift(...toMiddle(), 0)) : act.center()) });
 define({ id: 'object.auto_drop', checked: () => true }); // always on until the engine lets a model float (E10)
-define({ id: 'object.drop', enabled: () => idle() && copies().length > 0 && !parts().length, run: () => act.drop() });
+define({ id: 'object.drop', enabled: () => idle() && S.selected.length > 0, run: () => (parts().length ? moveParts('Move Object', (c, box) => shift(0, 0, -box.min.z)) : act.drop()) });
 define({ id: 'object.printable', enabled: () => idle() && copies().length > 0, checked: printed, run: () => act.setPrintable(copies(), !printed()) });
-for (const [axis, id] of ['object.mirror_x', 'object.mirror_y', 'object.mirror_z'].entries()) define({ id, enabled: () => idle() && Boolean(object()) && !parts().length, run: () => act.mirror(axis) });
+for (const [axis, id] of ['object.mirror_x', 'object.mirror_y', 'object.mirror_z'].entries()) define({ id, enabled: () => idle() && Boolean(object()), run: () => (parts().length ? moveParts('Mirror Object', (c) => act.about(c, new THREE.Matrix4().makeScale(...[0, 1, 2].map((k) => (k === axis ? -1 : 1))))) : act.mirror(axis)) });
 define({ id: 'object.simplify', enabled: () => idle() && Boolean(object()), run: openSimplify });
 define({ id: 'object.edit_settings', enabled: () => idle() && S.selected.length > 0, run: () => toObjects('Edit Process Settings', 'Switch to per-object setting mode to edit process settings of selected objects.', 'do_not_show_object_process_tips') });
 define({ id: 'object.copy_settings', enabled: () => idle() && rowsOf().length === 1, run: () => { const [row] = rowsOf(); copied = { kind: kindOf([row]), values: { ...(row.volume ? act.ownSettings({ object: row.object }) : {}), ...act.ownSettings(row) } }; emit('state'); } });
-define({ id: 'object.paste_settings', enabled: () => idle() && Boolean(copied) && S.selected.length > 0 && kindOf(rowsOf()) === copied.kind, run: () => act.setOwnSettings(rowsOf(), copied.values) });
+define({ id: 'object.paste_settings', enabled: () => idle() && Boolean(copied) && pasteRows().length > 0 && kindOf(rowsOf()) === copied.kind, run: paste });
+for (const id of ['edit.delete', 'object.delete']) define({ id, run: remove });
 define({ id: 'object.export_stl', enabled: () => idle() && copies().length > 0 && Boolean(object()), run: () => exportStl(object().id) });
 define({ id: 'object.export_stls', enabled: () => idle() && ids().length > 1, run: async () => { for (const id of ids()) await exportStl(id); } });
 define({ id: 'export.stls', enabled: () => idle() && S.objects.length > 0, run: async () => { for (const o of S.objects) await exportStl(o.id); } });

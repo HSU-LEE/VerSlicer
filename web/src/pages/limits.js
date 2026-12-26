@@ -6,7 +6,8 @@ import { store } from '../store.js';
 import { isEnabled, labelOf, run } from '../core/actions-registry.js';
 import { emit, on } from '../core/bus.js';
 import { DEFAULTS, pref } from '../core/prefs.js';
-import { el, openDialog } from '../ui/index.js';
+import { el, openDialog, openMenu } from '../ui/index.js';
+import { menu } from '../frame/menus.js';
 
 const SITE = 'https://github.com/HSU-LEE/VerSlicer/releases/latest';
 const outside = (url) => window.open(url, '_blank', 'noopener');
@@ -49,12 +50,13 @@ const LIMITS = {
 };
 LIMITS.N9 = LIMITS.N13; LIMITS.N1 = LIMITS.N8;
 
-/** The menu works only on Prepare: go there and open it. On a phone it is in the drop-down. */
+/** The menu works only on Prepare: go there and open it. On a phone it stands at the drop-down, which holds it there. */
 function openCalibration() {
   emit('goto', { tab: 'prepare' });
   setTimeout(() => {
     const shown = (s) => [...document.querySelectorAll(s)].find((n) => n.getClientRects().length);
-    (shown('#topbar [data-tool="calibration"]') ?? shown('#topbar [data-menu="calibration"]'))?.showMenu();
+    const own = shown('#topbar [data-tool="calibration"]') ?? shown('#topbar [data-menu="calibration"]');
+    if (own) own.showMenu(); else openMenu(menu('calibration'), shown('#topbar [data-tool="more"]'), { label: tr('Calibration') });
   });
 }
 

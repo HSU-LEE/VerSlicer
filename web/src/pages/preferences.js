@@ -5,7 +5,7 @@ import { t, tr } from '../i18n.js';
 import { define } from '../core/actions-registry.js';
 import { pref, setPref } from '../core/prefs.js';
 import { keepAndReload } from '../core/session.js';
-import { ask, button, checkBox, comboBox, el, openDialog, spinInput, staticLine, tabCtrl, textInput, tooltip } from '../ui/index.js';
+import { ask, button, checkBox, comboBox, el, openDialog, showTooltip, spinInput, staticLine, tabCtrl, textInput, tooltip } from '../ui/index.js';
 import { show as explain } from './limits.js';
 
 const isWindows = /Win/.test(globalThis.navigator?.platform ?? '');
@@ -105,7 +105,7 @@ export const TABS = [
 ];
 
 const words = (text) => (typeof text === 'function' ? text() : tr(text).replace('%s', 'VerSlicer'));
-const field = (key, { min = 0, max = 999, digits = 0, unit, disabled, width = 120 }) => textInput({ value: digits ? Number(pref(key)).toFixed(1) : pref(key), width, unit: unit ? tr(unit) : '', disabled, inputmode: 'decimal', 'data-pref': key,
+const field = (key, { min = 0, max = 999, digits = 0, unit, disabled, width = 120, name }) => textInput({ label: name, value: digits ? Number(pref(key)).toFixed(1) : pref(key), width, unit: unit ? tr(unit) : '', disabled, inputmode: 'decimal', 'data-pref': key,
   parse: (s) => { const n = Number(String(s).replace(',', '.')); return s.trim() !== '' && Number.isFinite(n) ? String(Number(Math.max(min, Math.min(max, n)).toFixed(digits))) : undefined; }, onChange: (v) => setPref(key, String(v)) });
 
 /** The language is read once, at the start, so another one means a fresh page; the job comes back with it. */
@@ -122,8 +122,8 @@ function control(row) {
   if (row.kind === 'language') { const node = comboBox({ items: [{ value: 'en_US', label: 'English' }, { value: 'ko_KR', label: '한국어' }], value: now(), label: name, 'data-pref': 'language', onChange: (v) => chooseLanguage(v, node) }); return node; }
   if (row.kind === 'combo') return comboBox({ items: row.items.map(([value, label]) => ({ value, label: words(label) })), value: pref(key), label: name, disabled, 'data-pref': key, onChange: (v) => setPref(key, v) });
   if (row.kind === 'button') return button({ label: `${words(row.text)}${/^(Browse|Test)$/.test(row.text) ? ' ...' : ''}`, type: 'parameter', disabled, onClick: () => row.run() });
-  if (row.kind === 'number') return row.spin ? spinInput({ value: Number(pref(key)), min: row.min, max: row.max, unit: row.unit ? tr(row.unit) : '', disabled, name, onChange: (v) => setPref(key, String(v)) }) : field(key, { ...row, disabled });
-  const on = row.on ?? true, none = row.none ?? false, extra = row.more && field(row.more.key, { unit: row.more.unit, width: 97, max: 600, disabled: pref(key) !== on });
+  if (row.kind === 'number') return row.spin ? spinInput({ value: Number(pref(key)), min: row.min, max: row.max, unit: row.unit ? tr(row.unit) : '', disabled, label: name, onChange: (v) => setPref(key, String(v)) }) : field(key, { ...row, disabled, name });
+  const on = row.on ?? true, none = row.none ?? false, extra = row.more && field(row.more.key, { unit: row.more.unit, name: `${name}, ${tr(row.more.unit)}`, width: 97, max: 600, disabled: pref(key) !== on });
   const box = checkBox({ checked: row.never ? false : key ? pref(key) === on : false, big: true, name, disabled, 'data-pref': key, onChange: (yes) => { setPref(key, yes ? on : none); if (extra) extra.disabled = !yes; } });
   if (extra && row.more.tip) tooltip(extra, tr(row.more.tip));
   return extra ? [box, extra] : box;
@@ -132,7 +132,9 @@ function line(row) {
   if (row.kind === 'text') return el('p', { class: 'vs-page-note' }, t(row.text));
   const tip = [row.tip ? words(row.tip) : '', row.off ? t(row.off) : ''].filter(Boolean).join('\n\n');
   const node = el('div', { class: `vs-page-pref${row.off ? ' vs-off' : ''}` }, el('span', { class: 'vs-page-prefname' }, words(row.label)), el('span', { class: 'vs-page-prefvalue' }, control(row), row.after ? el('span', {}, tr(row.after)) : null));
-  return tip ? tooltip(node, tip) : node;
+  if (!tip) return node;
+  node.addEventListener('click', (e) => { if (row.off || e.target.closest('.vs-page-prefname')) showTooltip(node); }); // a finger does not hover
+  return tooltip(node, tip);
 }
 let handle = null;
 /** tab: its English name */
@@ -141,7 +143,7 @@ export async function open(tab = 'General') {
   const page = el('div', { class: 'vs-page-prefs', tabindex: '-1' }), draw = (id) => { page.replaceChildren(...TABS.find(([name]) => name === id)[1].map(([title, rows]) => el('section', {}, staticLine({ label: tr(title), bold: true }), rows.map(line)))); page.scrollTop = 0; };
   const tabs = tabCtrl({ tabs: TABS.map(([id]) => ({ id, label: tr(id) })), value: tab, label: tr('Preferences'), onChange: draw });
   draw(tab);
-  handle = openDialog({ title: tr('Preferences'), className: 'vs-dlg-prefs', width: 638, height: 613, padding: false, resizable: true, focus: tabs, body: [el('div', { class: 'vs-page-preftabs' }, tabs), page] });
+  handle = openDialog({ title: tr('Preferences'), className: 'vs-dlg-prefs', width: 638, height: 613, padding: false, resizable: true, focus: tabs.querySelector('[tabindex="0"]'), body: [el('div', { class: 'vs-page-preftabs' }, tabs), page] });
   await handle.closed;
   handle = null;
 }

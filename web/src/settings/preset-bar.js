@@ -2,13 +2,15 @@
 import { S, first } from '../state.js';
 import { tr } from '../i18n.js';
 import { on } from '../core/bus.js';
-import { changePrinter, chooseFilament, chooseProcess, deletePreset, filamentsOffered, offered, profileValue, savePresets } from '../core/presets.js';
+import { changePrinter, chooseFilament, chooseProcess, deletePreset, filamentsOffered, offered, profileValue, savePresets, setFilamentCount } from '../core/presets.js';
 import { fill } from '../core/config-checks.js';
+import { isOn } from '../core/config-rules.js';
 import { friendly } from '../core/queue.js';
 import { resetOptions } from '../core/options.js';
 import * as savePreset from '../dialogs/save-preset.js';
 import { ask, comboBox, el, iconButton, modeSwitch } from '../ui/index.js';
 import { tellError } from './commit.js';
+import { keepFocus } from './field.js';
 import { setMode } from './pages.js';
 import { openSearch } from './search.js';
 import { mayLeaveFilament } from './temperature.js';
@@ -46,6 +48,11 @@ export async function save(scope) {
   if (!names) return false;
   try { await savePresets(names); return true; } catch (e) { await tellError(friendly(e)); return false; }
 }
+/** All of a preset back to what is saved. On a printer with several tools the filaments follow the number of nozzles (TabPrinter::on_preset_loaded). */
+async function resetAll(scope) {
+  const nozzles = (from) => [from.printer.nozzle_diameter].flat().length, others = scope === 'printer' && nozzles(S.cfg) !== nozzles(S.base);
+  if (await resetOptions(scope) && others && !isOn(S.cfg.printer.single_extruder_multi_material) && S.es.filaments.length !== nozzles(S.cfg)) await setFilamentCount(nozzles(S.cfg));
+}
 /** Tab::delete_preset */
 export async function remove(scope) {
   const name = editedName(scope), children = heirs(scope, name), title = fill(tr('%1% Preset'), tr('Delete'));
@@ -57,9 +64,9 @@ export async function remove(scope) {
 /** scope: 'print', 'filament' or 'printer'; locked: the preset cannot be changed here (quick edit of a filament). Answers { update, close } */
 export function mountPresetBar(host, scope, { locked = false } = {}) {
   let unclick = false;
-  const undo = iconButton({ icon: 'undo', title: () => tr('Click to reset all settings to the last saved preset.'), className: 'vs-set-undo', 'data-control': 'preset-undo', onClick: () => resetOptions(scope) });
-  const combo = comboBox({ items: () => (S.es ? presetItems(scope) : []), width: 'auto', label: '', className: 'vs-set-preset', 'data-control': `preset-${scope}`, onChange: async (name) => { if (unclick) return; unclick = true; try { await choose(scope, name); } finally { unclick = false; update(); } } });
+  const undo = iconButton({ icon: 'undo', title: () => tr('Click to reset all settings to the last saved preset.'), className: 'vs-set-undo', 'data-control': 'preset-undo', onClick: () => resetAll(scope) });
   const what = { print: 'Process', filament: 'Filament', printer: 'Machine' }[scope];
+  const combo = comboBox({ items: () => (S.es ? presetItems(scope) : []), width: 'auto', label: tr(what), className: 'vs-set-preset', 'data-control': `preset-${scope}`, onChange: async (name) => { if (unclick) return; unclick = true; try { await choose(scope, name); } finally { unclick = false; update(); } } });
   const keep = iconButton({ icon: 'save', title: () => fill(tr('Save current %s'), tr(what)), className: 'vs-set-save', 'data-control': 'preset-save', onClick: () => save(scope) });
   const drop = iconButton({ icon: 'cross', title: () => tr('Delete this preset'), className: 'vs-set-delete', 'data-control': 'preset-delete', onClick: () => remove(scope) });
   const find = iconButton({ icon: 'search', title: () => tr('Search in preset'), className: 'vs-set-find', 'data-control': 'preset-search', onClick: () => openSearch(row, scope) });
@@ -73,10 +80,12 @@ export function mountPresetBar(host, scope, { locked = false } = {}) {
     if (row.hidden) return;
     const dirty = S.es.dirty[scope].changed.length > 0, busy = S.phase === 'slicing', names = { undo: 'Click to reset all settings to the last saved preset.', keep: 'Save current %s', drop: 'Delete this preset', find: 'Search in preset' };
     for (const [node, text] of [[undo, tr(names.undo)], [keep, fill(tr(names.keep), tr(what))], [drop, tr(names.drop)], [find, tr(names.find)]]) node.setAttribute('aria-label', text);
+    if (!dirty) keepFocus(undo, combo);
     undo.classList.toggle('vs-set-on', dirty); undo.tabIndex = dirty ? 0 : -1;
     if (!unclick) { combo.items = () => presetItems(scope); combo.value = editedName(scope); }
     combo.disabled = locked || busy;
     keep.disabled = busy;
+    if (!entry(scope)?.user) keepFocus(drop, combo);
     drop.hidden = !entry(scope)?.user; drop.disabled = locked || busy;
     if (slider) { slider.disabled = modes[0].disabled = S.mode === 'develop'; if (S.mode !== 'develop') slider.value = S.mode; }
   }

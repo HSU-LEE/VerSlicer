@@ -7,7 +7,7 @@ import { on } from '../core/bus.js';
 import { exportSliced } from '../core/files.js';
 import { pref, setPref } from '../core/prefs.js';
 import { fresh, hasPrintable } from '../core/slicing.js';
-import { closePopups, el, focus, icon, popup } from '../ui/index.js';
+import { closePopups, el, focus, icon, popup, single } from '../ui/index.js';
 import { show as explain } from '../pages/limits.js';
 import { fit } from './tabs.js';
 import { isPhone } from './phone.js';
@@ -43,7 +43,7 @@ define({ id: 'slice.all', enabled: free }); // also with empty plates or true re
 let sliceId = 'slice.plate', printId = 'print.connect', printer = null, side = null;
 
 function group(kind, ids, choose) {
-  const label = el('button', { type: 'button', class: 'vs-frame-do', onclick: () => run(label.dataset.action) });
+  const label = el('button', { type: 'button', class: 'vs-frame-do', onclick: kind === 'print' ? single(() => run(label.dataset.action)) : () => run(label.dataset.action) });
   const arrow = el('button', { type: 'button', class: 'vs-frame-chevron', 'aria-label': t(kind === 'slice' ? 'frSliceList' : 'frPrintList'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => list(e.detail === 0) }, icon('sidebutton_dropdown', 14));
   let open = null;
   function list(keyboard) {

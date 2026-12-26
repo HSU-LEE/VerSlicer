@@ -1,10 +1,9 @@
 // Keys while the canvas has the focus, or nothing else that wants them (GLCanvas3D::on_char, on_key; 04 §7).
 import * as THREE from 'three';
 import { S } from '../state.js';
+import { setFilament } from '../core/actions.js';
 import { define, pressed, run } from '../core/actions-registry.js';
-import { applyToObject } from '../core/options.js';
-import { change } from '../core/queue.js';
-import { engine } from '../core/engine.js';
+import { rowsOf } from '../objects/menus.js';
 import { dialogOpen, popupOpen } from '../ui/index.js';
 import { activeTool, selectTool } from './gizmobar.js';
 import { closeArrange } from './arrange-panel.js';
@@ -33,13 +32,12 @@ function number(n) {
 export async function paintAs(slot) {
   const items = S.selected, count = S.es?.filaments.length ?? 1;
   if (!items.length || slot > count || (!slot && !items[0].volume)) return false;
-  const seen = new Set(), all = items.filter((i) => { const k = `${i.object}:${i.volume ?? ''}`; return !seen.has(k) && seen.add(k); }).map((i) => [S.objects.find((o) => o.id === i.object), i.volume]).filter(([o]) => o);
-  if (all.length === 1) return applyToObject(all[0][0], { extruder: slot || null }, all[0][1]);
-  return change('Change Filaments', async () => { for (const [o, volume] of all) await engine.call('set_object_options', { object: o.id, ...(volume && { volume }), values: { extruder: slot } }); }, { config: false });
+  return setFilament(rowsOf(items), slot);
 }
 
 /** Arrows: 10 mm, with Shift 1 mm; with Cmd or Ctrl along the screen instead of the axes. */
 function arrows(e) {
+  if (S.phase === 'slicing') return false; // nothing moves then, as with the mouse
   const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
   if (!way || !S.selected.length || view.assembly) return false;
   const by = e.shiftKey ? 1 : 10, move = new THREE.Vector3(way[0], way[1], 0);
@@ -54,15 +52,16 @@ function arrows(e) {
 /** Page Up and Page Down: 45 degrees around the middle. */
 function turn(e) {
   const by = { PageUp: 45, PageDown: -45 }[e.key];
-  if (!by || !S.selected.length || view.assembly) return false;
+  if (!by || S.phase === 'slicing' || !S.selected.length || view.assembly) return false;
   const c = view.boxOf().getCenter(new THREE.Vector3()), M = () => new THREE.Matrix4();
   moveItems(S.selected, M().makeTranslation(c.x, c.y, 0).multiply(M().makeRotationZ(by * Math.PI / 180)).multiply(M().makeTranslation(-c.x, -c.y, 0)));
   settle('Tool Rotate');
   return true;
 }
-// Holding a key moves at once and is one step of undo when it is let go for a moment.
-let timer = 0;
-function settle(name) { clearTimeout(timer); timer = setTimeout(() => dropMoved(name), 300); }
+// Holding a key moves at once and is one step of undo when it is let go for a moment, or when something else is done.
+let timer = 0, step = '';
+function settle(name) { clearTimeout(timer); step = name; timer = setTimeout(flush, 300); }
+function flush() { if (!timer) return; clearTimeout(timer); timer = 0; dropMoved(step); }
 
 function key(e) {
   if (e.defaultPrevented || !forCanvas(e)) return;
@@ -76,6 +75,8 @@ function key(e) {
   if (pressed(e, ['canvas'])) return;
 }
 export function mount() {
+  addEventListener('keydown', (e) => { if (!/^(Shift|Control|Alt|Meta)$/.test(e.key) && (/^Arrow/.test(e.key) ? 'Tool Move' : /^Page/.test(e.key) ? 'Tool Rotate' : '') !== step) flush(); }, true);
+  addEventListener('pointerdown', flush, true);
   document.addEventListener('keydown', key);
   define({ id: 'edit.deselect', enabled: () => S.tab === 'prepare' && S.selected.length > 0 });
 }

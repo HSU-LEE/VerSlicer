@@ -50,5 +50,7 @@ test('choices and corrections', () => {
   const cfg = { ...defaults, enable_support: '1', support_type: 'normal(auto)', support_style: 'organic', detect_overhang_wall: '0', enable_wrapping_detection: '0', enable_prime_tower: '0', max_volumetric_extrusion_rate_slope: '0', overhang_reverse_internal_only: '0', sparse_infill_pattern: 'zigzag', fill_multiline: '3', support_filament: '3' };
   const found = Object.fromEntries(corrections('enable_support', cfg, more).filter((c) => c.scope === 'print').map((c) => [c.key, c.to]));
   assert.deepEqual(found, { support_style: 'default', detect_overhang_wall: '1', fill_multiline: '1', support_filament: '0' });
+  const shaper = { gcode_flavor: 'marlin2', input_shaping_type: 'Default', thumbnails: '' }, change = (key) => corrections(key, shaper, { ...more, printer: shaper }).map((c) => c.key);
+  assert.deepEqual([change('gcode_flavor'), change('printable_height')], [['input_shaping_type'], []], 'only the firmware changes it');
   assert.deepEqual(corrections('filament_diameter', { filament_diameter: ['1.75'] }, more), [{ scope: 'filament', key: 'pellet_flow_coefficient', to: '0.415752' }]);
 });

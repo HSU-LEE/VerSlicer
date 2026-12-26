@@ -13,7 +13,12 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<script>document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';</script>
+<script>
+  // As followTheme() of main.js, before the first picture.
+  let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  try { dark ||= localStorage.getItem('vs.pref.dark_color_mode') === '"1"'; } catch { /* storage refused */ }
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+</script>
 </head>
 <body>
 <div id="app">

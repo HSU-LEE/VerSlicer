@@ -51,6 +51,16 @@ try {
   assert.equal(await S(() => window.verslicer.state.cfg.project.curr_bed_type), 'Textured PEI Plate');
   step('nozzle and plate');
 
+  // Giving up in the question about changed settings: the lists show the printer that is still there
+  const shows = (name, text) => at(name).textContent().then((now) => assert.equal(now.trim(), text));
+  await S(async () => { const { commit, presetSource } = await import('/src/settings/commit.js'); await commit(presetSource('print'), 'wall_loops', '7'); }); await idle();
+  await at('nozzle').click(); await row('0.4').click(); await page.locator('.vs-dlg-unsaved').waitFor(); await page.keyboard.press('Escape'); await page.waitForTimeout(150); await idle(); await shows('nozzle', '0.6');
+  await at('printers').click(); await page.locator('[data-model="Bambu Lab P1S"]').click(); await page.locator('[data-model="Bambu Lab A1"]').click(); await page.locator('[data-button="confirm"]').click();
+  await page.locator('.vs-dlg-unsaved').waitFor(); await page.keyboard.press('Escape'); await page.waitForTimeout(150); await idle(); await shows('printer', 'Bambu Lab P1S');
+  await at('printer').click(); assert.ok(await row('Bambu Lab P1S').isVisible()); await page.keyboard.press('Escape');
+  await at('preset-undo').click(); await page.waitForTimeout(150); await idle();
+  step('a printer that was not changed in the end');
+
   await press('filament-add'); await press('filament-add');
   assert.deepEqual(await S(() => window.verslicer.state.es.colors.slice(1)), ['#FF8F4A', '#F4E2C1']);
   await at('filament-1').click(); await row('Bambu').first().hover(); await page.waitForTimeout(150);
@@ -70,6 +80,12 @@ try {
   await page.locator('[data-button="ok"]').click(); await page.waitForTimeout(300); await idle();
   assert.equal(await S(() => window.verslicer.state.cfg.project.flush_volumes_matrix[1]), '330');
   step('official colours, flushing volumes');
+
+  // "100%" beside "mm/s 또는 %": the number can be read
+  await page.locator('.vs-side-pages .vs-tab').nth(2).click(); await page.waitForTimeout(100);
+  assert.deepEqual(await S(() => [...document.querySelectorAll('.vs-side-pages .vs-set-page .vs-input input')].filter((n) => n.offsetParent && n.scrollWidth > n.clientWidth).map((n) => n.value)), []);
+  await page.locator('.vs-side-pages .vs-tab').first().click();
+  step('no number is cut off by its unit');
 
   await page.locator('.vs-side-sash').focus();
   await page.keyboard.press('ArrowRight');

@@ -60,10 +60,13 @@ export async function choosePrinters() {
   open = null; off();
   if (result !== 'confirm') return false;
   const all = offered().filter((p) => ticked.has(key(p))), added = all.filter((p) => !S.installed[key(p)]);
-  install(Object.fromEntries(all.map((p) => [key(p), S.installed[key(p)] ?? p.variants.map((v) => v.nozzle)])));
-  // The program goes to a new printer, and away from one that is not offered any more (GUI_App::run_wizard).
-  const gone = !S.printer || !ticked.has(key(S.printer));
-  if (added.length || gone) await changePrinter({ vendor: (added[0] ?? all[0]).vendor, model: (added[0] ?? all[0]).model });
+  // The program goes to a new printer, and away from one that is not offered any more (GUI_App::run_wizard). Until that is done, which a
+  // question about changed settings can stop, the printer in use stays in the list.
+  const now = S.printer && key(S.printer), gone = !now || !ticked.has(now), kept = Object.fromEntries(all.map((p) => [key(p), S.installed[key(p)] ?? p.variants.map((v) => v.nozzle)]));
+  install(gone && now ? { ...kept, [now]: S.installed[now] ?? [] } : kept);
+  if (!added.length && !gone) return;
+  const next = added[0] ?? all[0];
+  if (await changePrinter({ vendor: next.vendor, model: next.model }) && gone && now) install(Object.fromEntries(Object.entries(S.installed).filter(([k]) => k !== now)));
 }
 
 /** Filaments of this printer by type and maker; the ticked ones are in the lists of the slots. */

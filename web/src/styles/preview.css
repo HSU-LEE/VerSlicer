@@ -188,7 +188,7 @@
 
 /* phones (PLAN 7): the legend is a sheet at the bottom that starts as its bar, the plates are a row at the top, thumbs are easy to hit */
 @media (max-width: 759.98px), (max-height: 489.98px) {
-  .vs-pv-legend { top: auto; right: 0; left: 0; bottom: 48px; z-index: 4; min-width: 0; max-height: 50%; border-radius: 8px 8px 0 0; }
+  .vs-pv-legend { top: auto; right: 0; left: 0; bottom: 48px; z-index: 4; min-width: 0; max-height: 50%; border-radius: 8px 8px 0 0; background: #1A1A1A; } /* a sheet covers what it lies on */
   .vs-pv-legend.vs-pv-folded { left: 8px; right: 60px; height: 44px; border-radius: 8px; }
   .vs-pv-folded .vs-pv-body { display: none; }
   .vs-pv-scroll .vs-pv-foot { position: static; background: none; }
@@ -207,7 +207,7 @@
   .vs-pv-moves .vs-pv-strip { top: 14px; } .vs-pv-moves .vs-pv-range { top: 17.6px; } .vs-pv-moves .vs-pv-thumb { top: 21.2px; }
   .vs-pv-windows { left: 8px; right: 60px; bottom: 100px; transform: none; }
   .vs-pv-position { width: max-content; max-width: 100%; }
-  .vs-pv-profile { display: none; }
+  .vs-pv-profile, .vs-pv-speed { display: none; } /* no room for it, so no button either */
   #overlay:has(> .vs-pv-moves:not([hidden])) > :is(.vs-cv-corner, .vs-cv-cube) { bottom: 164px; } /* the bottom belongs to the sliders */
   .vs-pv-code { left: 0; right: 0; bottom: 96px; height: 45%; z-index: 5; padding: 8px 0 0; background: #1A1A1A; pointer-events: auto; overflow: auto; }
   .vs-pv-plates { flex-direction: row; left: 8px; right: 8px; top: 4px; width: auto; max-width: max-content; max-height: none; padding: 4px; overflow: auto hidden; }
@@ -219,4 +219,10 @@
   .vs-pv-jump { min-width: min(300px, calc(100vw - 24px)); }
   .vs-pv-jump input { height: 40px; font-size: 16px; } .vs-pv-buttons button { height: 40px; padding: 0 20px; }
   .vs-pv-menu > button { padding: 0 12px; line-height: 44px; }
+}
+/* a phone on its side: the slider gets the whole height, and the cube the room between plates and legend */
+@media (max-height: 489.98px) {
+  .vs-pv-layers { top: 4px; }
+  .vs-pv-windows { left: 170px; }
+  #overlay:has(> .vs-pv-moves:not([hidden])) > :is(.vs-cv-corner, .vs-cv-cube) { bottom: 100px; }
 }

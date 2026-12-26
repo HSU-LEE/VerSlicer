@@ -10,7 +10,6 @@ export const ROLES = [
   [7, 'Bottom surface', '#665CC7'], [10, 'Internal Bridge', '#4D80BA'], [13, 'Brim', '#003B6E'], [16, 'Support transition', '#004000'], [19, 'Multiple', '#808080'],
 ];
 export const CUSTOM = 18;
-const SUPPORT = new Set([14, 15, 16]), TOWER = 17;
 /** What is no extrusion: { id, type of move, name, colour }, in the order of the legend. */
 export const OPTIONS = [
   { id: 'travel', move: MOVE.travel, name: 'Travel', color: '#38489B' }, { id: 'wipe', move: MOVE.wipe, name: 'Wipe', color: '#FFFF00' },
@@ -90,8 +89,10 @@ export const layerTime = (seconds) => (seconds >= 86400 ? shortTime(seconds) : s
 
 // ---- the G-code text -------------------------------------------------------------------------------
 
-const CONFIG = ['gcode_flavor', 'filament_diameter', 'machine_max_acceleration_extruding', 'machine_max_acceleration_travel', 'machine_max_acceleration_retracting', 'machine_max_acceleration_x', 'machine_max_acceleration_y',
-  'machine_max_jerk_x', 'machine_max_jerk_y', 'machine_max_jerk_z', 'machine_max_jerk_e', 'machine_max_junction_deviation'];
+const AXES = ['x', 'y', 'z', 'e'];
+const CONFIG = ['gcode_flavor', 'filament_diameter', ...['extruding', 'travel', 'retracting', ...AXES].map((k) => `machine_max_acceleration_${k}`), ...AXES.map((k) => `machine_max_jerk_${k}`), 'machine_max_junction_deviation'];
+/** What counts for a firmware whose limits the program does not take from the printer: the defaults of PrintConfig.cpp. */
+const NO_LIMITS = { machine_max_acceleration_extruding: 1500, machine_max_acceleration_retracting: 1500, machine_max_jerk_x: 10, machine_max_jerk_y: 10, machine_max_jerk_z: 0.2, machine_max_jerk_e: 2.5 };
 /** The settings written into the G-code, at its start or its end: key -> [values]. */
 export function readConfig(bytes) {
   const decode = (from, to) => new TextDecoder().decode(bytes.subarray(from, to)), out = {}, size = 600_000;
@@ -104,13 +105,14 @@ export function readConfig(bytes) {
  * pressure advance, followed through the text as GCodeProcessor.cpp does. pause() is awaited now and then, so that the page stays alive.
  */
 export async function readGcode(bytes, moves, pause = () => null) {
-  const n = moves.type.length, size = bytes.length, config = readConfig(bytes), first = (key) => parseFloat(config[key]?.[0]) || 0;
-  let lines = new Uint32Array(1 << 16), count = 0, m = 0, stop = 4_000_000;
+  const n = moves.type.length, size = bytes.length, config = readConfig(bytes), flavor = config.gcode_flavor?.[0] ?? 'marlin';
+  const known = ['marlin', 'marlin2', 'klipper', 'reprapfirmware'].includes(flavor), first = (key) => (known ? parseFloat(config[key]?.[0]) : NO_LIMITS[key]) || 0;
+  let lines = new Uint32Array(1 << 16), count = 0, m = 0, stop = 4_000_000, before = 0; // before: the last move that is a way
   const speed = new Float32Array(n), acceleration = new Float32Array(n), jerk = new Float32Array(n), advance = new Float32Array(n);
-  const flavor = config.gcode_flavor?.[0] ?? '', marlin2 = flavor === 'marlin2', deviation = () => (marlin2 ? limits.j : 0);
-  const max = { print: first('machine_max_acceleration_extruding'), travel: first(flavor === 'marlin' || flavor === 'klipper' ? 'machine_max_acceleration_extruding' : 'machine_max_acceleration_travel'), retract: first('machine_max_acceleration_retracting') };
-  const now = { f: 0, print: max.print || 1500, travel: max.travel || max.print || 1250, retract: max.retract || 1500, k: 0 }, axis = { x: first('machine_max_acceleration_x'), y: first('machine_max_acceleration_y') };
-  const limits = { x: first('machine_max_jerk_x'), y: first('machine_max_jerk_y'), z: first('machine_max_jerk_z'), e: first('machine_max_jerk_e'), j: first('machine_max_junction_deviation') };
+  // Legacy Marlin and Klipper have one acceleration for everything: that of travels has no limit there.
+  const max = { print: first('machine_max_acceleration_extruding'), travel: flavor === 'marlin' || flavor === 'klipper' ? 0 : first('machine_max_acceleration_travel'), retract: first('machine_max_acceleration_retracting') };
+  const now = { f: 0, print: max.print || 1500, travel: max.travel || 1250, retract: max.retract || 1500, k: 0 }, axis = Object.fromEntries(AXES.map((k) => [k, first(`machine_max_acceleration_${k}`)]));
+  const limits = { ...Object.fromEntries(AXES.map((k) => [k, first(`machine_max_jerk_${k}`)])), j: first('machine_max_junction_deviation') };
   const cap = (kind, v) => { now[kind] = max[kind] ? Math.min(v, max[kind]) : v; };
   /** The number behind a letter between two places, or NaN. */
   const param = (from, to, letter) => {
@@ -122,18 +124,23 @@ export async function readGcode(bytes, moves, pause = () => null) {
     return NaN;
   };
   const set = (v, use) => { if (!Number.isNaN(v)) use(v); return !Number.isNaN(v); };
+  const eachAxis = (get, use) => { for (const k of AXES) set(get(k.toUpperCase()), (v) => use(k, v)); };
   function command(from, to) {
+    while (bytes[from] === 32 || bytes[from] === 9) from++; // the start code of many printers is indented
+    if (bytes[from] === 59 && (bytes[from + 1] | 32) === 118) from += 2; // ;VG1: flushing that the printer does by itself
     const c = bytes[from];
     if (c === 71) { // G0-G3: only the speed
       if (bytes[from + 1] <= 51 && bytes[from + 2] === 32) set(param(from + 2, to, 70), (v) => { now.f = v / 60; });
     } else if (c === 77 && bytes[from + 1] >= 50) { // M2.., M5.., M9..
       const code = parseInt(String.fromCharCode(...bytes.subarray(from + 1, from + 4)), 10), get = (letter) => param(from, to, letter.charCodeAt(0));
-      if (code === 204) {
+      if (code === 201) eachAxis(get, (k, v) => { axis[k] = v; });
+      else if (code === 204) {
         if (set(get('S'), (v) => { cap('print', v); cap('travel', v); })) set(get('T'), (v) => cap('retract', v));
         else { set(get('P'), (v) => cap('print', v)); set(get('R'), (v) => cap('retract', v)); set(get('T'), (v) => cap('travel', v)); }
       } else if (code === 205) {
-        set(get('X'), (v) => { limits.x = limits.y = v; }); set(get('Y'), (v) => { limits.y = v; }); set(get('Z'), (v) => { limits.z = v; }); set(get('E'), (v) => { limits.e = v; }); set(get('J'), (v) => { limits.j = v; });
-      } else if (code === 900) set(get('K'), (v) => { now.k = Math.max(0, v); });
+        set(get('X'), (v) => { limits.y = v; }); eachAxis(get, (k, v) => { limits[k] = v; }); set(get('J'), (v) => { limits.j = v; });
+      } else if (code === 566) eachAxis(get, (k, v) => { limits[k] = v / 60; });
+      else if (code === 900) set(get('K'), (v) => { now.k = Math.max(0, v); });
       else if (code === 572) set(get('S'), (v) => { now.k = Math.max(0, v); });
     } else if (c === 83) { // Klipper: SET_…
       const text = new TextDecoder().decode(bytes.subarray(from, to)), of = (key) => parseFloat(new RegExp(`\\s${key}\\s*=\\s*([\\d.]+)`).exec(text)?.[1]);
@@ -142,18 +149,21 @@ export async function readGcode(bytes, moves, pause = () => null) {
   }
   function note(i) {
     const p = moves.pos, type = moves.type[i], a = type === MOVE.travel ? now.travel : type === MOVE.retract || type === MOVE.unretract ? now.retract : now.print;
-    const at = (k) => i > 0 && p[3 * i + k] !== p[3 * i - 3 + k], [x, y, z] = [at(0), at(1), at(2)], jd = deviation();
-    const of = (name) => (jd > 0 ? Math.sqrt(jd * Math.min(a, axis[name] || a) * 2.5) : limits[name]);
+    const at = (k) => i > 0 && Math.abs(p[3 * i + k] - p[3 * before + k]) > 1e-4, x = at(0), y = at(1), z = at(2) || (type === MOVE.travel && !x && !y); // the start code hides its heights
+    const of = (name) => (flavor === 'marlin2' && limits.j > 0 ? Math.sqrt(limits.j * Math.min(a, axis[name] || a) * 2.5) : limits[name]);
     speed[i] = now.f; acceleration[i] = a; advance[i] = now.k;
     jerk[i] = !x && !y && !z && (type === MOVE.retract || type === MOVE.unretract) ? of('e') : z && !x && !y ? of('z') : x && !y ? of('x') : y && !x ? of('y') : Math.min(of('x'), of('y'));
+    if (type !== MOVE.seam) before = i;
   }
+  /** The line a move comes with. A seam has the number of the line before, but is noticed at the next one. */
+  const due = (i) => moves.line[moves.type[i] === MOVE.seam && i + 1 < n ? i + 1 : i];
   for (let from = 0; from < size;) {
     let to = bytes.indexOf(10, from);
     if (to < 0) to = size;
     if (count === lines.length) { const more = new Uint32Array(count * 2); more.set(lines); lines = more; }
     command(from, to);
     lines[count++] = Math.min(size, to + 1);
-    while (m < n && moves.line[m] <= count) note(m++);
+    while (m < n && due(m) <= count) note(m++);
     from = to + 1;
     if (from > stop) { stop = from + 4_000_000; await pause(); }
   }
@@ -285,29 +295,14 @@ export class Paths {
     const same = (a, b) => Math.round(a.speed * 10) === Math.round(b.speed * 10);
     return points.filter((p, k) => k === 0 || k === points.length - 1 || !same(p, points[k - 1]) || !same(p, points[k + 1]));
   }
-  /** Per filament { extruder, model, support, flush, tower, total: [m, g] } and their sum; flush is what no path explains. */
-  usage() {
-    if (this.used) return this.used;
-    const { type, role, extruder, pos } = this.moves, volumes = new Map(), kindOf = (r) => (SUPPORT.has(r) ? 'support' : r === TOWER ? 'tower' : 'model');
-    for (let i = 1; i < type.length; i++) if (type[i] === MOVE.extrude) {
-      const v = volumes.get(extruder[i]) ?? volumes.set(extruder[i], { model: 0, support: 0, tower: 0 }).get(extruder[i]);
-      v[kindOf(role[i])] += this.area(i) * Math.hypot(pos[3 * i] - pos[3 * i - 3], pos[3 * i + 1] - pos[3 * i - 2], pos[3 * i + 2] - pos[3 * i - 1]);
-    }
-    const list = this.summary.filaments, byRole = { model: 0, support: 0, tower: 0 }, all = { model: 0, support: 0, tower: 0 };
-    for (const r of this.summary.roles) byRole[kindOf(r.role)] += r.m;
-    for (const v of volumes.values()) for (const k in all) all[k] += v[k];
-    const rows = list.map(({ extruder: e, m, g }) => {
-      const share = (k) => (all[k] > 0 ? byRole[k] * (volumes.get(e)?.[k] ?? 0) / all[k] : 0), length = { model: share('model'), support: share('support'), tower: share('tower') };
-      const rest = m - length.model - length.support - length.tower;
-      length.flush = rest > 0.005 ? rest : 0;
-      if (!length.flush) length.model = m - length.support - length.tower;
-      return { extruder: e, ...Object.fromEntries(Object.entries(length).map(([k, v]) => [k, [v, m > 0 ? v * g / m : 0]])), total: [m, g] };
-    });
-    return (this.used = { rows, sum: sum(rows) });
-  }
 }
 const KINDS = ['model', 'support', 'flush', 'tower', 'total'];
 export const sum = (rows) => Object.fromEntries(KINDS.map((k) => [k, [0, 1].map((i) => rows.reduce((n, r) => n + r[k][i], 0))]));
+/** Per filament { extruder, model, support, flush, tower, total: [m, g] } and their sum, as the engine counted them. */
+export function usageOf(summary) {
+  const rows = summary.filaments.map(({ extruder, m, g, model, support, flush, tower }) => ({ extruder, model, support, flush, tower, total: [m, g] }));
+  return { rows, sum: sum(rows) };
+}
 /** The rows of several plates, one for each filament. */
 export function sumByFilament(usages) {
   const out = new Map();
