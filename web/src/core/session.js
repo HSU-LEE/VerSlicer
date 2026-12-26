@@ -1,13 +1,13 @@
-// The job is kept on this device: soon after a change, at the latest 5 s after the first one that is not kept yet.
+// The job is kept on this device: soon after a change, at the latest "Auto backup" seconds after the first one that is not kept yet.
 import { S } from '../state.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { emit, question } from './bus.js';
+import { emit, on, question } from './bus.js';
 import { engine } from './engine.js';
 import { forgetMeshes, friendly, isDead, isReviving, queued, readConfig, readObjects, readPresets, revive, settled } from './queue.js';
 import { openPending } from './files.js';
-import { recorded } from './history.js';
-import { lockedPlates, lockPlates } from './plates.js';
+import { clean, recorded } from './history.js';
+import { pref } from './prefs.js';
 import { choosePrinter, syncPrinter } from './presets.js';
 import { cancel, renumbered } from './slicing.js';
 
@@ -15,12 +15,12 @@ let timer, unsavedSince = 0;
 export function saveSoon() {
   unsavedSince ||= Date.now();
   clearTimeout(timer);
-  timer = setTimeout(saveNow, Math.max(0, Math.min(1500, unsavedSince + 5000 - Date.now())));
+  timer = setTimeout(saveNow, Math.max(0, Math.min(1500, unsavedSince + 1000 * (Number(pref('backup_interval')) || 10) - Date.now())));
 }
 export async function saveNow() {
   clearTimeout(timer);
   if (!unsavedSince) return;
-  if (S.phase === 'slicing' || isReviving()) { timer = setTimeout(saveNow, 1500); return; } // the engine is busy, or still empty
+  if (S.phase === 'slicing' || isReviving() || S.working) { timer = setTimeout(saveNow, 1500); return; } // the engine is busy, still empty, or in the middle of a change
   const since = unsavedSince;
   unsavedSince = 0;
   try {
@@ -29,20 +29,23 @@ export async function saveNow() {
   } catch { unsavedSince = since; } // tried again with the next change
 }
 
-let last = null; // this tab's own copy: the stored one is shared by all tabs, and storage can be refused
+let last = null; // storage can be refused
 /** What a new engine starts with. */
 export const lastSession = () => last;
-export async function keep(session) { if (!session) return; last = session; holdTab(); if (await store.set('session', { ...session, tab }) !== false) S.kept = session.date; }
-/** The job is over: nothing to restore. */
-export function forgetSession() { last = null; S.recent = null; return dropKept(); }
-async function dropKept() { const s = await store.get('session'); if (s && !last && !await openElsewhere(s)) await store.remove('session'); }
-
-// The kept job names its tab, and a tab holds a lock of that name for as long as it is open: nobody else asks about its job or drops it.
-const tab = `verslicer-${Date.now()}-${Math.random()}`;
+/** Each tab keeps its own job, and holds a lock of its name for as long as it is open: nobody else asks about it then or drops it. */
+const tab = `verslicer-${Date.now()}-${Math.random()}`, KEPT = 'session:', mine = KEPT + tab;
 let held = false;
 function holdTab() { if (held) return; held = true; globalThis.navigator?.locks?.request(tab, () => new Promise(() => {})).catch(() => {}); }
-async function openElsewhere(s) {
-  try { return Boolean(s.tab && s.tab !== tab && (await navigator.locks.query()).held.some((l) => l.name === s.tab)); } catch { return false; } // no locks: as if it were the only tab
+/** Without "Auto backup" only this page has it, in case the engine stops. always: also then, to go on after loading the page again. */
+export async function keep(session, always = false) { if (!session) return; last = session; if (!always && !pref('backup_switch')) return; holdTab(); if (await store.set(mine, { ...session, tab }) !== false) S.kept = session.date; }
+on('prefs', ({ key, value }) => { if (key === 'backup_switch') { if (value) keep(last); else store.remove(mine); } });
+/** The job is over: nothing to restore. */
+export function forgetSession() { last = null; S.recent = null; return store.remove(mine); }
+/** The jobs of tabs that are gone, the newest first: [{ key, job }] ('session' was the only place before). */
+async function leftBehind() {
+  const open = new Set((await Promise.resolve(globalThis.navigator?.locks?.query()).catch(() => null))?.held.map((l) => l.name)), list = [];
+  for (const key of await store.keys()) if (key !== mine && (key === 'session' || String(key).startsWith(KEPT))) { const job = await store.get(key); if (job && !open.has(job.tab)) list.push({ key, job }); }
+  return list.sort((x, y) => y.job.date - x.job.date);
 }
 
 /** Everything needed to rebuild the job in a new engine: models as 3MF, settings as differences. */
@@ -51,7 +54,7 @@ export async function saveSession() {
   const { objects } = await engine.call('objects');
   if (objects.length !== S.objects.length) return null; // an engine that lost the job must not overwrite it
   const bytes = await engine.send('exportFile', { command: 'export_3mf', path: '/work/session.3mf', args: { gcode: false } });
-  return { name: S.project.name, date: Date.now(), dirty: S.project.dirty, handle: S.project.handle, printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: unsaved(), purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, locked: lockedPlates(), slot: S.es.filaments[S.slot] === S.es.filament ? S.slot : Math.max(0, S.es.filaments.indexOf(S.es.filament)), platesOf: objects.map((o) => o.instances.map((i) => i.plate)), bytes };
+  return { name: S.project.name, titled: S.project.titled, date: Date.now(), dirty: S.project.dirty, handle: S.project.handle, printer: S.printer, print: S.es.print, filaments: S.es.filaments, colors: S.es.colors, bed: S.es.bed_type, diff: unsaved(), purpose: S.purpose, purposeKeys: S.purposeKeys, plate: S.plate, slot: S.es.filaments[S.slot] === S.es.filament ? S.slot : Math.max(0, S.es.filaments.indexOf(S.es.filament)), platesOf: objects.map((o) => o.instances.map((i) => i.plate)), towers: S.plateInfo.map((p) => p.tower ?? null), bytes };
 }
 /** The changed settings of the edited presets: { print: { key: value }, filament, printer } */
 export const unsaved = () => Object.fromEntries(['print', 'filament', 'printer'].map((scope) => [scope, Object.fromEntries((S.es?.dirty[scope]?.changed ?? []).filter((k) => k in S.cfg[scope]).map((k) => [k, S.cfg[scope][k]]))]));
@@ -75,9 +78,9 @@ export async function restoreSession(s, same = false) {
   await engine.call('set_options', { keep_plates: true, scope: 'project', values: { flush_volumes_matrix: project.flush_volumes_matrix, flush_multiplier: project.flush_multiplier }, force: true }).catch((e) => console.warn(e.message));
   if (lost.length) emit('notice', { level: 'warning', text: t('presetLost', { n: lost.join(', ') }) });
   const { objects } = await engine.call('objects');
-  if (!same) lockPlates(s.locked ?? []);
+  for (const [plate, at] of (s.towers ?? []).entries()) if (at) await engine.call('prime_tower', { plate, x: at[0], y: at[1] }).catch((e) => console.warn(e.message)); // put there by hand: a file does not say so
   if (s.plate) await engine.call('set_plate', { plate: s.plate }).catch(() => {});
-  S.purpose = s.purpose; S.purposeKeys = s.purposeKeys; S.project.name = s.name; S.project.handle = s.handle ?? null;
+  S.purpose = s.purpose; S.purposeKeys = s.purposeKeys; S.project.name = s.name; S.project.titled = Boolean(s.titled); S.project.handle = s.handle ?? null;
   forgetMeshes();
   await readConfig();
   syncPrinter();
@@ -87,13 +90,16 @@ export async function restoreSession(s, same = false) {
   emit('job', { what: ['objects', 'config', 'plates', 'presets'], plates: S.plates.map((_, i) => i) });
 }
 
-/** Opens a kept job; files dropped meanwhile come on top of it. */
-export async function openSession(s) {
+let waiting = null; // a kept job whose printer or engine is not there yet: [job, key]
+export const openWaiting = () => waiting && openSession(...waiting);
+/** Opens a kept job; files dropped meanwhile come on top of it. key: where a tab that is gone has kept it; this one does it now. */
+export async function openSession(s, key) {
   const later = S.pending;
   S.pending = null;
   try {
     if (S.printer?.preset !== s.printer.preset || !S.printerReady) await choosePrinter(s.printer.vendor, s.printer.model, s.printer.preset);
-    if (!S.printerReady) { S.wantRecent = true; return; }
+    waiting = S.printerReady ? null : [s, key];
+    if (waiting) { S.wantRecent = true; return; }
     S.busy = t('reading', { n: s.name });
     emit('state');
     await queued(async () => {
@@ -105,6 +111,7 @@ export async function openSession(s) {
         if (isDead(e)) await revive(null);
       }
     }, { stops: true });
+    if (key) await store.remove(key);
     S.busy = '';
     emit('state');
   } finally { if (later) S.pending = [...later, ...(S.pending ?? [])]; }
@@ -113,7 +120,7 @@ export async function openSession(s) {
 /** Loads the page again and goes on with the same job, without a question. */
 export async function keepAndReload() {
   await settled();
-  try { await keep(await saveSession()); globalThis.sessionStorage.setItem('vs.goOn', '1'); } catch (e) { console.warn(e); return; }
+  try { await keep(await saveSession(), true); globalThis.sessionStorage.setItem('vs.goOn', mine); } catch (e) { console.warn(e); return; }
   S.leaving = true; // no question of the browser: nothing is lost
   const url = new URL(location.href);
   url.searchParams.delete('lang'); // a language in the address counts more than the chosen one
@@ -122,15 +129,23 @@ export async function keepAndReload() {
 /** The desktop's question after a crash: "Previous unsaved project detected, do you want to restore it?" A project that was
  *  saved is not asked about: it is among the recent files. "No" drops the kept job, as there. */
 export async function offerRestore() {
-  const s = await store.get('session');
-  let goOn = false;
-  try { goOn = Boolean(globalThis.sessionStorage.getItem('vs.goOn')); globalThis.sessionStorage.removeItem('vs.goOn'); } catch { /* storage refused */ }
-  if (goOn && s && !S.objects.length) { await openSession(s); S.project.dirty = s.dirty !== false; emit('dirty'); return; }
-  if (!s || s.dirty === false || S.objects.length || await openElsewhere(s)) return;
-  S.recent = { name: s.name, date: s.date };
-  emit('state');
-  const yes = await question('restore', S.recent, false);
-  if (yes) await openSession(s); else await dropKept();
-  S.recent = null;
-  emit('state');
+  const { locks } = globalThis.navigator ?? {};
+  if (locks) await locks.request('verslicer-restore', { ifAvailable: true }, (lock) => lock !== null && offer()); else await offer(); // two tabs do not ask about the same job
+}
+async function offer() {
+  let goOn = null;
+  try { goOn = globalThis.sessionStorage.getItem('vs.goOn'); globalThis.sessionStorage.removeItem('vs.goOn'); } catch { /* storage refused */ }
+  const before = goOn && !S.objects.length && await store.get(goOn);
+  if (before) { await openSession(before, goOn); if (before.dirty === false && S.objects.length) clean(); return; }
+  for (const { key, job } of await leftBehind()) {
+    if (job.dirty === false) { await store.remove(key); continue; }
+    if (S.objects.length) return; // somebody has begun; the others are asked about next time
+    S.recent = { name: job.name, date: job.date };
+    emit('state');
+    const yes = await question('restore', S.recent, false);
+    if (yes) await openSession(job, key); else await store.remove(key);
+    S.recent = null;
+    emit('state');
+    if (yes) return;
+  }
 }

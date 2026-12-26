@@ -92,9 +92,10 @@
 .vs-cv-more { position: absolute; right: 38px; bottom: .5lh; }
 .vs-cv-x, .vs-cv-min { position: absolute; display: grid; place-items: center; }
 .vs-cv-x > *, .vs-cv-min > * { grid-area: 1 / 1; }
-.vs-cv-x { right: 0; top: 50%; width: 32px; height: 32px; margin-top: -16px; }
-.vs-cv-tall .vs-cv-x { top: 1px; margin-top: 0; right: 4px; }
-.vs-cv-min { right: 1px; bottom: -1px; width: 26px; height: 26px; }
+.vs-cv-x { right: 4px; top: 50%; width: 36px; height: 36px; margin-top: -19px; }
+.vs-cv-tall .vs-cv-x { top: 1px; margin-top: 0; }
+.vs-cv-note:is(.vs-cv-error, .vs-cv-serious) .vs-cv-x { right: 0; width: 32px; height: 32px; margin-top: -16px; }
+.vs-cv-min { right: 3px; bottom: 0; width: 26px; height: 26px; }
 :is(.vs-cv-x, .vs-cv-min, .vs-cv-stop):not(:hover) .vs-icon + .vs-icon, :is(.vs-cv-x, .vs-cv-min, .vs-cv-stop):hover .vs-icon:first-child { opacity: 0; }
 .vs-cv-out { opacity: 0; transition: opacity 2s linear; }
 .vs-cv-note :focus-visible { outline: 2px solid var(--vs-brand); outline-offset: -2px; }
@@ -125,9 +126,22 @@
 /* plate dialogs */
 .vs-cv-fields { padding: 36px 30px 30px; }
 .vs-cv-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 31px; }
-.vs-cv-field + .vs-cv-field { margin-top: 15px; }
+.vs-cv-fields > .vs-cv-field:not(:first-child) { margin-top: 15px; }
 .vs-cv-plateset .vs-dialog-body { padding: 0; }
-.vs-cv-hint { margin: 16px 0 0; color: var(--vs-text-dim); font: var(--vs-body-12); }
+.vs-cv-plateset .vs-cv-field .vs-combo-text { letter-spacing: -.02em; } /* "Same as Global Print Sequence" has to fit */
+.vs-cv-plateset .vs-cv-field .vs-combo { padding-right: 1px; }
+.vs-cv-chips { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; row-gap: 5px; width: 240px; min-height: 30px; margin: 10px 0 0 auto; padding: 4px 8px 4px 9px; border: 1px solid var(--vs-border); background: var(--vs-bg); }
+.vs-cv-chips[hidden] { display: none; }
+.vs-cv-chips > .vs-icon { margin: 0 2px; }
+.vs-cv-chip { position: relative; width: 20px; height: 20px; padding: 0; cursor: grab; touch-action: none; }
+.vs-cv-chip > * { pointer-events: none; }
+.vs-cv-held { z-index: 1; cursor: grabbing; opacity: .8; }
+.vs-cv-slot { outline: 1px solid var(--vs-text); }
+.vs-cv-chip:focus-visible { outline: 2px solid var(--vs-brand); outline-offset: 1px; }
+.vs-cv-ordertools { display: flex; justify-content: center; gap: 12px; height: 26px; align-items: center; }
+.vs-cv-orderrow { display: flex; align-items: center; gap: 5px; min-height: 31px; margin-bottom: 10px; }
+.vs-cv-orderrow > .vs-combo:first-of-type { margin-left: 5px; }
+.vs-cv-orderrow > .vs-cv-chips { margin: 0 0 0 auto; }
 .vs-cv-platename .vs-cv-field { padding: 17px 16px 25px; }
 
 /* phone: PLAN 7 */
@@ -150,7 +164,9 @@
   .vs-cv-round .vs-icon { inset: 4px; }
   .vs-cv-notes { max-height: 45%; bottom: auto; top: 54px; flex-direction: column; }
   .vs-cv-fields { padding: 16px; }
-  .vs-cv-field { flex-wrap: wrap; }
+  .vs-cv-fields .vs-cv-field > span:first-child { flex: 1; word-break: keep-all; } .vs-cv-fields .vs-cv-field > .vs-input { flex: none; width: 52% !important; }
+  .vs-cv-chips { margin-inline: 0 auto; row-gap: 12px; padding: 10px 9px; } .vs-cv-chip::before { content: ""; position: absolute; inset: -10px; }
+  .vs-cv-orderrow { flex-wrap: wrap; } .vs-cv-orderrow > .vs-cv-chips { margin: 0; }
   .vs-cv-x { width: 44px; height: 44px; margin-top: -22px; }
   .vs-cv-tall .vs-cv-x { margin-top: 0; }
 }

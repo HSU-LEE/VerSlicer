@@ -1,8 +1,8 @@
 // The row with undo, preset list, save, delete and search (02 §10, 03 §2).
-import { S, first } from '../state.js';
+import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { on } from '../core/bus.js';
-import { changePrinter, chooseFilament, chooseProcess, deletePreset, filamentsOffered, offered, profileValue, savePresets, setFilamentCount } from '../core/presets.js';
+import { bundleName, changePrinter, chooseFilament, chooseProcess, deletePreset, filamentColour, filamentsOffered, offered, ownPrinters, savePresets, setFilamentCount } from '../core/presets.js';
 import { fill } from '../core/config-checks.js';
 import { isOn } from '../core/config-rules.js';
 import { friendly } from '../core/queue.js';
@@ -20,24 +20,27 @@ const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const editedName = (scope) => (scope === 'printer' ? S.es?.printer.name : S.es?.[scope]) ?? '';
 const entry = (scope, name = editedName(scope)) => S.presets[scope].find((p) => p.name === name);
 /** Own presets that hold on to this one. */
-export const heirs = (scope, name) => { const type = { print: 'process', filament: 'filament', printer: 'machine' }[scope]; return S.presets[scope].filter((p) => p.user && p.name !== name && first(profileValue(type, p.name, 'inherits')) === name).map((p) => p.name); };
-const colourOf = (name) => { const c = String(first(profileValue('filament', name, 'default_filament_colour')) ?? ''); return /^#[0-9a-f]{6}/i.test(c) ? () => el('span', { class: 'vs-set-dot', style: { background: c.slice(0, 7) } }) : undefined; };
+export const heirs = (scope, name) => S.presets[scope].filter((p) => p.user && p.name !== name && p.inherits === name).map((p) => p.alias);
+const colourOf = (name) => { const c = filamentColour(name); return c ? () => el('span', { class: 'vs-set-dot', style: { background: c } }) : undefined; };
 
-/** TabPresetComboBox::update: own presets, then the program's; those that fit, and the one in use. */
+/** TabPresetComboBox::update: those inside the project, the own ones, a second list for each bundle, then the program's; those that fit, and
+ *  the one in use. */
 export function presetItems(scope) {
   const now = editedName(scope), wanted = scope === 'filament' ? filamentsOffered() : null, dirty = S.es?.dirty[scope].changed.length > 0;
   const installed = scope === 'printer' ? new Set(offered().flatMap((p) => { const ticked = S.installed?.[`${p.vendor}/${p.model}`]; return ticked ? p.variants.filter((v) => ticked.includes(v.nozzle)).map((v) => v.preset) : []; })) : null;
   const fits = (p) => p.name === now || (p.compatible !== false && (p.user || (wanted ? wanted.get(p.alias) !== false : installed ? installed.has(p.name) : true)));
-  const row = (name, user) => ({ value: name, label: dirty && name === now && scope !== 'print' ? `* ${name}` : name, icon: scope === 'filament' ? colourOf(name) : undefined, user }); // the program stars filaments and printers, not processes
-  const own = S.presets[scope].filter((p) => p.user && fits(p)).map((p) => row(p.name, true)), system = new Map(S.presets[scope].filter((p) => !p.user && fits(p)).map((p) => [p.name, row(p.name)]));
+  const row = (name, user, shown = name, title) => ({ value: name, label: dirty && name === now && scope !== 'print' ? `* ${shown}` : shown, icon: scope === 'filament' ? colourOf(name) : undefined, user, title }); // the program stars filaments and printers, not processes
+  const own = S.presets[scope].filter((p) => p.user && fits(p)), system = new Map(S.presets[scope].filter((p) => !p.user && fits(p)).map((p) => [p.name, row(p.name, false, p.name, p.description)])), bundles = new Map();
+  for (const p of own) if (p.bundle) bundles.set(p.bundle, [...bundles.get(p.bundle) ?? [], row(p.name, true, p.alias)]);
   for (const name of installed ?? []) if (!system.has(name)) system.set(name, row(name)); // of vendors that are not loaded
   const group = (label, rows) => (rows.length ? [{ split: true, label: tr(label) }, ...rows.sort((a, b) => byName(a.value, b.value))] : []);
-  return [...group('User presets', own), ...group('System presets', [...system.values()])];
+  return [...group('Project-inside presets', own.filter((p) => p.project).map((p) => row(p.name, true))), ...group('User presets', own.filter((p) => !p.project && !p.bundle).map((p) => row(p.name, true))),
+    ...(bundles.size ? [{ split: true, label: tr('Bundle presets') }, ...[...bundles].map(([id, items]) => ({ label: bundleName(id), items }))] : []), ...group('System presets', [...system.values()])];
 }
 function choose(scope, name) {
   if (scope === 'print') return chooseProcess(name);
   if (scope === 'filament') return chooseFilament(S.slot, name);
-  const p = offered().find((x) => x.variants.some((v) => v.preset === name)) ?? offered().find((x) => x.model === entry('printer', name)?.model);
+  const p = offered().find((x) => x.variants.some((v) => v.preset === name)) ?? ownPrinters().find((x) => x.name === name);
   return p && changePrinter({ vendor: p.vendor, model: p.model, preset: name });
 }
 

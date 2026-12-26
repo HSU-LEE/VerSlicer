@@ -11,17 +11,18 @@ globalThis.indexedDB = { open() {
   return request({ transaction() {
     if (closed) gone = true;
     if (gone) throw Object.assign(new Error('The database connection is closing.'), { name: 'InvalidStateError' });
-    const tx = { objectStore: () => ({ get: (k) => request(structuredClone(table.get(k))), put: (v, k) => { table.set(k, structuredClone(v)); return request(k); }, delete: (k) => { table.delete(k); return request(undefined); } }) };
+    const tx = { objectStore: () => ({ get: (k) => request(structuredClone(table.get(k))), put: (v, k) => { table.set(k, structuredClone(v)); return request(k); }, delete: (k) => { table.delete(k); return request(undefined); }, getAllKeys: () => request([...table.keys()]) }) };
     setImmediate(() => tx.oncomplete?.()); // not there when put() refused the value
     return tx;
   } });
 } };
 let held = [];
-Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, platform: '', language: 'en', locks: { request: async (name) => { held.push({ name }); }, query: async () => ({ held }) } } });
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, platform: '', language: 'en', locks: { request: async (name, how, run) => { if (run) return run({}); held.push({ name }); }, query: async () => ({ held }) } } });
 
 const { ready } = await import('./fake-engine.mjs'), { store } = await import('../../src/store.js'), { answer, on } = await import('../../src/core/bus.js'), { change, revive } = await import('../../src/core/queue.js');
 const session = await import('../../src/core/session.js'), { mergeFiles, savePresets } = await import('../../src/core/presets.js'), plates = await import('../../src/core/plates.js'), files = await import('../../src/core/files.js'), history = await import('../../src/core/history.js');
 const add = (engine) => change('Import Object', () => engine.call('add'), { config: false });
+const kept = () => [...table.keys()].filter((k) => k.startsWith('session')).map((k) => table.get(k)); // the jobs of all tabs
 const quiet = async (run) => { const { error, warn } = console; console.error = console.warn = () => {}; try { return await run(); } finally { Object.assign(console, { error, warn }); } };
 
 test('a database the browser closed is opened again', async () => {
@@ -50,20 +51,32 @@ test('a saved preset is in the kept job', async () => {
   await savePresets({ print: 'My P1S' });
   mock.timers.tick(60_000); await new Promise((r) => setImmediate(() => setImmediate(r)));
   assert.equal(session.lastSession()?.print, 'My P1S');
-  await session.forgetSession(); await store.remove('session');
+  await session.forgetSession();
 });
 
-test('the kept job of another open tab is neither asked about nor dropped', async () => {
-  const { S } = await ready(), asked = [], off = answer('restore', () => { asked.push(1); return false; });
+test('the kept job of another open tab is neither asked about nor dropped; those of closed tabs come one after the other', async () => {
+  const { S, engine } = await ready(), asked = [];
+  let off = answer('restore', ({ name }) => { asked.push(name); return false; });
   await session.forgetSession();
-  await store.set('session', { name: 'theirs', date: 1, tab: 'other' });
+  await store.set('session:other', { name: 'theirs', date: 3, tab: 'other' });
   held.push({ name: 'other' });
   await session.offerRestore();
   await files.newProject();
-  assert.deepEqual([asked.length, (await store.get('session')).name], [0, 'theirs']);
+  assert.deepEqual([asked, kept().map((s) => s.name)], [[], ['theirs']]);
+  await store.set('session:old', { name: 'older', date: 1, tab: 'old' });
+  await store.set('session:saved', { name: 'saved', date: 2, tab: 'saved', dirty: false });
   held = held.filter((l) => l.name !== 'other'); // that tab is gone
   await session.offerRestore();
-  assert.deepEqual([asked.length, await store.get('session'), S.recent], [1, undefined, null]);
+  assert.deepEqual([asked, kept(), S.recent], [['theirs', 'older'], [], null], 'the newest first; a saved one is only forgotten');
+  off();
+  await add(engine);
+  await store.set('session:gone', { ...await session.saveSession(), name: 'back again', tab: 'gone' });
+  await files.newProject();
+  off = answer('restore', () => true);
+  await session.offerRestore();
+  assert.deepEqual([S.project.name, S.project.dirty, kept().map((s) => s.name)], ['back again', true, ['back again']], 'now it is the job of this tab');
+  assert.ok(!table.has('session:gone'));
+  await session.forgetSession();
   off();
 });
 
@@ -71,10 +84,10 @@ test('models that were deleted do not come back with the next start or engine', 
   const { S, engine } = await ready();
   await add(engine);
   await session.keep(await session.saveSession());
-  assert.ok(await store.get('session'));
+  assert.equal(kept().length, 1);
   await change('Delete All Objects', async () => { engine.job.objects = []; }, { config: false });
   await session.saveNow();
-  assert.deepEqual([S.objects.length, await store.get('session'), session.lastSession()], [0, undefined, null]);
+  assert.deepEqual([S.objects.length, kept(), session.lastSession()], [0, [], null]);
 });
 
 test('without a kept job a new engine still gets the changed settings', async () => {
@@ -82,28 +95,25 @@ test('without a kept job a new engine still gets the changed settings', async ()
   await session.forgetSession();
   S.es.dirty.print.changed = ['wall_loops']; S.cfg.print.wall_loops = '6';
   engine.call = (name, args) => { if (name === 'set_options') set.push(args.values); return call(name, args); };
-  await store.set('session', { name: 'of another tab', printer: {} });
+  await store.set('session:x', { name: 'of another tab', printer: {} });
   await quiet(() => revive());
   assert.deepEqual(set.filter((v) => v.wall_loops), [{ wall_loops: '6' }]);
   assert.equal(S.project.name === 'of another tab', false);
-  await store.remove('session');
+  await store.remove('session:x');
 });
 
 test('the name of a plate and its lock are kept, and a name is a change of the project', async () => {
-  const { S, engine } = await ready(), call = engine.call.bind(engine);
-  engine.call = async (name, args) => { if (name === 'rename_plate') { engine.job.plates[args.plate] = args.name; return null; } return call(name, args); };
-  const send = engine.send.bind(engine); let file; // the names are in the 3MF
-  engine.send = async (op, args) => { if (op === 'exportFile') file = [...engine.job.plates]; if (op === 'load') engine.job.plates = file; return send(op, args); };
+  const { S, engine } = await ready(), send = engine.send.bind(engine); let file; // names and locks are in the 3MF
+  engine.send = async (op, args) => { const { plates: names, own } = engine.job; if (op === 'exportFile') file = structuredClone({ names, own }); if (op === 'load') Object.assign(engine.job, { plates: file.names, own: file.own }); return send(op, args); };
   await add(engine);
   history.clean();
   await plates.renamePlate(0, 'One');
   assert.equal(S.project.dirty, true);
-  plates.lockPlate(0, true);
+  await plates.lockPlate(0, true);
   const kept = await session.saveSession();
-  engine.job.plates = ['']; plates.lockPlate(0, false);
+  engine.job.plates = ['']; await plates.lockPlate(0, false);
   await session.restoreSession(kept);
   assert.deepEqual([S.plates, plates.isLocked(0)], [['One'], true]);
-  plates.lockPlate(0, false);
 });
 
 test('a job whose printer cannot be loaded waits, and files do not wait for ever', async () => {
@@ -121,6 +131,24 @@ test('a job whose printer cannot be loaded waits, and files do not wait for ever
   await choosePrinter('V', 'P');
   assert.deepEqual([S.printerReady, S.wantRecent], [true, false]);
   off();
+});
+
+test('loading the page again for another language leaves a saved project saved', async () => {
+  const { S, engine } = await ready(), memory = new Map(), send = engine.send.bind(engine); let file;
+  engine.send = async (op, args) => { if (op === 'exportFile') file = structuredClone(engine.job.objects); if (op === 'load') engine.job.objects = structuredClone(file); return send(op, args); };
+  globalThis.sessionStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: (k) => memory.delete(k) };
+  await add(engine);
+  for (const saved of [true, false]) {
+    if (saved) history.clean(); else history.touched();
+    await store.set('session:before', { ...await session.saveSession(), tab: 'before' });
+    await files.newProject();
+    memory.set('vs.goOn', 'session:before');
+    await session.offerRestore();
+    await add(engine); await history.undo(); // each change looks again whether it is as in the file
+    assert.deepEqual([S.objects.length, S.project.dirty, history.modelsChanged()], [1, !saved, !saved]);
+  }
+  delete globalThis.sessionStorage;
+  await session.forgetSession();
 });
 
 test('a change made while the file is written is not saved', async () => {

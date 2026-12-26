@@ -10,7 +10,9 @@ export class Engine extends EventTarget {
   #module = null;   // compiled WebAssembly, reused when the worker is replaced
   #base;
   #version;
+  #running = null;  // the slice that runs: { url, done }
   started = false;  // has run at least once on this page
+  stoppable = false; // it looks now and then whether a slice is to be stopped
   vendors = new Map(); // vendor id -> profile files, so a new worker gets them back
 
   constructor(base, version) { super(); this.#base = base; this.#version = version; }
@@ -22,10 +24,24 @@ export class Engine extends EventTarget {
     const { module, version } = await this.send('start', { base: this.#base, wasmModule: this.#module, release: this.#version }).catch((e) => { this.stop(); throw e; }); // one that did not start never answers
     if (module) this.#module = module;
     this.started = true;
+    this.stoppable = Boolean(version?.stoppable);
     return version;
   }
 
-  // The engine cannot be interrupted while it computes: cancelling replaces it.
+  /** Slices the current plate; args: { mixed_temperatures }. While it computes the worker takes no messages; it only looks whether this address still leads to something. */
+  slice(args = {}) {
+    const url = URL.createObjectURL(new Blob(['go on'])), answer = this.send('call', { name: 'slice', args, going: url }), mine = this.#running = { url, done: answer.then(() => true, () => true) };
+    return answer.finally(() => { URL.revokeObjectURL(url); if (this.#running === mine) this.#running = null; });
+  }
+  /** Stops it and keeps everything else. False: it does not hear, only restart() helps. */
+  async stopSlice(patience = 5000) {
+    if (!this.#running) return true;
+    if (!this.stoppable) return false;
+    URL.revokeObjectURL(this.#running.url);
+    return Promise.race([this.#running.done, new Promise((r) => { setTimeout(() => r(false), patience); })]);
+  }
+
+  // Replaces an engine that died or does not hear any more. It knows nothing of the job then.
   async restart() {
     this.stop();
     const version = await this.start();

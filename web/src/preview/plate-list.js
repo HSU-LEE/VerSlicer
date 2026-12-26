@@ -2,9 +2,11 @@
 import { S } from '../state.js';
 import { emit, on } from '../core/bus.js';
 import { define } from '../core/actions-registry.js';
+import { entries } from '../core/archive.js';
+import { canSlice } from '../core/clearance.js';
 import { selectPlate } from '../core/plates.js';
 import { pref } from '../core/prefs.js';
-import { fresh, hasPrintable, slicePreview, sliceAll } from '../core/slicing.js';
+import { filledPlates, fresh, hasPrintable, slicePreview, sliceAll } from '../core/slicing.js';
 import { t, tr } from '../i18n.js';
 import { view } from '../canvas/viewport.js';
 import { el, icon } from '../ui/index.js';
@@ -19,7 +21,7 @@ export function stateOf(plate) {
   if (S.phase === 'slicing' && S.plate === plate) return 'slicing';
   const r = fresh(plate);
   if (r) return r.summary.outside ? 'failed' : 'sliced';
-  return S.phase === 'error' && S.error?.plate === plate ? 'failed' : 'unsliced';
+  return (S.phase === 'error' && S.error?.plate === plate) || (hasPrintable(plate) && !canSlice(plate)) ? 'failed' : 'unsliced';
 }
 function picture(plate) {
   const made = view.thumbnail(plate, SIZE), node = el('canvas', { width: SIZE, height: SIZE });
@@ -29,7 +31,19 @@ function picture(plate) {
   context.putImageData(image, 0, 0);
   return node;
 }
-const filled = () => S.plates.map((_, n) => n).filter((n) => hasPrintable(n));
+const filled = () => (S.project.only ? Object.keys(S.results).map(Number) : filledPlates()); // a sliced file has no models
+/** The pictures of a sliced file come with it: there are no models to draw. */
+async function filePictures() {
+  const bytes = Object.values(S.results).find((r) => r.again)?.again.bytes, name = S.project.name;
+  if (!bytes) return;
+  for (const f of entries(bytes)) {
+    const n = Number(/^Metadata\/plate_(\d+)\.png$/.exec(f.name)?.[1]) - 1, pen = pictures.get(n)?.getContext('2d');
+    if (!pen) continue;
+    const image = await createImageBitmap(new Blob([await f.read()], { type: 'image/png' }));
+    if (S.project.name === name) pen.drawImage(image, 0, 0, SIZE, SIZE);
+    image.close();
+  }
+}
 const chooseStats = (on) => { if (P.stats !== on) { P.stats = on; view.layer('beds').visible = !on; emit('preview', { what: 'stats' }); } };
 
 async function choose(plate) {
@@ -56,10 +70,10 @@ function allButton() {
     el('span', {}, icon(name, 100), el('b', {}, lines[0], el('br'), lines[1]), !ready && el('i', {}, el('i', { style: { width: `${failed ? 100 : part * 100}%` } }))));
 }
 function draw() {
-  box.hidden = S.tab !== 'preview' || !S.plates.length;
+  box.hidden = S.tab !== 'preview' || !S.plates.length || S.project.only === 'gcode' || (S.project.only === 'sliced' && filled().length < 2); // Plater.cpp:9311
   if (box.hidden) { chooseStats(false); asked = false; stats.hidden = true; return; }
-  if (old) { old = false; pictures = new Map(S.plates.map((_, n) => [n, picture(n)])); }
-  const many = filled().length > 1, ready = many && filled().every((n) => stateOf(n) === 'sliced'), first = many && allButton();
+  if (old) { old = false; pictures = new Map(S.plates.map((_, n) => [n, picture(n)])); if (S.project.only === 'sliced') filePictures().catch((e) => console.warn('pictures', e)); }
+  const many = filled().length > 1 && !S.project.only, ready = many && filled().every((n) => stateOf(n) === 'sliced'), first = many && allButton();
   if (!many) asked = false;
   chooseStats(asked && ready && !going);
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.plate : null, top = box.scrollTop;

@@ -92,3 +92,71 @@ test('slice all: every plate with models, only those without a result', async ()
   assert.equal(engine.calls.filter((c) => c === 'slice').length, 1);
   assert.deepEqual(Object.keys(S.results), ['0', '2']);
 });
+
+test('undo brings back what was selected, also when the command itself emptied the selection', async () => {
+  const { S, engine } = await ready(), { select } = await import('../../src/core/actions.js');
+  await add(engine);
+  const chosen = [{ object: S.objects[0].id, instance: S.objects[0].instances[0].id }];
+  select(chosen);
+  select([]); // as remove() does before it calls change()
+  await change('Delete Selected Objects', async () => { engine.job.objects = []; }, { config: false });
+  assert.equal(S.objects.length, 0);
+  await undo();
+  assert.deepEqual([S.objects.length, S.selected, S.selKind], [1, chosen, 'object']);
+  await redo();
+  assert.deepEqual([S.objects.length, S.selected], [0, []]);
+});
+
+test('undo makes only the results of the plates old that it changes', async () => {
+  const { S, engine } = await ready();
+  await add(engine); await plates.addPlate(); await add(engine);
+  await slicing.slicePlate(0); await slicing.slicePlate(1);
+  await change('Rename Object', async () => {}, { config: false, plates: [] });
+  await change('Move Object', async () => {}, { config: false, plates: [1] });
+  assert.deepEqual([Boolean(slicing.fresh(0)), Boolean(slicing.fresh(1))], [true, false]);
+  await undo();
+  assert.deepEqual([Boolean(slicing.fresh(0)), Boolean(slicing.fresh(1))], [true, false]);
+  assert.ok(await slicing.result(0).sliced3mf(), 'its file is still there');
+  await undo();
+  assert.ok(slicing.fresh(0), 'a name is not printed');
+  assert.equal(S.plates.length, 2);
+});
+
+test('a tool has steps of its own; when it is left they are one, or none', async () => {
+  const { S, engine } = await ready(), { emit } = await import('../../src/core/bus.js'), { settled } = await import('../../src/core/queue.js');
+  const tool = async (id) => { S.tool = id; emit('tool', { id }); await settled(); await settled(); }, stroke = () => change('Paint support', async () => {}, { config: false });
+  await add(engine);
+  clean();
+  await tool('support');
+  assert.deepEqual([S.es.undo, canUndo()], [0, true], 'the steps before the tool can still be undone');
+  await stroke(); await stroke();
+  assert.equal(S.es.undo, 2);
+  await undo();
+  assert.deepEqual([S.es.undo, S.es.redo, S.project.dirty], [1, 1, true]);
+  await tool('none');
+  assert.deepEqual([(await engine.call('history')).undo, S.es.undo, S.es.redo], [['Paint-on supports editing', 'Import Object'], 2, 0]);
+  await undo();
+  assert.deepEqual([S.project.dirty, S.es.redo], [false, 1], 'as it was before the tool');
+  await tool('seam');
+  await stroke(); await undo();
+  await tool('none');
+  assert.deepEqual([S.es.undo, S.es.redo, S.project.dirty], [1, 1, false], 'nothing is left of them: what can be done again stays');
+});
+
+test('undo before the first step of a tool goes on with the steps before it', async () => {
+  const { S, engine } = await ready(), { emit } = await import('../../src/core/bus.js'), { settled } = await import('../../src/core/queue.js'), { define } = await import('../../src/core/actions-registry.js');
+  define({ id: 'tool.support', run: () => { S.tool = 'none'; emit('tool', { id: 'none' }); } });
+  await add(engine);
+  S.tool = 'support'; emit('tool', { id: 'support' }); await settled();
+  assert.equal(await undo(), true);
+  await settled();
+  assert.deepEqual([S.objects.length, S.tool, engine.tool], [0, 'none', null], 'the tool is closed');
+});
+
+test('another project: nothing leads back to the one before', async () => {
+  const { S, engine } = await ready(), files = await import('../../src/core/files.js');
+  await add(engine); await add(engine);
+  await undo();
+  await files.newProject();
+  assert.deepEqual([canUndo(), canRedo(), S.project.dirty, S.objects.length], [false, false, false, 0]);
+});

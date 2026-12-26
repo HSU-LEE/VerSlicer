@@ -9,6 +9,7 @@ import { mount as mountTree } from '../objects/tree.js';
 import { mountPages } from '../settings/pages.js';
 import { mountPresetBar } from '../settings/preset-bar.js';
 import { el, icon, iconButton, narrow } from '../ui/index.js';
+import { mountDock } from './dock.js';
 import * as filaments from './filaments.js';
 import * as nozzles from './nozzles.js';
 import * as printer from './printer.js';
@@ -20,7 +21,9 @@ let place = null, sash = null, button = null;
 const usual = () => (lang.index === 0 ? DEFAULTS['layout.sidebar_width'] : 429);
 const width = () => { const w = pref('layout.sidebar_width'); return w === DEFAULTS['layout.sidebar_width'] ? usual() : w; };
 const most = () => Math.max(LEAST, innerWidth - 360);
-const shut = () => pref('layout.sidebar_collapsed');
+/** A G-code file alone has no settings: there is no sidebar then (Plater::enable_sidebar). */
+const none = () => S.project.only === 'gcode';
+const shut = () => none() || pref('layout.sidebar_collapsed');
 
 export function collapse(yes) { setPref('layout.sidebar_collapsed', yes); }
 
@@ -31,7 +34,9 @@ function arrange() {
   page.classList.toggle('vs-side-right', pref('layout.sidebar_side') === 'right');
   sash.setAttribute('aria-valuenow', w); sash.setAttribute('aria-valuemax', most());
   button.setAttribute('aria-expanded', String(!shut()));
+  button.hidden = gone = none();
 }
+let gone = false;
 /** Room for the 3D view changed: it follows the size of its box, others hear it as if the window had changed. */
 function resize(w) { setPref('layout.sidebar_width', Math.round(Math.max(LEAST, Math.min(w, most())))); }
 
@@ -66,6 +71,7 @@ export function mount(host) {
   const presets = block('presets', (box) => mountPresetBar(box, 'print'));
   block('pages', (box) => mountPages(box, { tab: 'print' }));
   host.after(makeSash());
+  mountDock(host);
   // The words of the program come with the data, after mount().
   let filled = false;
   const fill = () => {
@@ -77,10 +83,10 @@ export function mount(host) {
 
   button = iconButton({ icon: icon('collapse', 16, { mask: true }), className: 'vs-side-collapse', title: () => `${tr(shut() ? 'Expand sidebar' : 'Collapse sidebar')} [${tr('Shift+')}${tr('Tab')}]`, onClick: () => run('view.sidebar'), 'data-action': 'view.sidebar' });
   document.getElementById('overlay').append(button);
-  define({ id: 'view.sidebar', enabled: () => !narrow() && (S.tab === 'prepare' || S.tab === 'preview'), checked: () => !shut(), run: () => collapse(!shut()) });
+  define({ id: 'view.sidebar', enabled: () => !narrow() && !none() && (S.tab === 'prepare' || S.tab === 'preview'), checked: () => !shut(), run: () => collapse(!shut()) });
 
   const scope = () => { const objects = S.scope === 'objects'; tree.hidden = !objects; presets.hidden = objects; };
-  on('state', () => { fill(); scope(); });
+  on('state', () => { fill(); scope(); if (gone !== none()) arrange(); });
   scope();
   on('prefs', ({ key }) => { if (key.startsWith('layout.')) arrange(); });
   addEventListener('resize', arrange);

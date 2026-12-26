@@ -8,10 +8,13 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
 import { on } from '../core/bus.js';
-import { isLocked } from '../core/plates.js';
+import { isCustomized, isLocked, plateValue } from '../core/plates.js';
+import { bedFile } from '../core/own-presets.js';
 import { pref } from '../core/prefs.js';
 import { hasIcon, iconUrl, isDark, loadIcons } from '../ui/icons.js';
+import { mount as mountGround } from './ground.js';
 import { modelMaterial } from './materials.js';
+import { mount as mountTowers } from './tower.js';
 import { view } from './viewport.js';
 
 const GAP = 1.2; // PartPlate.hpp: a fifth of a plate between two
@@ -35,7 +38,7 @@ export function placesOf(b, nameWidth = 0, icons = plateIcons()) {
   return { ...Object.fromEntries(icons.map((id, i) => [id, [right, top - i * step - size, size, size]])), number: [right + f, b.y + 4 * f, 11.5 * f, 11 * f], name: [b.x, b.y + b.d + f, nameWidth, 9 * f], rename: [b.x + nameWidth, b.y + b.d + f, 9 * f, 9 * f] };
 }
 const ICON = { delete: 'plate_close', orient: 'plate_orient', arrange: 'plate_arrange', lock: 'plate_unlocked', settings: 'plate_settings', grouping: 'plate_set_filament_map', front: 'plate_move_front', rename: 'plate_name_edit' };
-const fileOf = ({ plate, icon }) => (icon === 'lock' && isLocked(plate) ? 'plate_locked' : ICON[icon]);
+const fileOf = ({ plate, icon }) => (icon === 'lock' && isLocked(plate) ? 'plate_locked' : icon === 'settings' && isCustomized(plate) ? 'plate_settings_changed' : ICON[icon]);
 /** The words of a button on the plate. */
 export const iconTip = (icon, plate) => ({
   delete: () => tr('Remove current plate (if not last one)'), orient: () => tr('Auto orient objects on current plate'), arrange: () => tr('Arrange objects on current plate'),
@@ -84,7 +87,7 @@ async function sized(url, w, h) {
 function bedPicture(file, w, d) {
   const key = `bed:${file}:${w}x${d}`;
   if (textures.has(key)) return textures.get(key);
-  const k = 2048 / Math.max(w, d), url = `data/${file}`, t = empty();
+  const k = 2048 / Math.max(w, d), url = file.startsWith('blob:') ? file : `data/${file}`, t = empty();
   textures.set(key, t);
   (/\.svg$/i.test(file) ? sized(url, w * k, d * k) : Promise.resolve(url)).then((src) => { const image = new Image(); image.onload = () => paper(t, image, w * k, d * k); image.src = src; }).catch((e) => console.warn('plate picture', e));
   return t;
@@ -177,7 +180,7 @@ function quad([x, y, w, h], map, order, [ox, oy], z, options) {
 const unit = new THREE.PlaneGeometry(1, 1);
 
 function loadModel() {
-  const { vendor, model: name } = S.printer ?? {}, own = S.printers.find((p) => p.vendor === vendor && p.model === name), url = own?.bedModel ? `data/${own.bedModel}` : '';
+  const { vendor, model: name } = S.printer ?? {}, own = S.printers.find((p) => p.vendor === vendor && p.model === name), mine = bedFile(S.cfg.printer?.bed_custom_model), url = mine ?? (own?.bedModel ? `data/${own.bedModel}` : '');
   if (url === model.url) return;
   model.geometry?.dispose();
   model = { url, geometry: null };
@@ -204,7 +207,9 @@ export function draw() {
         const m = put(new THREE.Mesh(model.geometry, free(modelMaterial({ color: dark ? [0.255, 0.255, 0.283, 1] : [0.3255, 0.337, 0.337, 1], slope: false, free: true }))), 0, ZS.model, [at[0] + b.x + b.w / 2, at[1] + b.y + b.d / 2]);
         m.userData.bed = true;
       } else if (!model.url) put(new THREE.Mesh(surface, free(flat(new THREE.Color(...(dark ? [0.255, 0.255, 0.283] : [0.3255, 0.337, 0.337])).multiplyScalar(0.8)))), ORDER.surface, -0.04, at);
-      if (S.es.printer.bbl) for (const [file, ...box] of bedPictures(S.es.bed_type, S.es.printer, b)) quad(box, bedPicture(`beds/${file}.svg`, box[2], box[3]), ORDER.picture, at, ZS.picture);
+      const mine = bedFile(S.cfg.printer?.bed_custom_texture); // the visitor's own picture takes the place of the printer's
+      if (mine) quad([b.x, b.y, b.w, b.d], bedPicture(mine, b.w, b.d), ORDER.picture, at, ZS.picture);
+      else if (S.es.printer.bbl) for (const [file, ...box] of bedPictures(plateValue('curr_bed_type', plate) ?? S.es.bed_type, S.es.printer, b)) quad(box, bedPicture(`beds/${file}.svg`, box[2], box[3]), ORDER.picture, at, ZS.picture);
       else {
         const own = S.printers.find((p) => p.vendor === S.printer?.vendor && p.model === S.printer?.model)?.bedTexture;
         if (own) quad([b.x, b.y, b.w, b.d], bedPicture(own, b.w, b.d), ORDER.picture, at, ZS.picture);
@@ -269,6 +274,7 @@ export const middleOf = (plate, icon) => { const s = spots.find((o) => o.plate =
 
 export function mount() {
   view.layer('beds').add(group);
+  mountGround(); mountTowers();
   for (const name of ['printer', 'plate', 'job', 'theme', 'tab', 'tool', 'assembly']) on(name, draw);
   on('prefs', ({ key }) => { if (['show_axes', 'show_plate_gridlines', 'language'].includes(key)) draw(); });
   loadIcons()?.then(draw);

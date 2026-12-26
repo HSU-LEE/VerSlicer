@@ -96,6 +96,7 @@ target_link_options(verslicer PRIVATE ${VS_FLAGS} -lembind -sUSE_ZLIB=1 -sUSE_LI
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createVerslicerEngine -sENVIRONMENT=worker,node
     -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=128MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sMALLOC=mimalloc
     "SHELL:--embed-file ${REPO}/resources/flush@/resources/flush" # measured purge volumes
+    "SHELL:--embed-file ${REPO}/resources/profiles_template@/resources/profiles_template" # what "Create Printer" starts from
     -sEXPORTED_RUNTIME_METHODS=FS -sFORCE_FILESYSTEM=1 -sEXIT_RUNTIME=0 -sALLOW_TABLE_GROWTH=0)
 if (VS_THREADS)
     target_link_options(verslicer PRIVATE -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency)

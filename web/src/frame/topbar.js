@@ -8,10 +8,10 @@ import { closePopups, el, focus, icon, openMenu, setIcon, single } from '../ui/i
 import { macBar, menu } from './menus.js';
 import { isPhone } from './phone.js';
 
-/** The name in the title: that of a project file, without its ending. A project that is only models has none yet (Plater.cpp:10997). */
+/** The name in the title, without its ending: that of a project file, or of the first model file that was imported (Plater::add_file). */
 export function projectTitle(project) {
   const file = /^(.+?)(\.gcode)?(\.3mf|\.gcode)$/i.exec(project.name);
-  return (project.dirty ? '*' : '') + (file ? file[1] : tr('Untitled'));
+  return (project.dirty ? '*' : '') + (file ? file[1] : project.titled ? project.name.replace(/\.[^.]*$/, '') : tr('Untitled'));
 }
 
 let bar = null, form = '', drawn = '';

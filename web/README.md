@@ -53,12 +53,12 @@ npm run look -- out.png      # a picture of the page as it is in src/ now (test/
 | | Mac app | Web |
 | --- | --- | --- |
 | Printers | Bambu Lab | all bundled brands |
-| Slicing, supports, painting, plates, presets, 3MF | yes | yes |
+| Slicing, supports, painting, plates with settings of their own, height ranges, variable layer height, presets, bundles, 3MF, G-code files | yes | yes |
 | Assistant | ChatGPT account | built-in rules; optional own Anthropic API key |
 | Bambu Connect | hands the file over | you save the file and drop it on Bambu Connect: a page cannot pass a file path to another app |
 | Camera, printer control, MakerWorld search | yes | no: these services do not accept requests from other sites |
-| Undo | models and plates | also settings, for now |
-| Settings of single plates, clone and copy, height ranges, variable layer height, cut connectors, mesh boolean, text and SVG tools, measure, assemble, calibration tests, Smart Print | yes | not yet: greyed at their places |
+| Cut connectors, mesh boolean, subdivision, replacing a mesh, text and SVG tools, measure, assemble, grouping of filaments for two nozzles, calibration tests, Smart Print | yes | not yet: greyed at their places |
+| USD and Alembic files, reloading from disk, folders | yes | no: macOS and the disk do that; exports of several files come as one ZIP or go into a folder you choose |
 
 Slicing uses one processor core, because GitHub Pages cannot send the headers that shared memory needs. `engine/build.sh mt` builds a multi-threaded engine for hosts that can.
 

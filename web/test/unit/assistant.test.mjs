@@ -128,14 +128,14 @@ test('Undo works while the plate is sliced', async () => {
   await chat.undoLast();
   assert.equal(engine.job.walls, '2');
 });
-test('"undo" takes all steps of a request back, Redo makes them all again', async () => {
-  const { S, chat } = await begin(), steps = S.es.undo;
+test('"undo" takes all of a request back, settings too, Redo makes it all again', async () => {
+  const { S, engine, chat } = await begin(), steps = S.es.undo;
   await chat.send('rotate it 90 degrees and 4 walls');
-  assert.equal(S.es.undo, steps + 2);
+  assert.deepEqual([S.es.undo, engine.job.walls], [steps + 1, '4'], 'only the model has a step of undo');
   await chat.send('undo');
-  assert.equal(S.es.undo, steps);
+  assert.deepEqual([S.es.undo, engine.job.walls], [steps, '2']);
   await chat.chat.quick[0].run();
-  assert.equal(S.es.undo, steps + 2);
+  assert.deepEqual([S.es.undo, engine.job.walls], [steps + 1, '4']);
 });
 test('values stay inside the limits of the printer, and the review says so', async () => {
   let asked;

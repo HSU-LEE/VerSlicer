@@ -5,7 +5,7 @@ import { indexSettings } from '../settings.js';
 import { emit } from './bus.js';
 import { BASE, VERSION, createEngine, engine, fetchJson } from './engine.js';
 import { readLink } from './links.js';
-import { choosePrinter, restoreOwn } from './presets.js';
+import { choosePrinter, entryOf, ownReady, restoreOwn } from './presets.js';
 import { progress, slicePlate } from './slicing.js';
 
 /** Loads data and engine, then puts it on the last printer. Can be called again after it failed. */
@@ -47,10 +47,12 @@ function listen(engine) {
 async function loadData() {
   const [printers, layout, settings, words, size] = await Promise.all([fetchJson('data/printers.json'), fetchJson('data/layout.json'), fetchJson('data/settings.json'), fetchJson(`data/${lang.index ? 'en' : 'ko'}.json`).catch(() => ({})), fetchJson('engine/size.json').catch(() => ({ wasm: 0 }))]);
   S.printers = printers; S.layout = layout; S.pages = settings.pages; S.options = settings.options; lang.engine = words;
-  if (S.printer && !printers.some((p) => p.vendor === S.printer.vendor && p.model === S.printer.model)) S.printer = null;
+  await ownReady; // also printers the visitor has made
+  if (S.printer && !entryOf(S.printer.vendor, S.printer.model)) S.printer = null;
   bytes = size.wasm;
   readLink();
   emit('state');
+  emit('data');
 }
 
 /** Lets the page work offline. */

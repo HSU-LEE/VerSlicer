@@ -1,15 +1,16 @@
-// Plates: choosing, adding, deleting, naming, locking, order; arranging and orienting over several of them.
-// Own settings of a plate need engine commands of stage 3 (E4). The lock lives in the page: the engine does not know it.
+// Plates: choosing, adding, deleting, naming, locking, order, settings of their own, the prime tower; arranging and orienting.
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
-import { emit, on } from './bus.js';
+import { emit } from './bus.js';
 import { engine } from './engine.js';
 import { touched } from './history.js';
-import { afterOthers, change, queued, readObjects } from './queue.js';
+import { pref } from './prefs.js';
+import { afterOthers, change, inTurn, queued, readObjects } from './queue.js';
 import { saveSoon } from './session.js';
-import { dropResult } from './slicing.js';
+import { dropResult, moveResults } from './slicing.js';
 
 export const MAX_PLATES = 36;
+const only = { config: false, plates: [] }; // no result becomes stale
 
 /** Makes a plate the current one; not a step of undo. Not while it slices. */
 export function selectPlate(plate) {
@@ -22,50 +23,60 @@ export function selectPlate(plate) {
     return true;
   });
 }
-export const addPlate = () => change('add partplate', () => engine.call('add_plate').then(() => true), { config: false, plates: [] });
-/** Deletes a plate and, until the engine can keep them (E4), its models. */
-export async function removePlate(plate = S.plate) {
-  const ok = await change('delete partplate', async () => {
-    const next = plate < S.plate ? S.plate - 1 : Math.min(S.plate, S.plates.length - 2);
-    await engine.call('remove_plate', { plate });
-    await engine.call('set_plate', { plate: next }); // the engine leaves the number alone when an earlier plate goes
-    dropResult(plate);
-    locked = new Set([...locked].filter((n) => n !== plate).map((n) => (n > plate ? n - 1 : n)));
-  }, { config: false, plates: [] });
-  return ok;
-}
+/** A new one at the end, the current one from now on. Models that stand where it comes belong to it. */
+export const addPlate = () => change('add partplate', () => engine.call('add_plate', { adopt: true }).then(() => true), only);
+/** Deletes a plate. Its models stay and stand beside the plates, as in the program; models: they go, too. */
+export const removePlate = (plate = S.plate, { models = false } = {}) => change('delete partplate', async () => {
+  await engine.call('remove_plate', { plate, keep_objects: !models });
+  dropResult(plate);
+}, only);
 export const renamePlate = (plate, name) => queued(async () => { await engine.call('rename_plate', { plate, name }); await readObjects(); touched(); saveSoon(); emit('job', { what: ['plates'], plates: [] }); return true; });
+/** "Duplicate Current Plate": its models once more on a new plate at the end. */
+export const duplicatePlate = (plate = S.plate) => change('duplicate partplate', () => engine.call('duplicate_plate', { plate }).then(() => true), only);
+/** Makes a plate number 1 and the current one; everything it has goes with it. */
+export const movePlateToFront = (plate) => (plate > 0 ? change('move plate to the front', async () => { moveResults((await engine.call('move_plate', { plate, to: 0 })).order); }, only) : Promise.resolve(false));
 
-// ---- lock ---------------------------------------------------------------------------------------
+// ---- what a plate has of its own -------------------------------------------------------------------
 
-let locked = new Set();
-export const isLocked = (plate = S.plate) => locked.has(plate);
+const own = (plate) => S.plateInfo[plate]?.values ?? {};
+export const isLocked = (plate = S.plate) => Boolean(S.plateInfo[plate]?.locked);
 /** A locked plate is left alone by arranging and orienting. */
-export function lockPlate(plate = S.plate, lock = !isLocked(plate)) {
-  if (lock) locked.add(plate); else locked.delete(plate);
-  saveSoon();
-  emit('job', { what: ['plates'], plates: [] });
-}
-export const lockedPlates = () => [...locked];
-export const lockPlates = (plates) => { locked = new Set(plates); };
-on('opened', ({ project }) => { if (project) locked = new Set(); }); // another job
+export const lockPlate = (plate = S.plate, locked = !isLocked(plate)) => change('lock partplate', () => engine.call('lock_plate', { plate, locked }).then(() => true), only);
+/** A setting of a plate, or undefined: as in the job. */
+export const plateValue = (key, plate = S.plate) => { const v = own(plate)[key]; return Array.isArray(v) ? v.map(Number) : v; };
+/** Whether its button lights up (PartPlate::render_icons). */
+export const isCustomized = (plate) => Object.keys(own(plate)).some((key) => key !== 'skirt_start_angle');
+/** values: null gives a setting back to the job. */
+export const setPlateValues = (plate, values, name = 'Plate Settings') => change(name, () => engine.call('plate_config', { plate, values }).then(() => true), { config: false, plates: [plate] });
+export const printsByObject = (plate = S.plate) => (own(plate).print_sequence ?? [S.cfg.print.print_sequence].flat()[0]) === 'by object';
+/** Only some printers have a choice of plates. */
+export const hasPlateTypes = () => Boolean(S.es?.printer.bbl) || ['1', true].includes([S.cfg.printer.support_multi_bed_types].flat()[0]);
 
-// ---- order --------------------------------------------------------------------------------------
-
-/** The new number of each plate when one goes to the front: [1, 2, 0] for the third of three. */
-export const toFront = (plate, count) => Array.from({ length: count }, (_, n) => (n === plate ? 0 : n < plate ? n + 1 : n));
-/** Makes a plate number 1 and the current one; its models, name, lock and result go with it. */
-export async function movePlateToFront(plate) {
-  if (!(plate > 0)) return false;
-  const next = toFront(plate, S.plates.length), names = [...S.plates], items = S.objects.flatMap((o) => o.instances.map((i) => ({ object: o.id, instance: i.id, plate: i.plate })));
-  return change('move plate to the front', async () => {
-    for (const i of items) if (next[i.plate] !== undefined && next[i.plate] !== i.plate) await engine.call('transform', { object: i.object, instance: i.instance, plate: next[i.plate], drop: false });
-    for (const [n, name] of names.entries()) await engine.call('rename_plate', { plate: next[n], name });
-    await engine.call('set_plate', { plate: 0 });
-    S.results = Object.fromEntries(Object.entries(S.results).map(([n, r]) => { r.summary.plate = next[n]; return [next[n], r]; }));
-    locked = new Set([...locked].map((n) => next[n]));
-  }, { config: false, plates: [] });
+/** Order of the filaments on the first layer: [2, 1], or null for automatic. */
+export const firstOrder = (plate = S.plate) => { const list = plateValue('first_layer_print_sequence', plate); return list?.[0] ? list : null; };
+/** The orders of the other layers, [{ from, to, order }], or null for automatic. */
+export function otherOrders(plate = S.plate) {
+  const list = plateValue('other_layers_print_sequence', plate), count = Number([plateValue('other_layers_print_sequence_nums', plate)].flat()[0]) || 0, long = list?.length / count;
+  return count && long > 2 ? Array.from({ length: count }, (_, n) => { const [from, to, ...order] = list.slice(n * long, (n + 1) * long); return { from, to, order }; }) : null;
 }
+/** Both as the engine wants them; null: automatic. */
+export const orderValues = (first, others) => ({
+  first_layer_print_sequence: first, other_layers_print_sequence: others?.length ? others.flatMap(({ from, to, order }) => [from, to, ...order]) : null, other_layers_print_sequence_nums: others?.length ? String(others.length) : null,
+});
+
+/** The prime towers as they will be printed: [{ plate, x, y, width, depth, height, brim, sliced, filaments }], only of plates that have one. */
+export async function primeTowers(plates = S.plates.map((_, n) => n)) {
+  const on = (key) => [S.cfg.print[key]].flat()[0], out = [];
+  if (!['1', true].includes(on('enable_prime_tower')) || (S.es.filaments.length < 2 && String(on('timelapse_type')) !== '1')) return out;
+  for (const plate of plates) {
+    // By the time it is its turn the plate can be gone.
+    const tower = await inTurn(async () => { const t = plate < S.plates.length ? await engine.call('prime_tower', { plate }) : {}; return t.shown && { ...t, filaments: (await engine.call('plate_config', { plate })).filaments }; });
+    if (tower) out.push(tower);
+  }
+  return out;
+}
+/** The front left corner, in mm of the plate; the engine keeps it on the plate. */
+export const moveTower = (plate, x, y, name = 'Move Object') => change(name, () => engine.call('prime_tower', { plate, x, y }).then(() => true), { config: false, plates: [plate] });
 
 // ---- where a copy stands --------------------------------------------------------------------------
 
@@ -102,10 +113,10 @@ export function plateUnder({ min, max }, own, origins, printer = S.es.printer) {
   const other = origins.findIndex((_, n) => touches(n));
   return other < 0 ? own : other;
 }
-/** End of a drag. items: [{ object, instance, plate, matrix }], matrix relative to that plate. */
+/** End of a drag. items: [{ object, instance, plate, matrix, sunk }], matrix relative to that plate; sunk: it was pushed into the plate and stays there. */
 export function dropCopies(name, items) {
   const was = new Map(S.objects.flatMap((o) => o.instances.map((i) => [i.id, i.plate]))), plates = [...new Set(items.flatMap((i) => [i.plate, was.get(i.instance)]))];
-  return change(name, async () => { for (const { object, instance, plate, matrix } of items) await engine.call('transform', { object, instance, matrix, ...(plate !== was.get(instance) && { plate }) }); }, { config: false, plates });
+  return change(name, async () => { for (const { object, instance, plate, matrix, sunk } of items) await engine.call('transform', { object, instance, matrix, ...(plate !== was.get(instance) && { plate }), ...(sunk && { drop: false }) }); }, { config: false, plates });
 }
 
 /** One more copy beside a copy: a twentieth of the plate to the right and up (04 §3.2). Answers its place, { object, instance }, or false. */
@@ -126,47 +137,45 @@ export const addCopy = ({ object, instance }) => afterOthers(async () => {
 // ---- arrange, orient -------------------------------------------------------------------------------
 
 const warn = (text) => { emit('notice', { level: 'warning', text, id: 'plate-info' }); return false; };
-const on1 = (plate) => S.objects.flatMap((o) => o.instances.filter((i) => i.plate === plate).map((i) => ({ object: o.id, instance: i.id, name: o.name, printable: i.printable !== false })));
+const on1 = (plate) => S.objects.flatMap((o) => o.instances.filter((i) => i.plate === plate).map((i) => ({ object: o.id, instance: i.id, printable: i.printable !== false })));
+const NO_ROOM = 'Arrangement ignored the following objects which can\'t fit into a single bed:\n%s';
+const tellLeft = (names) => { if (names.length) emit('notice', { level: 'warning', text: tr(NO_ROOM).replace('%s', [...new Set(names)].join('\n')) }); };
+/** The preferences of the arrange panel; printing by object has its own spacing and turning (GLCanvas3D::get_arrange_settings). */
+export const arrangeKeys = () => {
+  const more = [S.cfg.print?.print_sequence].flat()[0] === 'by object' ? '_seq_print' : '';
+  return { gap: `arrange.min_object_distance_fff${more}`, rotate: `arrange.enable_rotation_fff${more}`, multi: 'arrange.allow_multi_materials_on_same_plate', avoid: 'arrange.avoid_extrusion_cali_region', align: 'arrange.align_to_y_axis' };
+};
+/** Printers with a lidar keep a place on the plate for it. */
+export const scansFirstLayer = () => Boolean(S.es?.printer.bbl) && ['1', true].includes([S.cfg.printer.scan_first_layer].flat()[0]);
+export function arrangeOptions() {
+  const keys = arrangeKeys(), rotate = Boolean(pref(keys.rotate));
+  return { gap: Number(pref(keys.gap)) || 0, rotate, multi_material: Boolean(pref(keys.multi)), align_y: !rotate && Boolean(pref(keys.align)), avoid_region: scansFirstLayer() && Boolean(pref(keys.avoid)) };
+}
 
-/** The models of one plate. options: { gap, rotate } */
-export async function arrangePlate(plate = S.plate, options = {}) {
+/** The models that stand on one plate; what waits beside it stays there. */
+export async function arrangePlate(plate = S.plate, options = arrangeOptions()) {
   if (isLocked(plate)) return warn(tr('This plate is locked.\nCannot auto-arrange on this plate.'));
   if (!on1(plate).some((i) => i.printable)) return warn(tr('No arrangeable objects are selected.'));
-  let left = 0;
-  const ok = await change('Arrange', async () => {
-    await engine.call('set_plate', { plate });
-    left = (await engine.call('arrange', options)).left_out;
-  }, { config: false, plates: [plate] });
-  if (ok && left) emit('notice', { level: 'warning', text: tr('Arrangement ignored the following objects which can\'t fit into a single bed:\n%s').replace('%s', strays(plate).join('\n')).trim() });
-  return ok;
+  const got = await change('Arrange', async () => { await engine.call('set_plate', { plate }); return engine.call('arrange', { ...options, all_plates: false }); }, { config: false, plates: [plate] });
+  if (got) tellLeft(got.names ?? []);
+  return Boolean(got);
 }
-/** Everything on all plates that are not locked: filled one after the other from the first, new ones added when they are needed,
- *  empty ones at the end taken away. The engine arranges one plate at a time; what it puts beside a plate goes on to the next. */
-export async function arrangeAll(options = {}) {
-  const free = S.plates.map((_, n) => n).filter((n) => !isLocked(n)), items = free.flatMap(on1).filter((i) => i.printable);
-  if (!items.length) return warn(S.objects.length && free.length < S.plates.length ? tr('All the selected objects are on a locked plate.\nCannot auto-arrange these objects.') : tr('No arrangeable objects are selected.'));
-  const here = S.plate, edge = Math.max(...S.es.printer.area.map((p) => p[0])), never = [];
-  const beside = (o, i) => o.objects.find((x) => x.id === i.object)?.instances.find((x) => x.id === i.instance)?.min[0] >= edge;
-  const ok = await change('Arrange', async () => {
-    const plates = [...free];
-    for (const i of items) await engine.call('transform', { object: i.object, instance: i.instance, plate: plates[0], drop: false });
-    for (let k = 0, left = items; left.length; k++) {
-      if (plates[k] === undefined) { if (S.plates.length + plates.length - free.length >= MAX_PLATES) break; plates.push((await engine.call('add_plate')).plate); }
-      if (k) for (const i of left) await engine.call('transform', { object: i.object, instance: i.instance, plate: plates[k], drop: false });
-      await engine.call('set_plate', { plate: plates[k] });
-      const { left_out } = await engine.call('arrange', { ...options, only: left.map((i) => i.instance) });
-      if (!left_out) break;
-      const now = await engine.call('objects'), rest = left.filter((i) => beside(now, i));
-      if (rest.length === left.length) { never.push(...rest.map((i) => i.name)); break; } // too big for any plate
-      left = rest;
+/** Everything on all plates that are not locked and print in the order of the job: new plates are made when they are needed,
+ *  empty ones at the end taken away. */
+export async function arrangeAll(options = arrangeOptions()) {
+  const all = S.plates.map((_, n) => n), free = all.filter((n) => !isLocked(n));
+  if (!free.flatMap(on1).some((i) => i.printable)) return warn(S.objects.length && free.length < all.length ? tr('All the selected objects are on a locked plate.\nCannot auto-arrange these objects.') : tr('No arrangeable objects are selected.'));
+  const got = await change('Arrange', async () => {
+    const kept = all.filter(isLocked).map((n) => [n, on1(n)[0]?.instance]).filter(([, id]) => id), answer = await engine.call('arrange', { ...options, all_plates: true });
+    if (kept.length && answer.plates < all.length) { // a locked plate moves up when an empty one before it goes
+      const { objects } = await engine.call('objects'), order = all.map(() => -1);
+      for (const [n, id] of kept) order[n] = objects.flatMap((o) => o.instances).find((i) => i.id === id)?.plate ?? -1;
+      moveResults(order);
     }
-    const now = await engine.call('objects'), used = new Set(now.objects.flatMap((o) => o.instances.map((i) => i.plate)));
-    let last = now.plates.length - 1;
-    for (; last > 0 && !used.has(last) && !isLocked(last); last--) { await engine.call('remove_plate', { plate: last }); dropResult(last); }
-    await engine.call('set_plate', { plate: Math.min(here, last) });
-  }, { config: false, plates: Array.from({ length: MAX_PLATES }, (_, n) => n).filter((n) => !isLocked(n)) });
-  if (ok && never.length) emit('notice', { level: 'warning', text: tr('Arrangement ignored the following objects which can\'t fit into a single bed:\n%s').replace('%s', [...new Set(never)].join('\n')) });
-  return ok;
+    return answer;
+  }, { config: false, plates: free });
+  if (got) tellLeft(got.names ?? []);
+  return Boolean(got);
 }
 /** Best side down. objects: ids; plate: all of that plate; locked plates are left alone. */
 export async function orientAll({ objects, plate } = {}) {

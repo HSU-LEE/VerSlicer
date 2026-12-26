@@ -74,6 +74,8 @@ main > section { min-height: 0; min-width: 0; }
 
 /* ---- start picture, GUI_App.cpp:296 ---- */
 .vs-frame-splash { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--vs-bg); }
+.vs-frame-soon { animation: vs-frame-soon .3s step-end; }
+@keyframes vs-frame-soon { from { opacity: 0; } }
 .vs-frame-splash-window { position: relative; width: 360px; max-width: 100%; height: 260px; text-align: center; }
 .vs-frame-splash-logo { display: block; width: 108px; height: 108px; margin: 26px auto 8px; }
 .vs-frame-splash-name { color: var(--vs-brand); font: var(--vs-head-24); }

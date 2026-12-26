@@ -18,6 +18,7 @@ import { menuFor } from '../objects/menus.js';
 import { placeParts } from '../gizmos/selection.js';
 import { drawRectangle } from './overlays.js';
 import { hover, iconTip } from './plates.js';
+import { dropTower, pickTower, pickedTower, shiftTower } from './tower.js';
 import { view } from './viewport.js';
 
 const PAINTING = ['support', 'seam', 'fuzzy', 'color'], RAD = 0.8 * Math.PI / 180; // TRACKBALLSIZE
@@ -64,8 +65,9 @@ export async function dropMoved(name = 'Move Object') {
   const parts = all.flatMap(([, m]) => (m.volume ? [{ object: m.object, volume: m.volume, matrix: m.now }] : [])), copies = all.filter(([, m]) => !m.volume).map(([, { object, instance, plate, start, now }]) => {
     const box = view.boxOf([{ object, instance }]), to = plateUnder({ min: box.min.toArray(), max: box.max.toArray() }, Math.max(0, plate), origins), [x, y] = origins[to];
     const matrix = new THREE.Matrix4().makeTranslation(-x, -y, 0).multiply(now).elements;
-    matrix[14] = start.elements[14]; // seen from the side a drag also lifts it: it falls back
-    return { object, instance, plate: to, matrix };
+    // Seen from the side a drag also lifts it or pushes it into the plate: in the air it falls back, sunk it stays, with a bit above the plate.
+    if (box.max.z < 0.05) matrix[14] += 0.05 - box.max.z;
+    return { object, instance, plate: to, matrix, sunk: box.min.z < -0.001 && matrix[14] < start.elements[14] };
   });
   for (const [key, m] of all) sent.set(key, m);
   const ok = parts.length ? await placeParts(name, parts) : await dropCopies(name, copies);
@@ -159,6 +161,7 @@ export function mount(canvas) {
     if (closeArrange()) { act = { kind: 'none', start: p }; return; }
     const pans = e.button === 1 || e.button === (swapped() ? 0 : 2), hit = locked() ? null : view.pick(...p, { parts: S.tool !== 'cut' });
     if (e.button === 0 && e.shiftKey && !locked() && !view.assembly && !['cut', ...PAINTING].includes(S.tool)) { act = { kind: 'rectangle', start: p, more: mod }; return; }
+    if (e.button === 0 && hit?.tower !== undefined && !mod && !['cut', ...PAINTING].includes(S.tool)) { const free = pickedTower() === hit.tower; pickTower(hit.tower); act = { kind: 'tower', hit, start: p, last: p, free, onModel: true }; return; }
     if (e.button === 0 && hit?.object != null && !PAINTING.includes(S.tool) && !(mod && activeTool())) {
       const before = S.selected, next = wholeOf(pickItem(before, hit, { part: e.altKey || assembly.takesParts(), more: mod, modifier: isModifier(hit) }), objectOf(hit.object)?.volumes.length), had = next === before;
       if (!had) select(next);
@@ -176,6 +179,7 @@ export function mount(canvas) {
   const cancel = (e) => {
     if (act?.tool) activeTool()?.pointer('cancel', e, null);
     if (act?.kind === 'move' && act.moved) putBack();
+    if (act?.kind === 'tower') dropTower('', true);
     drawRectangle();
     view.controls.enabled = true;
     act = null;
@@ -199,10 +203,10 @@ export function mount(canvas) {
     }
     if (act.tool) { give('move', e); return; }
     const far = Math.hypot(p[0] - act.start[0], p[1] - act.start[1]);
-    if (!act.moved && far < (act.kind === 'move' && act.free && e.pointerType !== 'touch' ? 1 : e.pointerType === 'touch' ? 8 : act.kind === 'move' ? 5 : 1)) return;
+    if (!act.moved && far < (e.pointerType === 'touch' ? 8 : /^(move|tower)$/.test(act.kind) && !act.free ? 5 : 1)) return;
     if (!act.moved) { act.moved = true; clearTimeout(long); spotAt(null); }
-    if (act.kind === 'move' && e.pointerType === 'touch' && !act.free) { act.kind = 'orbit'; act.around = pivot(false); } // a finger moves only what was selected before
-    if (act.kind === 'move') { drag(p); return; }
+    if (/^(move|tower)$/.test(act.kind) && e.pointerType === 'touch' && !act.free) { act.kind = 'orbit'; act.around = pivot(false); } // a finger moves only what was selected before
+    if (act.kind === 'move' || act.kind === 'tower') { drag(p); return; }
     if (act.kind === 'rectangle') { drawRectangle(act.start, p); return; }
     if (act.kind === 'none') return;
     const dx = p[0] - act.last[0], dy = p[1] - act.last[1];
@@ -217,7 +221,8 @@ export function mount(canvas) {
     const cam = cameraNow(), from = new THREE.Vector3(...act.hit.point), ray = view.ray(...p), side = Math.abs(cam.back.z) < 1e-4;
     const to = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(side ? cam.back : new THREE.Vector3(0, 0, 1), from), new THREE.Vector3());
     if (!to) return;
-    moveItems(act.items, new THREE.Matrix4().makeTranslation(...to.sub(from).toArray()), true);
+    to.sub(from);
+    if (act.kind === 'tower') shiftTower(to.x, to.y); else moveItems(act.items, new THREE.Matrix4().makeTranslation(...to.toArray()), true);
   }
   function spotAt(next) { spot = next; hover(next); tip.hidden = !next; tip.textContent = next ? iconTip(next.icon, next.plate) : ''; }
   function over(e, p) {
@@ -225,11 +230,12 @@ export function mount(canvas) {
     const hit = view.pick(...p), next = hit?.icon ? { plate: hit.plate, icon: hit.icon } : null;
     if (next?.icon !== spot?.icon || next?.plate !== spot?.plate) spotAt(next);
     if (next) { tip.style.left = `${Math.min(p[0], cameraNow().width - tip.offsetWidth - 3)}px`; tip.style.top = `${p[1] + 24}px`; }
-    if (!S.selected.length && S.tool !== 'none' && S.tool !== 'text') selectTool('none');
+    if (!S.selected.length && pickedTower() === null && S.tool !== 'none' && S.tool !== 'text') selectTool('none');
   }
   const rightClick = (e, p) => {
     if (locked() || activeTool()) return;
     const hit = view.pick(...p, { parts: true });
+    if (hit?.tower !== undefined) return; // it has no menu
     if (hit?.object != null) { const modifier = isModifier(hit); if (modifier || !S.selected.some((s) => s.object === hit.object && s.instance === hit.instance)) select(pickItem(S.selected, hit, { modifier })); } else {
       if (S.selected.length) select([]);
       if (hit && hit.plate !== S.plate) selectPlate(hit.plate);
@@ -252,19 +258,21 @@ export function mount(canvas) {
       if (got.length || !was.more) select([...old, ...got.filter((g) => !old.some((s) => same(s, g)))]);
       return;
     }
-    if (was.moved) { if (was.kind === 'move') { if (S.phase === 'slicing') putBack(); else await dropMoved('Move Object'); } return; }
+    if (was.moved) { if (was.kind === 'move') { if (S.phase === 'slicing') putBack(); else await dropMoved('Move Object'); } if (was.kind === 'tower') await dropTower('Move Object', S.phase === 'slicing'); return; }
     if (was.kind === 'none' || was.onModel) return;
     if (e.button === 2 || (was.button === 2)) { rightClick(e, p); return; }
     if (e.button || locked()) return;
     const hit = view.pick(...p);
-    if (hit?.object != null) return;
+    if (hit?.object != null || S.tool === 'layer_height') return; // its panel stays, and its object chosen (GLCanvas3D.cpp:4667)
+    pickTower(null);
     if (hit?.icon) { pressIcon(hit); if (S.selected.length) select([]); return; }
     if (!(e.ctrlKey || e.metaKey) || !hit) { if (S.selected.length) select([]); if (S.tool !== 'none') selectTool('none'); }
     if (hit && !view.assembly && hit.plate !== S.plate) selectPlate(hit.plate);
   };
   // Esc, Delete or another tab in the middle of a drag: it counts for nothing.
-  const stop = () => { if (act?.kind === 'rectangle' || act?.kind === 'move') { const { start } = act; cancel(); act = { kind: 'none', start }; } };
+  const stop = () => { if (/^(rectangle|move)$/.test(act?.kind)) { const { start } = act; cancel(); act = { kind: 'none', start }; } };
   on('selection', stop); on('tab', stop);
+  for (const name of ['tab', 'job']) on(name, () => { if (spot) spotAt(null); }); // its button can be gone
   view.held = hold;
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointermove', move);

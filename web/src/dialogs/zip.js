@@ -51,10 +51,10 @@ export async function open({ file }) {
   });
   draw();
   if (await dialog.closed !== 'open') return [];
-  const picked = [...chosen].sort((a, b) => a - b), files = [];
+  const picked = [...chosen].sort((a, b) => a - b), files = [], projects = picked.filter((i) => /\.3mf$/i.test(list[i].name)).length;
   for (const i of picked) {
     const made = new File([await list[i].read()], list[i].name.split('/').at(-1));
-    if (picked.length > 1) made.as = 'models'; // several: all as geometry
+    if (projects > 1) made.as = 'models'; // one is opened like a dropped one, of several only the models come
     files.push(made);
   }
   return files;

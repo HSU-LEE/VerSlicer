@@ -99,3 +99,11 @@
 .vs-dlg-zip-fold::before { content: ""; display: block; width: 0; margin: 9px 0 0 4px; border: solid transparent; border-width: 6px 5px 0; border-top-color: var(--vs-text); }
 .vs-dlg-zip-fold[aria-expanded="false"]::before { rotate: -90deg; }
 .vs-dlg-zip-file::before { display: none; }
+.vs-dlg-step .vs-dialog-body { width: min(510px, calc(100vw - 40px)); padding: 20px 20px 0; display: flex; flex-direction: column; gap: 12px; }
+.vs-dlg-step-tip { padding: 10px; border-radius: 6px; background: var(--vs-bg-title-bottom); }
+.vs-dlg-step-tip p { padding-bottom: 10px; }
+.vs-dlg-step-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.vs-dlg-step-row > span { flex: 1 0 auto; }
+.vs-dlg-step-slider { width: 220px; height: 25px; margin: 0; accent-color: var(--vs-brand); }
+.vs-dlg-replaced p { padding-bottom: 8px; overflow-wrap: anywhere; }
+.vs-dlg-step-row > :last-child { margin-left: 13px; }

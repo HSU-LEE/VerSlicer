@@ -79,7 +79,7 @@ export function mount(host) {
   const line = () => el('span', { class: 'vs-cv-gap', 'aria-hidden': 'true' }, icon('seperator', 40, { width: 20 }));
   tools = el('div', { class: 'vs-cv-part', role: 'group' });
   strip = el('div', { class: 'vs-cv-strip', role: 'toolbar', 'aria-label': tr('Toolbar') },
-    el('div', { class: 'vs-cv-part', role: 'group' }, ITEMS.map((i) => (i ? stripButton({ id: i[0], picture: i[1], tip: i[2], toggle: i[0] === 'arrange.panel' || i[0] === 'tool.layer_height', ready: () => (i[0] === 'arrange.panel' ? isEnabled(i[0]) : !arrangeOpen() && isEnabled(i[0])) }) : el('span', { class: 'vs-cv-space' })))),
+    el('div', { class: 'vs-cv-part', role: 'group' }, ITEMS.map((i) => (i ? stripButton({ id: i[0], picture: i[1], tip: i[2], toggle: i[0] === 'arrange.panel' || i[0] === 'tool.layer_height', ready: () => (isEnabled(i[0]) && (i[0] === 'arrange.panel' ? S.tool !== 'layer_height' : !arrangeOpen() && (S.tool !== 'layer_height' || i[0] === 'tool.layer_height'))) }) : el('span', { class: 'vs-cv-space' })))),
     line(), tools, line(),
     el('div', { class: 'vs-cv-part', role: 'group' }, stripButton({ id: 'view.assembly', picture: 'toolbar_assemble', tip: () => tr('Assembly View') })));
   host.append(strip);
@@ -99,15 +99,14 @@ export function mount(host) {
 
 const idle = () => S.phase !== 'slicing' && S.printerReady && !S.busy, prepare = () => idle() && S.tab === 'prepare';
 const chosen = () => [...new Set(S.selected.map((s) => s.object))];
-const options = () => ({ gap: Number(pref('arrange.min_object_distance_fff')), rotate: pref('arrange.enable_rotation_fff') });
-define({ id: 'plate.add', enabled: () => idle() && S.plates.length < MAX_PLATES, run: async () => { if (await addPlate()) fitPlates(); } });
+define({ id: 'plate.add', enabled: () => idle() && !S.project.only && S.plates.length < MAX_PLATES, run: async () => { if (await addPlate()) fitPlates(); } });
 define({ id: 'orient.auto', enabled: () => prepare() && S.objects.length > 0, run: () => orientAll({ objects: S.selected.length ? chosen() : undefined }) });
 define({ id: 'orient.plate', enabled: () => prepare() && S.objects.length > 0, run: (ctx) => orientAll({ plate: ctx?.plate ?? S.plate }) });
 define({ id: 'plate.rotate', enabled: (ctx) => prepare() && S.objects.some((o) => o.instances.some((i) => i.plate === (ctx?.plate ?? S.plate))), run: (ctx) => orientAll({ plate: ctx?.plate ?? S.plate }) });
 define({ id: 'arrange.panel', enabled: () => prepare() && S.objects.length > 0, checked: arrangeOpen, run: toggleArrange });
-define({ id: 'arrange.all', enabled: () => prepare() && S.objects.length > 0, run: () => arrangeAll(options()) });
-define({ id: 'arrange.plate', enabled: () => prepare() && S.objects.length > 0, run: (ctx) => arrangePlate(ctx?.plate ?? S.plate, options()) });
-define({ id: 'plate.arrange', enabled: (ctx) => prepare() && hasPrintable(ctx?.plate ?? S.plate), run: (ctx) => arrangePlate(ctx?.plate ?? S.plate, options()) });
+define({ id: 'arrange.all', enabled: () => prepare() && S.objects.length > 0, run: () => arrangeAll() });
+define({ id: 'arrange.plate', enabled: () => prepare() && S.objects.length > 0, run: (ctx) => arrangePlate(ctx?.plate ?? S.plate) });
+define({ id: 'plate.arrange', enabled: (ctx) => prepare() && hasPrintable(ctx?.plate ?? S.plate), run: (ctx) => arrangePlate(ctx?.plate ?? S.plate) });
 const one = () => (prepare() && chosen().length === 1 ? objectOf(chosen()[0]) : null);
 const pieces = () => { const o = one(), v = S.selected[0]?.volume; return Boolean(o) && (v ? canSplit(v) : o.volumes.length > 1 || canSplit(o.volumes[0]?.id)); };
 const inParts = () => { const o = one(), v = S.selected[0]?.volume; return Boolean(o) && (v ? canSplit(v) : o.volumes.length === 1 && canSplit(o.volumes[0].id)); };

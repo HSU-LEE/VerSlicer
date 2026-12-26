@@ -13,14 +13,14 @@ const head = (width, columns, first) => el('div', { class: 'vs-page-tablehead', 
 const devices = () => [el('div', { class: 'vs-page-edit' }, button({ label: tr('Edit Printers'), style: 'confirm', onClick: why })),
   head(900, [[180, tr('Device Name'), true], [180, tr('Task Name')], [320, tr('Device Status'), true], [220, tr('Actions')]]),
   el('h2', {}, tr('Please select the devices you would like to manage here (up to 6 devices)')), button({ label: tr('Add'), style: 'confirm', onClick: why })];
-const tasks = (width, empty) => [head(width, [[180, tr('Task Name')], [150, tr('Device Name'), true], [170, tr('Task Status'), true], [width - 900 + 230, tr('Info')], [170, tr('Sent Time'), true], [160, tr('Actions')]], el('span', { style: { width: 40 } }, checkBox({ name: tr('Select All'), disabled: true }))), el('h2', {}, empty)];
+const tasks = (empty) => [head(1100, [[180, tr('Task Name')], [150, tr('Device Name'), true], [170, tr('Task Status'), true], [230, tr('Info')], [180, tr('Sent Time'), true], [150, tr('Actions')]], el('span', { style: { width: 40 } }, checkBox({ name: tr('Select All'), disabled: true }))), el('h2', { class: 'vs-page-notasks' }, empty)];
 
 export function mount(host) {
   let drawn = '';
   const draw = () => {
     if (S.tab !== 'multi' || drawn === tr('Device')) return;
     drawn = tr('Device');
-    const place = el('div', { class: 'vs-page-sheet' }), pages = { devices, sending: () => tasks(900, tr('There are no tasks to be sent!')), sent: () => tasks(1100, tr('No historical tasks!')) };
+    const place = el('div', { class: 'vs-page-sheet' }), pages = { devices, sending: () => tasks(tr('There are no tasks to be sent!')), sent: () => tasks(tr('No historical tasks!')) };
     const show = (id) => place.replaceChildren(el('div', { class: 'vs-page-multi' }, pages[id]()));
     show('devices');
     host.className = 'vs-page-device';

@@ -67,13 +67,25 @@ test('undo tells that another plate is the current one, and what left the select
   assert.deepEqual(heard, ['selection', { plate: 0 }]);
 });
 
-test('another printer is a change of the project like any other', async () => {
-  const { S } = await ready();
+test('changed settings make the project another one until they are back, and undo is not for them', async () => {
+  const { S, engine } = await ready(), walls = (n) => change('Change settings', () => engine.call('set_options', { scope: 'print', values: { wall_loops: n } })), state = engine.call.bind(engine);
+  engine.call = async (name, args) => { const r = await state(name, args); if (name === 'state' && engine.job.walls !== '2') r.dirty.print.changed = ['wall_loops']; return r; };
+  await add(engine);
   clean();
-  await presets.choosePrinter('V', 'P');
-  assert.equal(S.project.dirty, true);
-  await undo();
+  await walls('5');
+  assert.deepEqual([S.project.dirty, S.es.undo], [true, 1]);
+  await walls('2');
   assert.equal(S.project.dirty, false);
+  await walls('5');
+  assert.equal(await undo(), true);
+  assert.deepEqual([S.objects.length, S.cfg.print.wall_loops], [0, '5'], 'the model goes, the setting stays');
+  await walls('2');
+});
+
+test('another printer is no step of undo either', async () => {
+  const { S } = await ready();
+  await presets.choosePrinter('V', 'P');
+  assert.deepEqual([S.es.undo, await undo()], [0, false]);
 });
 
 test('a changed preset is left only after the question; what is taken along is set in the new one', async () => {
@@ -139,4 +151,20 @@ test('after a cancelled slice the selection and a change under way mean the same
     assert.notEqual(S.objects[1].id, id);
     assert.deepEqual([set.pop(), S.selected], [S.objects[1].id, [{ object: S.objects[1].id, instance: S.objects[1].instances[0].id }]]);
   }
+});
+
+test('an engine that can be stopped keeps its steps of undo when a slice is cancelled', async () => {
+  const { S, engine } = await ready();
+  await add(engine); await add(engine);
+  endless(engine);
+  let stop;
+  engine.slice = () => new Promise((_, reject) => { stop = () => reject(Object.assign(new Error('canceled'), { code: 'canceled' })); });
+  engine.stopSlice = async () => { stop(); return true; };
+  const ids = S.objects.map((o) => o.id), slice = slicing.slicePlate();
+  await begun(S);
+  await slicing.cancelSlice();
+  assert.equal(await slice, false);
+  assert.deepEqual([S.phase, engine.restarts, S.es.undo, S.objects.map((o) => o.id)], ['idle', 0, 2, ids]);
+  assert.equal(await undo(), true);
+  assert.equal(S.objects.length, 1);
 });

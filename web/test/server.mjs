@@ -19,9 +19,11 @@ const extras = { name: 'extras', configureServer(server) {
     res.end(JSON.stringify(Object.fromEntries(fs.readdirSync(images).filter((f) => f.endsWith('.svg')).map((f) => [f.slice(0, -4), fs.readFileSync(path.join(images, f), 'utf8').replace(/<\?xml[^>]*>/, '')]))));
   });
 } };
-/** port 0: any free one. Answers { url, close }. */
-export async function serve(port = 0) {
-  const server = await createServer({ root: web, logLevel: 'error', plugins: [extras], server: { port, host: '127.0.0.1', hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: ['@anthropic-ai/sdk'] } });
+/** Most tests are about Prepare: the page begins there for them, as if somebody had chosen it in Preferences. */
+const onPrepare = { name: 'on-prepare', transformIndexHtml: () => [{ tag: 'script', children: "try { localStorage.getItem('vs.pref.default_page') ?? localStorage.setItem('vs.pref.default_page', '\"1\"'); } catch { /* storage refused */ }", injectTo: 'head-prepend' }] };
+/** port 0: any free one. home: the page begins as it does for a visitor. Answers { url, close }. */
+export async function serve(port = 0, { home = false } = {}) {
+  const server = await createServer({ root: web, logLevel: 'error', plugins: home ? [extras] : [extras, onPrepare], server: { port, host: '127.0.0.1', hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: ['@anthropic-ai/sdk', 'occt-import-js'] } });
   await server.listen();
   return { url: `http://127.0.0.1:${server.httpServer.address().port}/`, close: () => server.close() };
 }

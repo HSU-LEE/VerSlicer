@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { on } from '../core/bus.js';
+import { placeOf } from '../core/plates.js';
 import { lookOf, modelMaterial } from '../canvas/materials.js';
 import { meshes } from '../canvas/meshes.js';
 import { view } from '../canvas/viewport.js';
 import { Beads } from './beads.js';
 import { atEnd, currentMove, now, refresh } from './current.js';
-import { watch } from './warnings.js';
+import { unreachable, watch } from './warnings.js';
 
 const shells = new THREE.Group();
 let beads = null, nozzle = null, painted = '';
@@ -18,9 +19,9 @@ function drawShells() {
   for (const m of shells.children) m.material.dispose();
   shells.clear();
   if (S.tab !== 'preview') return;
-  const colors = S.es?.colors ?? [], alpha = now.paths ? 0.2 : 0.5;
-  for (const o of S.objects) for (const i of o.instances) if (i.plate === S.plate && i.printable !== false) for (const v of o.volumes) if (v.type === 'part' && meshes.has(v.id)) {
-    const [r, g, b] = lookOf({ color: colors[(v.extruder || o.extruder || 1) - 1] ?? colors[0] }), m = new THREE.Mesh(meshes.get(v.id).geometry, modelMaterial({ color: [r, g, b, alpha], slope: false, free: true }));
+  const colors = S.es?.colors ?? [], alpha = now.paths ? 0.2 : 0.5, red = unreachable(now.paths?.summary);
+  for (const o of S.objects) for (const i of o.instances) if (i.plate === S.plate && i.printable !== false && placeOf(i) !== 'out') for (const v of o.volumes) if (v.type === 'part' && meshes.has(v.id)) {
+    const [r, g, b] = red.has(o.id) ? [1, 0, 0] : lookOf({ color: colors[(v.extruder || o.extruder || 1) - 1] ?? colors[0] }), m = new THREE.Mesh(meshes.get(v.id).geometry, modelMaterial({ color: [r, g, b, alpha], slope: false, free: true }));
     m.material.uniforms.emission.value = 0.1;
     m.matrixAutoUpdate = false;
     m.matrix.fromArray(i.matrix).multiply(new THREE.Matrix4().fromArray(v.matrix));
@@ -56,7 +57,7 @@ function range() {
 }
 function paint() {
   if (!beads) return;
-  const { type, options, hidden } = S.preview, key = `${type} ${options.has('travel')} ${options.has('wipe')} ${hidden.has(18)} ${Boolean(now.paths.gcode)}`;
+  const { type, options, hidden } = S.preview, key = `${type} ${options.has('travel')} ${options.has('wipe')} ${hidden.has(18)}`;
   if (key !== painted) { painted = key; beads.paint(type, S.preview); }
   beads.filter(S.preview);
 }
@@ -84,11 +85,13 @@ export function mount() {
   view.layer('preview').add(shells);
   on('preview', ({ what }) => {
     if (what === 'result') build();
-    else if (what === 'type' || what === 'visible' || what === 'gcode') { paint(); range(); }
+    else if (what === 'type' || what === 'visible' ) { paint(); range(); }
     else if (what === 'stats') { layer(); place(); }
     else if (what === 'layers' || what === 'step') range();
   });
   for (const name of ['tab', 'job', 'plate', 'result']) on(name, layer);
 }
+/** The lines as they are coloured now, for export-obj.js. */
+export const colouredLines = () => beads?.lines ?? null;
 /** Shows what there is of a plate; the current one is the only one that can be shown. */
 export function show() { refresh(); build(); }

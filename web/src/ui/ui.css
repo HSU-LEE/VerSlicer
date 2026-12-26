@@ -59,6 +59,7 @@
 .vs-combo.vs-open { background: var(--vs-bg); }
 .vs-combo-icon { flex: none; display: inline-flex; margin: 0 3px 1px 0; }
 .vs-combo-pictured .vs-combo-icon { margin-left: 1px; margin-right: 4px; }
+.vs-combo-hint > .vs-combo-text { color: #ACACAC; }
 .vs-combo-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 @media (pointer: coarse) { .vs-input input, .vs-area, .vs-list-search, .vs-tree .vs-tree-field { font-size: 16px; } } /* a smaller one makes iOS zoom in */
 
@@ -246,16 +247,18 @@ button.vs-box:focus-visible { border-color: var(--vs-brand); background: var(--v
 .vs-ask-again:empty { display: none; }
 .vs-ask-again .vs-check { padding-right: 10px; }
 .vs-about .vs-dialog-body { width: 560px; }
-.vs-about-head { display: flex; align-items: center; justify-content: flex-end; height: 125px; padding-right: 20px; background: 0 0 / auto 125px no-repeat; color: #949494; text-align: right; }
+.vs-about-head { display: flex; align-items: center; justify-content: flex-end; height: 125px; padding-right: 20px; background: 50% 0 / auto 125px no-repeat; color: #949494; text-align: right; }
 .vs-about-version { font-size: 24px; line-height: 30px; }
 .vs-about-build { padding-top: 5px; font: var(--vs-body-12); }
-.vs-about-text { padding: 16px 20px 0 36px; font: var(--vs-body-12); color: #6B6B6B; }
+.vs-about-text { padding: 30px 20px 0 36px; font: var(--vs-body-12); color: #6B6B6B; }
 .vs-about-text p { padding: 3px 0; }
 .vs-about-foot { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 20px 30px; font: var(--vs-body-14); color: #6B6B6B; }
 [data-theme="dark"] :is(.vs-about-text, .vs-about-foot) { color: #A8A8AC; }
 .vs-about-foot p { white-space: pre-line; padding-bottom: 2px; }
 .vs-about-foot .vs-link { display: block; color: #009789; }
-.vs-license .vs-dialog-body { width: min(900px, 100vw); height: min(550px, 80dvh); padding: 15px; }
+.vs-about-foot > .vs-button { align-self: flex-start; margin-top: 6px; }
+.vs-license .vs-dialog-body { width: min(900px, 100vw); height: min(550px, 80dvh); padding: 0; }
+.vs-license-text { padding: 32px 17px 15px; outline-offset: -2px; }
 .vs-license-text h3 { font: var(--vs-body-14); }
 .vs-license-text .vs-gap { padding-top: 24px; }
 .vs-license-text p { padding-top: 14px; font: var(--vs-body-12); }

@@ -30,7 +30,8 @@ function arrange() {
 function draw() {
   const editor = S.tab === 'prepare' || S.tab === 'preview', words = S.printer?.model ?? tr('Printer');
   part('phonebar').hidden = !narrow() || !editor;
-  if (!editor) showSidebar(false);
+  opener.hidden = S.project.only === 'gcode'; // nothing to set there
+  if (!editor || opener.hidden) showSidebar(false);
   if (title.textContent !== words) title.textContent = words;
 }
 /** How much of the window the on-screen keyboard covers, for the sheets at the lower edge. Two fingers that zoom are no keyboard. */

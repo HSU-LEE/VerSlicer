@@ -1,48 +1,77 @@
 // Files in and out: models, projects, sliced files, handy models.
 import { S, download, hasModel } from '../state.js';
-import { t } from '../i18n.js';
+import { t, tr } from '../i18n.js';
 import { prefs } from '../store.js';
-import { boxOf, everything, place, select } from './actions.js';
+import { everything, select } from './actions.js';
 import { emit, question } from './bus.js';
-import { about3mf } from './archive.js';
+import { about3mf, zip } from './archive.js';
 import { EngineError, dataUrl, engine } from './engine.js';
-import { clean, place as step } from './history.js';
-import { change, friendly, inTurn, isDead, readConfig, readPresets } from './queue.js';
+import { clean, modelsChanged, place as step } from './history.js';
+import { apart, fitSize, geometryOnly, readModel, readTogether, settle, stopReading } from './import.js';
+import { GIVE_UP, change, friendly, inTurn, isDead, readConfig, readPresets, settled, startAgain } from './queue.js';
 import { pref } from './prefs.js';
-import { loadVendor, syncPrinter, syncSlot } from './presets.js';
+import { loadVendor, resetAll, syncPrinter, syncSlot } from './presets.js';
 import { applyPurpose, forgetPurpose } from './purpose.js';
 import { remember } from './recent.js';
 import { scene } from './scene.js';
 import { forgetSession, saveNow, saveSoon } from './session.js';
-import { result, sendThumbnail } from './slicing.js';
+import { openGcode, readPlates } from './sliced.js';
+import { allSliced, result, sendThumbnail } from './slicing.js';
 
-export const KINDS = /\.(stl|3mf|step|stp|obj|amf|drc|svg)$/i;
+export const KINDS = /\.(stl|3mf|step|stp|obj|amf|drc|svg|ply)$/i;
+const GCODE = /\.(gcode|g)$/i, THREE_MF = /\.3mf$/i;
 const say = (level, text, more = {}) => emit('notice', { level, text, ...more });
 
 // ---- opening ------------------------------------------------------------------------------------
 
-/** Before the project on the page goes: 'saveProject' asks { name } whether to save it: 'yes', 'no' or 'cancel'. False: stay. */
-export async function mayLeaveProject() {
-  if (!S.project.dirty || !S.objects.length) return true;
-  const answer = await question('saveProject', { name: S.project.name }, 'cancel');
-  return answer === 'yes' ? saveProject() : answer === 'no';
+/** Before the project on the page goes (Plater::close_with_confirm). Changed models: 'saveProject' asks { name } whether to save it: 'yes',
+ *  'no' or 'cancel'. Then changed presets: 'keepChanges' asks { to: 'new' | 'load', save }: 'keep', 'discard' or 'cancel'. False: stay. */
+export async function mayLeaveProject(to = 'load') {
+  let answer = 'no';
+  if (modelsChanged()) {
+    answer = await question('saveProject', { name: S.project.name }, 'cancel');
+    if (answer === 'cancel') return false;
+    if (answer === 'yes' && !await saveProject()) { if (!pref('save_project_choise')) return false; answer = 'no'; } // a remembered answer goes on without it, as in the program
+  }
+  if (S.project.only || !S.printerReady || !['print', 'filament', 'printer'].some((scope) => S.es.dirty[scope].changed.length) || (to === 'load' && answer === 'yes')) return true;
+  const what = await question('keepChanges', { to, save: answer !== 'yes' }, 'keep');
+  if (what === 'discard' && to === 'new') await resetAll();
+  return what !== 'cancel';
 }
-/** "Open Project": takes the place of what is on the page, after the question above. */
+/** "Open Project": takes the place of what is on the page, after the questions above, also when Preferences want its models alone. */
 export async function openProject(file) {
-  if (!await mayLeaveProject()) return false;
-  file.as = 'project';
+  if (THREE_MF.test(file.name)) {
+    if (!await mayLeaveProject()) return false;
+    const how = pref('project_load_behaviour');
+    file.as = how === 'load_geometry_only' ? 'models' : how === 'always_ask' ? await question('projectOrModels', { name: file.name }, 'project') : 'project';
+    if (file.as === 'cancel' || (file.as === 'models' && !await newProject({ silent: true }))) return false;
+  }
   await addFiles([file]);
   return true;
 }
-/** Adds model files or opens projects, one after the other. Without a printer they wait for one. */
-export async function addFiles(files) {
-  const list = [], good = [];
-  for (const f of files) list.push(...(/\.zip$/i.test(f.name) ? await question('archive', { file: f }) ?? [f] : [f])); // the files chosen in it
-  for (const f of list) if (KINDS.test(f.name)) good.push(f); else say('error', t('badFile', { n: f.name }));
-  if (!good.length) return;
-  S.pending = [...(S.pending ?? []), ...good];
-  if (!S.project.name || !S.objects.length) S.project.name = good[0].name;
+/** Adds model files, opens projects or looks at a G-code file, in the order of Plater::load_files. dropped: onto the window, not chosen in
+ *  the dialog. Without a printer they wait for one. */
+export async function addFiles(files, { dropped = false } = {}) {
+  const known = (f) => KINDS.test(f.name) || /\.zip$/i.test(f.name) || GCODE.test(f.name), all = [...files];
+  for (const f of all) if (/\.(usd[acz]?|abc)$/i.test(f.name)) emit('limit', { limit: 'N12' }); else if (!known(f)) say('error', t('badFile', { n: f.name }));
+  const codes = all.filter((f) => GCODE.test(f.name)), given = all.filter((f) => known(f) && !GCODE.test(f.name)), list = [];
+  if (codes.length && (given.length || codes.length > 1)) { await question('gcodeAlone', { models: given.length > 0 }); return; }
+  if (codes.length) { S.pending = [...(S.pending ?? []), codes[0]]; await start(); return; }
+  if (S.project.only && given.length && !given.some((f) => THREE_MF.test(f.name))) { await question('previewOnly'); return; }
+  if (dropped) given.sort((a, b) => a.name.localeCompare(b.name));
+  for (const f of given) if (/\.zip$/i.test(f.name)) { for (const x of await question('archive', { file: f }) ?? []) list.push(Object.assign(x, { unpacked: true })); } else list.push(f); // the files chosen in it
+  if (!list.length) return;
+  // The first project is asked about, of others only the models come; then the rest, together.
+  const projects = list.filter((f) => THREE_MF.test(f.name)), rest = list.filter((f) => !THREE_MF.test(f.name));
+  for (const f of projects.slice(1)) f.as ??= 'models';
+  const group = { dropped, ask: !projects.length && !rest.some((f) => f.unpacked) };
+  for (const f of rest) f.group = group;
+  S.pending = [...(S.pending ?? []), ...projects, ...rest];
+  if (!dropped && !S.project.only && !S.project.titled && (!S.project.name || !S.objects.length)) S.project.name = (projects[0] ?? rest[0]).name;
   emit('state');
+  await start();
+}
+async function start() {
   if (S.printerReady) await openPending();
   else if (!S.printer || (S.engineReady && !S.working)) emit('needPrinter'); // also when the last one could not be loaded
 }
@@ -50,110 +79,150 @@ let opening = null;
 /** One after the other, also when more come meanwhile: each has to find room beside those before it. */
 export function openPending() {
   if (opening || S.wantRecent || !S.printerReady || !S.pending?.length) return opening; // a kept job goes first
-  return (opening = (async () => { try { while (S.printerReady && S.pending?.length) await openFile(S.pending.shift()); } finally { opening = null; } })());
+  return (opening = (async () => {
+    try {
+      while (S.printerReady && S.pending?.length) {
+        const [file] = S.pending, together = S.pending.filter((f) => f === file || (file.group && f.group === file.group));
+        S.pending = S.pending.filter((f) => !together.includes(f));
+        if (GCODE.test(file.name)) { if (await mayLeaveProject('new') && await newProject({ silent: true })) await openGcode(file); } else if (THREE_MF.test(file.name)) await open3mf(file); else await openModels(together);
+      }
+    } finally { opening = null; }
+  })());
 }
 const BIG = 20e6; // bytes
 /** What the engine and the STEP reader say when there is no model in a file. */
 const NOTHING = /^(Loading of a model file failed|no_model_in_file|The supplied file couldn't be read)/;
-async function openFile(file) {
-  const reading = (on) => { S.busy = on ? t('reading', { n: file.name }) : ''; emit('loading', { name: on ? file.name : null }); emit('state'); };
-  reading(true);
-  let bytes, project = false, facts = null;
-  try { bytes = await file.arrayBuffer(); if (/\.3mf$/i.test(file.name)) facts = await about3mf(bytes); } catch (e) { reading(false); say('error', t('brokenFile', { n: file.name, e: e.message })); return; }
-  if (facts && !facts.broken && !file.sample) {
-    reading(false);
-    // 'project', 'models' or 'cancel'. The second question is for files without settings: only the dialog of the new page answers it.
-    file.as ??= await question(facts.config ? 'openProject' : 'openForeign', { name: file.name }, 'models');
-    if (file.as === 'cancel') { if (!S.objects.length) S.project.name = ''; emit('state'); return; }
-    if (file.as === 'project') await question('opening', { file, facts });
-    project = file.as === 'project' && Boolean(facts.config) && facts.from !== 'prusa';
-    reading(true);
-  }
-  if (bytes.byteLength > BIG) await saveNow(); // when the memory is not enough, the new engine must have all that was there
-  if (file.as === 'project' && !project && !facts?.broken) await newProject(); // "Open" of a file that is no project of ours: its models alone
-  const first = !hasModel(), empty = !S.objects.length;
-  const old = new Set(S.objects.map((o) => o.id));
-  let left = 0, note = '', problem = null;
-  const ok = await change(project ? 'Load Project' : 'Import Object', async () => {
-    try {
-      if (facts?.broken) throw new EngineError('Loading of a model file failed.'); // the engine would stop at it
-      const got = /\.(step|stp)$/i.test(file.name) ? await loadStep(file.name, bytes) : await loadModel(file.name, bytes, project);
-      note = got.note ?? '';
-      if (!/\.(3mf|amf)$/i.test(file.name)) await nameAfter(file.name, got.ids);
-      if (!project) await rightSize(file.name, got.ids);
-      if (!first && !project && got.plates === 1) left = await place(got.ids);
-    } catch (e) {
-      if (isDead(e)) throw e;
-      problem = e; // told below, in a box as on the desktop; here everything goes back quietly
-      await engine.call('undo'); await engine.call('drop_redo');
-      S.es.redo = 0;
-      if (project) { await readConfig(); syncPrinter(); syncSlot(); }
-      throw new EngineError('canceled', 'canceled');
+/** Shows the name of the file that is read. cancel: called when somebody has enough of waiting. */
+const reading = (name, cancel) => { S.busy = name ? t('reading', { n: name }) : ''; emit('loading', { name, cancel }); emit('state'); };
+const failure = async (error) => { if (!await question('importFailed', { error: friendly(error), empty: NOTHING.test(error.message) })) say('error', friendly(error)); };
+/** What is there now that was not before. */
+const added = (old) => everything().filter((i) => !old.has(i.object));
+
+/** Model files that came together: one step of undo. */
+async function openModels(files) {
+  const { ask = false, dropped = false } = files[0].group ?? {}, first = !hasModel(), old = new Set(S.objects.map((o) => o.id)), problems = [];
+  let left = 0, lead = null, enough = false; // lead: the only one that is selected then
+  const cancel = () => { enough = true; stopReading(); };
+  reading(files[0].name, cancel);
+  if (files.reduce((n, f) => n + f.size, 0) > BIG) { await settled(); await saveNow(); } // when the memory is not enough, the new engine must have all that was there
+  const ok = await change(`${dropped ? 'Load File' : 'Import Object'}${files.length > 1 ? 's' : ''}: ${files.map((f) => f.name).join(', ')}`, async () => {
+    const read = [], clear = async (keep) => { for (const o of (await engine.call('objects')).objects) if (!old.has(o.id) && !keep.includes(o.id)) await engine.call('remove', { object: o.id }); };
+    for (const file of files) {
+      if (enough) throw GIVE_UP;
+      reading(file.name, cancel);
+      try { read.push({ file, ...await readModel(file) }); } catch (e) { // the others go on
+        if (isDead(e)) throw e;
+        if (enough) throw GIVE_UP;
+        await clear(read.flatMap((r) => r.ids));
+        if (e !== GIVE_UP) problems.push(e);
+      }
     }
-  }, { risky: true, plates: facts ? 'all' : 'current' }); // only a 3MF can bring settings and plates
-  reading(false);
+    const ids = read.flatMap((r) => r.ids);
+    if (!ids.length || enough) throw GIVE_UP;
+    const how = ask && read.length > 1 ? await question('severalFiles', {}, { one: false, drop: true }) : { one: false, drop: true };
+    if (how.one || !how.drop) {
+      await clear([]);
+      const object = await readTogether(read, how);
+      left = await settle([object], files[0].name, { empty: first });
+      if (!how.one) [lead] = await apart(object);
+      return;
+    }
+    const placed = first ? read.filter((r) => r.placed).flatMap((r) => r.ids) : []; // these say where they stand
+    left = await settle(ids, files[0].name, { empty: first && !placed.length, free: ids.filter((id) => !placed.includes(id)) });
+  }, { config: false, risky: true });
+  reading(null);
   if (ok) {
-    if (empty || project) S.project.name = file.name;
-    if (project) { S.results = {}; S.project.handle = await handleOf(file); clean(); remember({ name: file.name, bytes, handle: S.project.handle }); }
+    if (!dropped && !S.project.titled && !THREE_MF.test(S.project.name)) Object.assign(S.project, { name: files[0].name, titled: !files[0].sample });
     emit('goto', { tab: 'prepare' });
     if (first) scene.fit();
-    const added = everything().filter((i) => !old.has(i.object)), box = boxOf(added);
-    emit('opened', { name: file.name, added, first, project, file });
-    if (left) note = t('leftAside', { n: left });
-    if (note) say('info', note);
-    else if (box && !project && !file.sized && /\.(stl|obj)$/i.test(file.name) && Math.max(...box.max.map((m, i) => m - box.min[i])) < 5) emit('tooSmall', { added });
+    emit('opened', { name: files[0].name, added: added(old).filter((i) => !lead || i.object === lead), first, project: false, file: files[0], files });
+    if (left) say('info', t('leftAside', { n: left }));
+  } else if (!S.objects.length && !S.project.titled) S.project.name = '';
+  emit('state');
+  for (const e of problems) await failure(e);
+}
+
+async function open3mf(file) {
+  const first = !hasModel(), old = new Set(S.objects.map((o) => o.id));
+  let bytes, facts, enough = false;
+  const cancel = () => { enough = true; };
+  reading(file.name, cancel);
+  try { bytes = await file.arrayBuffer(); facts = await about3mf(bytes); } catch (e) { reading(null); say('error', t('brokenFile', { n: file.name, e: e.message })); return; }
+  if (!file.sample && !facts.broken) {
+    reading(null);
+    file.as ??= await question('openProject', { name: file.name }, 'models'); // 'project', 'models' or 'cancel'
+    if (file.as === 'cancel') { if (!S.objects.length && !S.project.only) S.project.name = ''; emit('state'); return; }
+    if (file.as === 'project') await question('opening', { file, facts });
+    reading(file.name, cancel);
+  }
+  const whole = file.as === 'project', project = whole && Boolean(facts.config) && facts.from !== 'prusa', sliced = whole && !facts.models && facts.gcodes.length > 0;
+  if (bytes.byteLength > BIG) { await settled(); await saveNow(); }
+  if ((whole && !project && !facts.broken) || (S.project.only && !whole)) await newProject({ silent: true }); // no settings in it: its models take the place of the project alone
+  let info = null, left = 0, problem = null, results = null;
+  const ok = !facts.broken && await change(project ? 'Load Project' : 'Import Object', async () => {
+    try {
+      if (project) info = await loadProject(file, bytes, facts, sliced); else {
+        const data = bytes.slice(0);
+        info = await engine.send('load', { name: file.name, bytes: data, args: {} }, [data]);
+        await geometryOnly(info.ids, facts.from === 'prusa');
+        await fitSize(info.ids, file.name);
+        if (!first && info.plates === 1) left = await settle(info.ids, file.name, { empty: false });
+      }
+      if (sliced && !enough) results = await readPlates(file.name, bytes, facts.gcodes);
+      if (enough) throw GIVE_UP;
+    } catch (e) {
+      if (isDead(e) || e === GIVE_UP) throw e;
+      problem = e; // told below, in a box as on the desktop; here everything goes back quietly
+      throw GIVE_UP;
+    }
+  }, { undo: !project, first: project, risky: true, plates: 'all' });
+  if (facts.broken) problem = new EngineError('Loading of a model file failed.'); // the engine would stop at it
+  reading(null);
+  if (ok) {
+    if (whole || first) S.project.name = file.name;
+    S.project.only = sliced ? 'sliced' : null;
+    if (whole) {
+      emit('project');
+      S.results = results ?? {};
+      S.project.handle = sliced ? null : await handleOf(file);
+      clean();
+      saveSoon(); // the kept job can have been written a moment ago, with changes
+      remember({ name: file.name, bytes, handle: S.project.handle });
+    }
+    emit('goto', { tab: sliced ? 'preview' : 'prepare' });
+    if (sliced) emit('result', { plate: S.plate }); else if (first || whole) scene.fit();
+    emit('opened', { name: file.name, added: added(old), first, project: whole, file });
+    if (left) say('info', t('leftAside', { n: left }));
+    if (info?.foreign) say('info', t('foreignPrinter'));
   } else if (!S.objects.length) S.project.name = '';
   emit('state');
-  if (problem && !await question('importFailed', { error: friendly(problem), empty: NOTHING.test(problem.message) })) say('error', friendly(problem));
-
-  /** The desktop's two questions about the size: metres or inches, and far too large. Inside the action, so that all is one step. */
-  async function rightSize(name, ids) {
-    const mine = async () => (await engine.call('objects')).objects.filter((o) => ids.includes(o.id));
-    const scale = async (o, factor) => { for (const i of o.instances) await engine.call('transform', { object: o.id, instance: i.id, scale: i.scale.map((s) => s * factor) }); };
-    const small = (await mine()).filter((o) => o.volume_mm3 < 8), metres = small.some((o) => o.volume_mm3 < 0.008);
-    if (small.length) {
-      const answer = await question('tooSmall', { name });
-      file.sized = answer !== null;
-      if (answer === 'yes') for (const o of small) await scale(o, metres ? 1000 : 25.4);
-    }
-    const area = S.es.printer.area, bed = [0, 1].map((k) => Math.max(...area.map((p) => p[k])) - Math.min(...area.map((p) => p[k])) - 2);
-    for (const o of await mine()) {
-      const i = o.instances[0], ratio = Math.max(...bed.map((size, k) => (i.max[k] - i.min[k]) / size));
-      if (ratio > 10 && (await question('tooLarge', { name, must: ratio > 10_000 }) === 'yes' || ratio > 10_000)) await scale(o, 1 / ratio);
-    }
+  if (problem) await failure(problem);
+}
+/** Inside an action only. sliced: it has plates and G-code, but no models. */
+async function loadProject(file, bytes, facts, sliced) {
+  const load = (as) => { const data = bytes.slice(0); return engine.send('load', { name: file.name, bytes: data, args: { as_project: as, replace: true, without_models: sliced } }, [data]); };
+  let info;
+  try { info = await load(true); } catch (e) {
+    if (!sliced || e.message !== 'no_model_in_file') throw e;
+    await engine.call('clear'); // an engine that takes nothing without models: the plates come, the settings of the file do not
+    for (let n = Math.max(...facts.gcodes); n > 0; n--) await engine.call('add_plate');
+    await engine.call('set_plate', { plate: facts.gcodes[0] });
+    return {};
   }
-}
-/** The program keeps the ending of the file in the names of its models. Inside an action only. */
-async function nameAfter(name, ids) {
-  const { objects } = await engine.call('objects');
-  for (const o of objects) if (ids.includes(o.id)) for (const volume of [undefined, ...(o.volumes.length === 1 ? [o.volumes[0].id] : [])]) await engine.call('rename', { object: o.id, name, ...(volume && { volume }) });
-}
-/** All solids of a STEP file make one model, placed as in the file. */
-async function loadStep(name, bytes) {
-  const { readStep } = await import('../step.js').catch(() => { throw new EngineError(navigator.onLine ? 'page_changed' : 'offline'); });
-  const parts = await readStep(bytes, { linear: Number(pref('linear_defletion')), angle: Number(pref('angle_defletion')) }), base = name.replace(KINDS, '');
-  let into = 0;
-  for (const [k, part] of parts.entries()) into = await engine.send('addMesh', { name: part.name || base, positions: part.positions, indices: part.indices, into, last: k === parts.length - 1 });
-  if (!into) throw new EngineError('no_model_in_file');
-  return { ids: [into], plates: 1 };
-}
-async function loadModel(name, bytes, project) {
-  const load = (as) => { const data = as ? bytes.slice(0) : bytes; return engine.send('load', { name, bytes: data, args: { as_project: as, replace: project } }, [data]); };
-  let info = await load(project), note = '';
   if (info.project) {
     const entry = S.printers.find((p) => p.model === info.printer_model);
-    if (entry) {
-      // Read against another brand's profiles, a project loses its filaments: get the right ones and read it again.
-      if (await loadVendor(entry.vendor)) { await engine.call('load_profiles'); info = await load(true); }
-      await followProject();
-      if (info.pauses) note = t('pauses', { n: info.pauses }); else if (info.plate_settings) note = t('plateOwn');
-    } else { // nobody's printer here: go back to the one on the page, and take the models only
-      await engine.call('undo'); await engine.call('drop_redo'); await engine.call('snapshot', { name: 'Import Object' });
-      info = await load(false);
-      note = t('foreignPrinter');
+    if (!entry) { // nobody's printer here: go back to the one on the page, and take the models only
+      await startAgain();
+      return { ...await load(false), foreign: true };
     }
+    // Read against another brand's profiles, a project loses its filaments: get the right ones and read it again.
+    if (await loadVendor(entry.vendor)) { await engine.call('load_profiles'); info = await load(true); }
+    const fix = await question('loadedProject', { file, info, facts }); // what somebody should look at; { print: { key: value } } when something is to be mended
+    for (const [scope, values] of Object.entries(fix?.values ?? {})) await engine.call('set_options', { scope, values, force: true, keep_plates: true });
+    await followProject();
   }
-  return { ids: info.ids, plates: info.plates, note };
+  if (sliced) await engine.call('set_plate', { plate: Math.min(facts.gcodes[0], info.plates - 1) }); // the first one that is sliced
+  return info;
 }
 /** After a project's settings are in the engine, move the page to its printer. */
 async function followProject() {
@@ -188,13 +257,16 @@ export async function addFrom(address) {
   } catch (e) { say('error', t('brokenFile', { n: name, e: e.message })); return false; }
 }
 
-/** Empties the project: one plate, no models, the settings stay. */
-export async function newProject() {
+/** Empties the project: one plate, no models, the settings stay. silent: stay on this tab. */
+export async function newProject({ silent = false } = {}) {
   select([]);
-  if (await change('New Project', () => engine.call('clear').then(() => true), { config: false, plates: 'all' }) === false) return false;
-  S.project = { name: '', dirty: false, handle: null, only: null };
+  const inside = ['print', 'filament', 'printer'].some((scope) => S.presets?.[scope]?.some((p) => p.project)); // presets of the old project go with it, what used them gets their parent
+  if (await change('New Project', async () => { await engine.call('clear', { project: true }); if (inside) await readPresets(); return true; }, { config: inside, undo: false, first: true, plates: 'all' }) === false) return false;
+  if (inside) { syncPrinter(); emit('job', { what: ['presets', 'config'], plates: [] }); }
+  S.project = { name: '', titled: false, dirty: false, handle: null, only: null };
   S.results = {};
-  emit('goto', { tab: 'prepare' });
+  emit('project'); // what was said about the one before is over
+  if (!silent) emit('goto', { tab: 'prepare' });
   if (S.purpose !== 'plain') await change('New Project', () => applyPurpose('plain'));
   clean();
   forgetSession();
@@ -204,7 +276,8 @@ export async function newProject() {
 
 // ---- saving -------------------------------------------------------------------------------------
 
-export const baseName = () => (S.project.name || 'verslicer').replace(KINDS, '').replace(/\.gcode$/i, '');
+/** The name of the project without its ending; one without a name is called after its first model (get_export_file_path). */
+export const baseName = () => (S.project.name || S.objects[0]?.name || tr('Untitled')).replace(KINDS, '').replace(/\.gcode$/i, '');
 const plateSuffix = (plate) => (S.plates.length > 1 ? `_${plate + 1}` : '');
 async function saving(action) {
   try { await action(); say('regular', t('saved')); return true; } catch (e) { say('error', friendly(e)); return false; }
@@ -254,6 +327,34 @@ export async function saveProject({ as = false } = {}) {
 }
 /** "Export plate sliced file" */
 export const exportSliced = (plate = S.plate) => saving(async () => { download(await made(plate).sliced3mf(), `${baseName()}${plateSuffix(plate)}.gcode.3mf`, 'model/3mf'); printed(); });
+/** "Export all sliced file" */
+export const exportAllSliced = () => saving(async () => { download(await allSliced(), `${baseName()}.gcode.3mf`, 'model/3mf'); printed(); });
 /** "Export G-code file" */
 export const exportGcode = (plate = S.plate) => saving(async () => { const r = made(plate); download(await r.gcode(), r.summary.file_name || `${baseName()}.gcode`, 'text/plain'); printed(); });
-export const exportStl = (object) => saving(() => inTurn(async () => download(await engine.send('exportFile', { command: 'export_stl', path: '/work/out.stl', args: { object } }), `${S.objects.find((o) => o.id === object).name.replace(KINDS, '')}.stl`, 'model/stl')));
+/** "Export Generic 3MF": all meshes in the one model file that every program reads. */
+export const exportGeneric = () => saving(() => inTurn(async () => { await sendThumbnail(); download(await engine.send('exportFile', { command: 'export_3mf', path: '/work/out.3mf', args: { generic: true } }), `${baseName()}.3mf`, 'model/3mf'); }));
+
+/** Models as STL or Draco, negative parts taken away. items: [{ object, instance? }], without any everything; each: a file for each of them. */
+export async function exportMeshes({ items = [], each = false, format = 'stl' } = {}) {
+  let folder = null;
+  if (each && typeof globalThis.showDirectoryPicker === 'function' && !navigator.webdriver) try { folder = await globalThis.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return false; }
+  return saving(async () => {
+    const wanted = items.length ? items : S.objects.map((o) => ({ object: o.id })), nameOf = (id) => S.objects.find((o) => o.id === id).name.replace(KINDS, '').replace(/[\\/:*?"<>|]/g, '_'), files = [], names = new Set(), bits = format === 'drc' ? { bits: Number(pref('drc_bits')) || 0 } : {};
+    let whole = true;
+    const pack = async (list) => { const path = `/work/out.${format}`; whole = (await engine.call('export_mesh', { path, items: list, format, ...bits })).subtracted && whole; return engine.send('read', { path, remove: true }); };
+    await inTurn(async () => {
+      if (!each) files.push({ name: `${items.length && new Set(items.map((i) => i.object)).size === 1 ? nameOf(items[0].object) : baseName()}.${format}`, bytes: await pack(items) });
+      else for (const item of wanted) {
+        const base = nameOf(item.object);
+        let name = `${base}.${format}`;
+        for (let n = 1; names.has(name) || (folder && await folder.getFileHandle(name).then(() => true, () => false)); n++) name = `${base}(${n}).${format}`;
+        names.add(name);
+        files.push({ name, bytes: await pack([item]) });
+      }
+    });
+    if (!whole) say('error', tr('Unable to perform boolean operation on model meshes. Only positive parts will be exported.'));
+    if (folder) for (const f of files) { const out = await (await folder.getFileHandle(f.name, { create: true })).createWritable(); await out.write(f.bytes); await out.close(); }
+    else if (files.length === 1) download(files[0].bytes, files[0].name, format === 'stl' ? 'model/stl' : 'application/octet-stream');
+    else download(zip(files), `${baseName()}_${format}.zip`, 'application/zip');
+  });
+}

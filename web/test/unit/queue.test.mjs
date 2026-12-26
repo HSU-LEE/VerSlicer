@@ -6,15 +6,26 @@ const { on } = await import('../../src/core/bus.js'), { ask, change, inTurn, que
 const walls = (to) => setOptions([{ scope: 'print', key: 'wall_loops', to }]);
 const quiet = async (run) => { const { error, warn } = console; console.error = console.warn = () => {}; try { return await run(); } finally { Object.assign(console, { error, warn }); } };
 
-test('a change is one step of undo, rereads the job and tells what changed', async () => {
+test('a change of models is one step of undo, one of settings is none; both reread the job and tell what changed', async () => {
   const { S, engine } = await ready(), heard = [], off = on('job', (e) => heard.push(e));
   assert.equal(await change('Change settings', () => walls(4)), true, 'an action without an answer is a success');
+  assert.deepEqual([S.cfg.print.wall_loops, engine.undo.length, S.es.undo], ['4', 0, 0]);
+  assert.equal(await change('Move Object', async () => {}, { config: false }), true);
   off();
-  assert.equal(S.cfg.print.wall_loops, '4');
-  assert.equal(engine.undo.length, 1);
-  assert.equal(S.es.undo, 1);
-  assert.deepEqual(heard, [{ what: ['objects', 'config'], plates: [0] }]);
+  assert.deepEqual([engine.undo.map((s) => [s.name, s.scope]), S.es.undo, engine.tool], [[['Move Object', 'model']], 1, null]);
+  assert.deepEqual(heard, [{ what: ['objects', 'config'], plates: [0] }, { what: ['objects'], plates: [0] }]);
   assert.equal(await change('Add', async () => 'cube'), 'cube');
+});
+
+test('a change of settings leaves what can be done again', async () => {
+  const { S, engine } = await ready(), { redo, undo } = await import('../../src/core/history.js');
+  await change('Add', () => engine.call('add'), { config: false });
+  await undo();
+  await change('Change settings', () => walls(4));
+  await quiet(() => change('Change settings', async () => { await walls(9); throw new Error('no'); }));
+  assert.deepEqual([S.es.redo, S.cfg.print.wall_loops], [1, '4']);
+  assert.equal(await redo(), true);
+  assert.deepEqual([S.objects.length, S.cfg.print.wall_loops], [1, '4']);
 });
 
 test('a failed change is rolled back, tells why and leaves nothing to redo', async () => {
@@ -72,6 +83,7 @@ test('two fast clicks count as two: the second sees what the first did', async (
   engine.call = async (name, args) => {
     const o = engine.job.objects[0];
     if (name === 'set_filament_count') { spools.length = args.count; spools.fill('PLA'); colors.length = args.count; }
+    if (name === 'remove_filament') { spools.splice(args.slot, 1); colors.splice(args.slot, 1); return null; }
     if (name === 'config' && args.scope === 'project') return { flush_volumes_matrix: [] };
     if (name === 'set_color') colors[args.slot] = args.color;
     if (name === 'add_shape') return call('add');

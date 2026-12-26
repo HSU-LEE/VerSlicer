@@ -4,7 +4,9 @@
 //   'selection' | 'printer' | 'mode' | 'theme' | 'dirty' | 'tab' { from, to } | 'tool' { id } | 'prefs' { key }
 //   'slicing'   { plate } a slice begins   'result' { plate } it is done   'progress' { plate, percent, text }
 //   'goto'      { tab } core asks the tab strip to show a page       'opened' { name, added, first, project, file }
+//   'project'   another project takes the place of the one before: new or opened
 //   'restored'  a kept job is back, with all its plates
+//   'data'      printers, settings and the words of the program are there; the engine may still be loading
 //   'started'   the engine runs and has its printer: at the start, or after "Try again"
 //   'notice'    { level, text, undo?, link?: { text, run } } for the user, as in canvas/notify.js
 const listeners = new Map(), answers = new Map();

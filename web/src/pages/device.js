@@ -1,7 +1,7 @@
 // Device tab (07 §4). Bambu printers: the program's page in its "No printer" state, and over the camera why it stays that way
 // here (N2). Other printers: "Printer Connection", or a button to their own web page (N3).
 import { S } from '../state.js';
-import { t, tr } from '../i18n.js';
+import { lang, t, tr } from '../i18n.js';
 import { on } from '../core/bus.js';
 import { button, el, icon, link, popup, sideTabs } from '../ui/index.js';
 import { printerPage, show as explain, text, words } from './limits.js';
@@ -18,7 +18,8 @@ export function sideColumn({ tabs, value, label, onChange, head = true }) {
   const title = (words) => el('div', { class: 'vs-page-devices-title' }, words);
   const printers = () => el('div', { class: 'vs-page-devices', role: 'dialog', 'aria-label': tr('My Device') }, title(tr('My Device')), bind(tr('Bind with Pin Code')), bind(tr('Bind with Access Code')), title(tr('Other Device')),
     link({ label: tr("Can't find my devices?"), href: WIKI, bold: false }));
-  return el('aside', { class: 'vs-page-side' }, top, sideTabs({ tabs, value, label, arrow: false, onChange }));
+  const wide = lang.index > 0; // 22 em: an em is 10 px with the Korean font and 11 px with the other one
+  return el('aside', { class: 'vs-page-side' }, top, sideTabs({ tabs, value, label, width: wide ? 242 : 220, rowHeight: wide ? 50 : 46, arrow: false, onChange }));
 }
 
 // ---- Status --------------------------------------------------------------------------------------

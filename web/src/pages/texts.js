@@ -33,7 +33,11 @@ addTexts({
   pgPrefTitle: ['브라우저에서는 쓰지 않는 설정', 'Not used in a browser'],
   pgPrefWhy: ['이 설정은 Mac용 VerSlicer에서만 쓰입니다.', 'This preference works only in the VerSlicer app for Mac.'],
   pgPrefLater: ['이 기능은 아직 Mac용 VerSlicer에서만 됩니다.', 'So far this works only in the VerSlicer app for Mac.'],
-  pgPrefBackup: ['작업은 바꿀 때마다 이 브라우저에 자동으로 저장됩니다.', 'Your job is kept in this browser after every change.'],
+  pgPrefShared: ['공유 프로필 목록은 프로그램에도 아직 주소가 없습니다.', 'The list of shared profiles has no address yet, in the program as well.'],
+  pgPrefCoach: ['프로그램에서도 지금 화면 구성에서는 이 도움말이 나오지 않습니다.', 'The program does not show these hints in its present layout either.'],
+  pgPrefStealth: ['이 페이지는 처음부터 아무것도 클라우드로 보내지 않습니다.', 'This page sends nothing to a cloud in the first place.'],
+  pgPrefStable: ['사이트에는 안정 버전만 올라옵니다.', 'The site only has stable versions.'],
+  pgPrefLog: ['이 페이지는 기록 파일을 쓰지 않습니다.', 'This page writes no log files.'],
   pgPrefPresets: ['기본 제공 사전 설정은 페이지와 함께 항상 최신으로 받습니다.', 'The built-in presets always come up to date with the page.'],
   pgCalTitle: ['프린터에서 하는 보정', 'Calibration on the printer'],
   pgCalWhy: ['이 보정은 연결된 프린터에서 실행됩니다. 교정 메뉴의 테스트는 여기서도 됩니다. 슬라이스해서 출력한 뒤 가장 좋은 값을 입력하세요.', 'This calibration runs on a connected printer. The tests in the Calibration menu work here: slice one, print it, and enter the best value.'],
@@ -52,7 +56,13 @@ addTexts({
   pgKeysNote: ['{k}: 브라우저 탭에서는 브라우저가 이 키를 씁니다. VerSlicer를 앱으로 설치하면 작동합니다.', '{k}: in a browser tab the browser takes these keys. They work when VerSlicer is installed as an app.'],
   // Home: the words of resources/web/data/text.js
   pgLogin: ['로그인', 'Login'], pgRecent: ['최근', 'Recent'], pgNew: ['새 프로젝트', 'New Project'], pgNewSub: ['새 프로젝트 생성', 'Create new project'],
-  pgOpen: ['프로젝트 열기', 'Open Project'], pgRecently: ['최근 사용', 'Recently opened'],
+  pgOpen: ['프로젝트 열기', 'Open Project'], pgRecently: ['최근 사용', 'Recently opened'], pgClear: ['전체 해제', 'Clear all'], pgRemove: ['제거', 'Remove'],
+  // The setup wizard, from the same file
+  pgWelcome: ['VerSlicer에 오신 것을 환영합니다', 'Welcome to VerSlicer'], pgWelcomeSub: ['VerSlicer는 여러 단계로 설정됩니다. 시작!', "VerSlicer will be setup in several steps. Let's start!"], pgStart: ['시작', 'Get Started'], pgFinish: ['완료', 'Finish'], pgBack: ['뒤로', 'Back'], pgReading: ['로딩 중……', 'Loading……'],
+  // Preset Bundle
+  pgBundleLocal: ['로컬', 'Local'], pgBundleDelete: ['번들 삭제', 'Delete bundle'], pgBundleAsk: ['이 번들과 그 안의 사전 설정을 모두 삭제하시겠습니까?', 'Delete this bundle and all presets in it?'], pgBundleNone: ['가져온 번들이 없습니다. 파일 ▸ 가져오기 ▸ 설정 가져오기에서 .orca_bundle 파일을 여세요.', 'No bundles have been imported. Open an .orca_bundle file with File ▸ Import ▸ Import Configs.'],
+  // Check for Updates
+  pgNewVersion: ['사이트에 새 버전이 있습니다. 페이지를 새로 고치면 바로 쓸 수 있고, 하던 작업은 그대로 돌아옵니다.', 'The site has a newer version. Reload the page to use it; your job comes back by itself.'], pgReload: ['새로 고침', 'Reload'],
   // Printers of other brands: resources/web/orca/missing_connection.html
   pgConnection: ['프린터 연결', 'Printer Connection'], pgSetUp: ['장치를 보려면 프린터 연결을 설정하세요.', 'Please set up your printer connection to view the device.'],
 });

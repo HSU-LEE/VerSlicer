@@ -208,6 +208,68 @@ a.vs-set-label:hover, a.vs-set-label:focus-visible { color: var(--vs-link); text
 .vs-set-ticks { display: grid; height: 290px; overflow: auto; border: 1px solid var(--vs-border); }
 .vs-set-ticks .vs-check { height: 23px; padding: 0 4px; }
 
+/* ---- Create Printer, Create and Edit Filament, Export Preset Bundle ---- */
+.vs-dlg-make { width: 589px; max-width: 100%; padding: 10px 15px 0; font: var(--vs-body-13); color: var(--vs-text); }
+.vs-dlg-spool .vs-dlg-make { width: max-content; min-width: max(493px, 100%); }
+.vs-dlg-spool .vs-dlg-make:has(.vs-dlg-own-tree) { min-width: max(600px, 100%); }
+.vs-dlg-spool .vs-dlg-make-words { width: 0; min-width: calc(100% - 10px); }
+.vs-dlg-make:has(.vs-dlg-make-lists) { width: 726px; }
+.vs-dlg-make [hidden] { display: none; }
+.vs-dlg-make h3 { margin: 0 0 6px; font: var(--vs-head-16, 700 16px/21px var(--vs-font)); }
+.vs-dlg-make hr { margin: 4px 0 8px; border: 0; border-top: 1px solid var(--vs-panel-border); }
+.vs-dlg-make-steps { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 0 21px; border-bottom: 1px solid var(--vs-separator); }
+.vs-dlg-make-steps > i { width: 50px; height: 1px; background: var(--vs-separator); }
+.vs-dlg-make-page { padding: 15px 0 0; }
+.vs-dlg-make-line { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 5px; }
+.vs-dlg-make-line > span:first-child { line-height: 18px; padding-top: 1px; }
+.vs-dlg-make-line:has(> div > :is(.vs-combo, .vs-input, .vs-dlg-make-pair, .vs-dlg-make-one):first-child) > span:first-child { padding-top: 7px; }
+.vs-dlg-make-line > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; min-width: 0; line-height: 18px; }
+.vs-dlg-make-line .vs-radios { width: 100%; gap: 10px; grid-template-columns: minmax(0, 1fr) !important; }
+.vs-dlg-make-line .vs-check { width: 100%; }
+.vs-dlg-make-pair { display: flex; gap: 10px; max-width: 100%; }
+.vs-dlg-make-pair:first-child:not(:only-child) { gap: 5px; }
+.vs-dlg-making .vs-radio-text { font: var(--vs-body-13); }
+.vs-dlg-make-pair > .vs-combo { min-width: 0; }
+.vs-dlg-make-pair > .vs-input:not(.vs-combo) { max-width: 200px; }
+.vs-dlg-make-one { width: 200px; }
+.vs-dlg-make-small { width: 100%; font: var(--vs-body-12); color: var(--vs-text-dim); }
+.vs-dlg-make-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.vs-dlg-make-words { margin: 6px 5px 8px; line-height: 18px; white-space: pre-line; }
+.vs-dlg-make-lists { max-height: 420px; margin: 6px 5px 0; overflow: hidden auto; }
+.vs-dlg-make-busy { opacity: .5; }
+.vs-dlg-make-list { margin: 0 5px; background: var(--vs-separator); }
+[data-theme="dark"] :is(.vs-dlg-make-list, .vs-dlg-own-tree) { background: var(--vs-bg-title-top); }
+.vs-dlg-export .vs-dlg-make-ticks { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.vs-dlg-make-lists > .vs-dlg-make-list { margin: 0; }
+.vs-dlg-make-list + .vs-dlg-make-list { margin-top: 10px !important; }
+.vs-dlg-make-head { padding: 5px; line-height: 18px; }
+.vs-dlg-make-ticks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 5px; min-height: 10px; }
+.vs-dlg-make > .vs-dlg-make-list > .vs-dlg-make-ticks { max-height: 260px; overflow: hidden auto; }
+.vs-dlg-spool .vs-dlg-make-ticks { grid-template-columns: repeat(3, auto); }
+.vs-dlg-making .vs-dlg-make-ticks.vs-dlg-make-two { grid-template-columns: repeat(2, minmax(210px, 1fr)); gap: 10px 5px; }
+.vs-dlg-make-ticks .vs-check { min-width: 0; }
+.vs-dlg-make-ticks .vs-check-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-dlg-make-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.vs-dlg-make-copy > .vs-combo { width: 100% !important; }
+.vs-dlg-make-foot { padding: 4px 5px; background: var(--vs-btn); }
+.vs-dlg-make-foot > button { padding: 0; margin-right: 11px; line-height: 18px; color: var(--vs-brand); }
+.vs-dlg-make-foot > button:hover { text-decoration: underline; }
+.vs-dlg-making .vs-dialog-buttons { margin: 0; padding: 15px 5px; }
+.vs-dlg-making > .vs-dialog-buttons { padding: 10px; }
+.vs-dlg-make-add { width: 330px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.vs-dlg-make-add label + .vs-combo { margin-bottom: 10px; }
+.vs-dlg-export .vs-radio { align-items: flex-start; } .vs-dlg-export .vs-radio small { display: block; margin-top: 4px; font: var(--vs-body-12); color: var(--vs-text-dim); white-space: pre-line; }
+.vs-dlg-created .vs-dialog-body { display: flex; gap: 10px; width: 451px; padding: 15px 25px 5px 40px; }
+.vs-dlg-created strong { font: 700 18px/24px var(--vs-font); }
+.vs-dlg-created p { margin: 5px 0 0; font: var(--vs-body-13); white-space: pre-line; }
+.vs-dlg-own-add { padding: 6px 0 10px; }
+.vs-dlg-own-tree { max-height: 300px; padding: 5px; overflow: hidden auto; background: var(--vs-separator); }
+.vs-dlg-own-printer { padding: 5px; font: 11px/16px var(--vs-font); }
+.vs-dlg-own-preset { position: relative; display: flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 5px 0 31px; font: var(--vs-body-12); }
+.vs-dlg-own-preset > span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-dlg-own-preset::before { content: ""; position: absolute; left: 11px; top: 0; width: 14px; height: 50%; border: solid var(--vs-text); border-width: 0 0 1px 1px; }
+.vs-dlg-own-preset:has(+ .vs-dlg-own-preset)::after { content: ""; position: absolute; left: 11px; top: 0; width: 1px; height: 100%; background: var(--vs-text); }
+
 /* ---- Phones: names above the fields when there is no room beside them (PLAN 7) ---- */
 @media (max-width: 759.98px), (max-height: 489.98px) {
   .vs-dlg-settings .vs-dialog-body { height: calc(100dvh - 44px) !important; max-height: none; }
@@ -221,6 +283,11 @@ a.vs-set-label:hover, a.vs-set-label:focus-visible { color: var(--vs-link); text
   .vs-set-search { width: calc(100vw - 24px); }
   .vs-dlg-code .vs-dialog-body { height: calc(100dvh - 110px) !important; }
   .vs-dlg-code-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 34px minmax(0, 1fr); }
+  .vs-dlg-make, .vs-dlg-spool .vs-dlg-make, .vs-dlg-spool .vs-dlg-make:has(.vs-dlg-own-tree), .vs-dlg-make:has(.vs-dlg-make-lists) { width: 100%; min-width: 0; padding: 10px 10px 0; }
+  .vs-dlg-make-line { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 0; } .vs-dlg-make-line > span:first-child { padding-top: 0 !important; }
+  .vs-dlg-make-pair { flex-wrap: wrap; } .vs-dlg-make .vs-dlg-make-ticks, .vs-dlg-making .vs-dlg-make-ticks.vs-dlg-make-two { grid-template-columns: minmax(0, 1fr); } .vs-dlg-make-ticks .vs-check, .vs-dlg-make-line .vs-radio, .vs-dlg-make-line .vs-check { min-height: 36px; }
+  .vs-dlg-make-lists { max-height: none; } .vs-dlg-make-foot > button { min-height: 36px; } .vs-dlg-created .vs-dialog-body { padding-left: 16px; }
+  .vs-dlg-own-preset { flex-wrap: wrap; padding-bottom: 6px; } .vs-dlg-own-preset > span { flex-basis: 100%; }
   .vs-dlg-bed-body, .vs-dlg-ram-body { flex-direction: column; height: auto; } .vs-dlg-bed-left { flex-basis: auto; } .vs-dlg-bed-view { margin: 0 auto; }
   .vs-dlg-bed .vs-dialog-body, .vs-dlg-ram .vs-dialog-body { height: auto !important; max-height: calc(100dvh - 110px); overflow: auto; }
   .vs-dlg-ram-side { flex-basis: auto; }

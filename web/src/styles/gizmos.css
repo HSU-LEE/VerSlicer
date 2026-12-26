@@ -92,3 +92,22 @@
 .vs-cv-sheet .vs-giz-name:has(> .vs-im-combo) + .vs-giz-cell { grid-column: 2; }
 .vs-cv-sheet .vs-giz-name { white-space: normal; line-height: 15px; }
 .vs-cv-sheet .vs-giz-table .vs-im-number { padding: 0 2px; letter-spacing: -.3px; }
+
+/* variable layer height: the panel, and the bar at the right edge over the whole height; it covers the end of the toolbar, as in the program */
+#gizmo-panel > .vs-giz-heights { grid-template-columns: repeat(4, max-content); column-gap: 6px; padding-top: 9px; }
+.vs-giz-line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.vs-giz-heights .vs-giz-line > .vs-im-button { justify-self: start; }
+.vs-giz-heights .vs-giz-line > .vs-im-slide { grid-column: 2 / -1; }
+.vs-giz-heights .vs-im-number { width: 51px !important; height: 24px; text-align: center; }
+.vs-giz-layers { position: absolute; right: 0; top: 0; bottom: 0; z-index: 3; width: 70px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.vs-giz-layers:focus-visible { outline: 2px solid var(--vs-brand); outline-offset: -2px; }
+.vs-giz-layers canvas { display: block; width: 100%; height: 100%; }
+#overlay:has(> .vs-giz-layers) > .vs-cv-notes { right: 93px; }
+@media (max-width: 759.98px), (max-height: 489.98px) {
+  .vs-giz-layers { top: var(--strip, 44px); }
+  #gizmo-panel > .vs-giz-heights { grid-template-columns: max-content auto 1fr max-content; }
+  .vs-giz-heights .vs-im-slider { width: auto !important; min-width: 80px; }
+  .vs-giz-heights > .vs-im-slide > .vs-im-slider { grid-column: 2 / 4; }
+  .vs-giz-heights .vs-im-tools { flex-wrap: wrap; gap: 4px; }
+  #overlay:has(> .vs-giz-layers) > .vs-cv-notes { right: 80px; max-width: calc(100% - 90px); }
+}

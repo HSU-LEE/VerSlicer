@@ -7,7 +7,8 @@ import { staleAll } from './actions.js';
 import { engine } from './engine.js';
 import { ask, change } from './queue.js';
 import { PLATE_KEYS, context, isOn } from './config-rules.js';
-import { profileValue } from './presets.js';
+import { pref } from './prefs.js';
+import { autoFlush, profileValue } from './presets.js';
 
 const num = (v) => { const n = Number.parseFloat(first(v)); return Number.isFinite(n) ? n : 0; };
 const set = (key, to, scope = 'print') => ({ scope, key, to });
@@ -168,7 +169,8 @@ export function readTyped(key, text, def = S.defs[key] ?? {}) {
     return { value: plain(n) };
   }
   if (key === 'thumbnails') return readThumbnails(s);
-  if (/^(sparse|solid)_infill_rotate_template$/.test(key)) return { value: s };
+  // A list of angles stays as it is typed; of the language for templates only its words are kept (Field.cpp).
+  if (/^(sparse|solid)_infill_rotate_template$/.test(key)) return { value: /^[\d,\s]*$/.test(s) ? s : (s.match(key.startsWith('sparse') ? /[BT]!?|#\d+!?|[+-]?[\d.]+%?\*?\d*[/NnZz$LlUuQq~^|#]?[+-]?[\d.]*[%#'"cm]?m?[BT]?[!*]?/g : /#\d+!?|[+-]?[\d.]+%?\*?\d*[/NnZz$LlUuQq~^|#]?[+-]?[\d.]*[%#'"cm]?m?[!*]?/g) ?? []).join(', ') };
   if (key === 'extra_solid_infills' && s && !/^\s*['"]?\s*\d+(\s*#\s*\d*)?(\s*,\s*\d+(\s*#\s*\d*)?)*\s*['"]?\s*$/.test(s)) return { error: tr('Invalid pattern. Use N, N#K, or a comma-separated list with optional #K per entry. Examples: 5, 5#2, 1,7,9, 5,9#2,18.') };
   if (/^points?$/.test(def.type)) {
     const list = s.replace(/\s/g, '').split(',').filter(Boolean);
@@ -195,6 +197,8 @@ function readThumbnails(text) {
 const isList = (key) => /s$/.test(S.defs[key]?.type ?? '') && !/^points$/.test(S.defs[key].type);
 /** Text for the engine: percentages carry their sign. */
 const wire = (key, to) => { const s = to === true ? '1' : to === false ? '0' : String(to); return /^percent/.test(S.defs[key]?.type ?? '') && s !== 'nil' && s !== '' && !s.endsWith('%') ? `${s}%` : s; };
+/** What is pulled out before the cut decides how much has to be flushed (Tab::on_value_change). */
+const CUTS = new Set(['long_retractions_when_cut', 'filament_long_retractions_when_cut', 'nozzle_volume_type']);
 /** Changes of the edited presets, one step together. [{ scope, key, to, index, all }] index: the entry of a list (nozzle, variant); to may be a whole list. */
 export const applyChanges = (changes) => change('Change settings', async () => {
   // Those of one preset go together: the engine refuses what does not fit in between, firmware retraction while Wipe is still on.
@@ -204,16 +208,15 @@ export const applyChanges = (changes) => change('Change settings', async () => {
     own[key] = Array.isArray(to) ? to.map(String) : !isList(key) ? wire(key, to) : Array.from({ length: Math.max(now.length, index + 1) }, (_, i) => (all || i === index ? wire(key, to) : now[i] ?? now[0]));
   }
   for (const [scope, own] of Object.entries(values)) await engine.call('set_options', { scope, values: own, force: true });
+  if (changes.some((c) => CUTS.has(c.key)) && pref('auto_calculate_flush') === 'all') await autoFlush(true);
 }, { objects: false });
-/** Values a printer has once per extruder. Lists of the same length that are none: limits of the axes (normal and silent mode), areas. */
-const PER_EXTRUDER = (key) => Array.isArray(S.cfg.printer[key]) && !/^(machine_m|printable_area$|bed_exclude_area$|head_wrap|wrapping_|default_filament_profile$|upward_)/.test(key);
-/** Another number of extruders, the new ones like the first (ConfigOptionVector::resize), and as many filaments (Preset::set_num_extruders).
- *  changes: others of the printer made in the same step */
+/** Another number of extruders, the new ones like the first, and as many filaments (Preset::set_num_extruders).
+ *  changes: others of the printer made in the same step. One nozzle for several materials comes after there is only one, its end before there are several. */
 export const setExtruders = (count, changes = []) => change('Change settings', async () => {
-  const now = S.cfg.printer, before = now.nozzle_diameter.length, values = Object.fromEntries(changes.map((c) => [c.key, wire(c.key, c.to)]));
-  if (count !== before) for (const key of Object.keys(now)) if (PER_EXTRUDER(key) && now[key].length === before) values[key] = Array.from({ length: count }, (_, i) => String(key === 'printer_extruder_id' ? i + 1 : now[key][i] ?? now[key][0]));
-  const { printer, filaments } = await engine.call('set_options', { scope: 'printer', values, force: true }), semm = isOn(values.single_extruder_multi_material ?? now.single_extruder_multi_material), wanted = semm ? Math.min(filaments.length, printer.max_filaments) : count;
-  if (wanted !== filaments.length) { await engine.call('set_filament_count', { count: wanted }); S.slot = Math.min(S.slot, wanted - 1); }
+  const values = Object.fromEntries(changes.map((c) => [c.key, wire(c.key, c.to)])), one = isOn(values.single_extruder_multi_material ?? S.cfg.printer.single_extruder_multi_material);
+  const set = () => changes.length && engine.call('set_options', { scope: 'printer', values, force: true }), resize = () => engine.call('set_extruders', { count });
+  if (one) { if (count !== [S.cfg.printer.nozzle_diameter].flat().length) await resize(); await set(); } else { await set(); await resize(); }
+  S.slot = Math.min(S.slot, (await engine.call('state')).filaments.length - 1);
 });
 /** Settings of objects or parts: targets [{ object, volume }], values { key: text or null: as in the level above }. */
 export const applyToTargets = (targets, values) => change(`Change Option ${Object.keys(values)[0]}`, async (now) => {

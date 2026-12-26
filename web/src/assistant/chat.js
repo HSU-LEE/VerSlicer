@@ -12,6 +12,7 @@ import { emit, on } from '../core/bus.js';
 import { KINDS, addFrom } from '../core/files.js';
 import { redo, undo } from '../core/history.js';
 import { resolveChanges, setOptions } from '../core/options.js';
+import { arrangePlate } from '../core/plates.js';
 import { purposeChanges } from '../core/purpose.js';
 import { change } from '../core/queue.js';
 import { slicePlate } from '../core/slicing.js';
@@ -198,7 +199,7 @@ const ACTIONS = {
   scale: (a) => act.scaleBy(a.factor),
   height(a) { const b = act.boxOf(act.targets()), i = axis(a); if (!b) return false; const old = b.max[i] - b.min[i], mm = a.by ? old + a.by * a.mm : a.mm; return mm / old > 0.005 && mm / old <= 100 ? act.resize(i, mm) : false; },
   fit: () => act.scaleToFit(), center: () => act.center(), mirror: (a) => act.mirror(axis({ axis: 'x', ...a })),
-  orient: () => act.orient(), arrange: () => act.arrange(), copies: (a) => act.addInstances(a.add),
+  orient: () => act.orient(), arrange: () => arrangePlate(), copies: (a) => act.addInstances(a.add),
   delete: (a) => (a.all ? act.removeAll() : act.remove()), repair: () => act.repair(),
   cut() {
     const [item] = act.targets(), b = item && act.boxOf([item]);
@@ -260,10 +261,10 @@ async function apply(rows, purpose, work) {
     if (ok) did.rows = rows;
   }
   for (const a of ok ? work : []) { ok = Boolean(await ACTIONS[a.type]?.(a)); if (!ok) break; did.work.push(a.type); } // undefined: there was nothing to do, so there is no step to undo
-  const steps = (did.rows.length ? 1 : 0) + did.work.length;
-  if (steps && joins) { last.rows = [...last.rows.map((r) => ({ ...r, to: did.rows.find((x) => x.key === r.key)?.to ?? r.to })), ...did.rows.filter((r) => !last.rows.some((x) => x.key === r.key))]; last.steps += steps; last.at = jobs; }
-  else if (steps) last = { rows: did.rows, old, steps, at: jobs, request: running };
-  return { ok, did: steps ? did : null };
+  const steps = did.work.length; // settings are no step of undo: their old values are put back
+  if ((steps || did.rows.length) && joins) { last.rows = [...last.rows.map((r) => ({ ...r, to: did.rows.find((x) => x.key === r.key)?.to ?? r.to })), ...did.rows.filter((r) => !last.rows.some((x) => x.key === r.key))]; last.steps += steps; last.at = jobs; }
+  else if (steps || did.rows.length) last = { rows: did.rows, old, steps, at: jobs, request: running };
+  return { ok, did: steps || did.rows.length ? did : null };
 }
 
 let last = null, jobs = 0; // jobs: changes of any kind until now
@@ -271,29 +272,34 @@ const undoes = (list) => list.length === 1 && list[0].run === undoLast;
 on('job', () => { jobs++; if (!chat.busy && undoes(chat.quick) && !canUndoLast()) { chat.quick = []; draw(); } });
 export const canUndoLast = () => Boolean(last) && !chat.busy && (jobs === last.at || last.rows.length > 0);
 const offerUndo = () => { if (last) chat.quick = [{ text: tr('Undo'), run: undoLast }]; };
-/** "Undo last AI change": the steps themselves when nothing came after them, else the settings that are still as the assistant left them. */
-export async function undoLast() {
-  if (!canUndoLast()) return false;
+/** "Undo last AI change": the steps themselves when nothing came after them, and the settings that are still as the assistant left them. */
+export async function undoLast() { return canUndoLast() && takeBack(); }
+async function takeBack() {
   const { rows, old, steps, at } = last;
   let ok = true;
   last = null;
   chat.quick = [];
-  if (jobs === at) { for (let i = 0; i < steps; i++) ok = await undo() && ok; if (ok) Object.assign(S, old); } else {
-    const back = rows.filter((r) => r.key in S.cfg[r.scope] && sameValue(now(r), word(r.to))).map((r) => ({ scope: r.scope, key: r.key, to: r.from }));
-    ok = back.length > 0 && await change('Undo last AI change', async () => { await setOptions(back); Object.assign(S, old); }, { objects: false }) !== false;
-  }
+  const back = rows.filter((r) => r.key in S.cfg[r.scope] && sameValue(now(r), word(r.to))).map((r) => ({ scope: r.scope, key: r.key, to: r.from }));
+  if (jobs === at) for (let i = 0; i < steps; i++) ok = await undo() && ok; else ok = back.length > 0;
+  if (back.length) ok = await change('Undo last AI change', async () => { await setOptions(back); Object.assign(S, old); }, { objects: false }) !== false && ok;
   say(ok ? tr('Put the last settings back.') : t('asNoUndo'));
   draw();
   return ok;
 }
+/** Somebody writes "undo". */
 async function goBack() {
-  const steps = last && jobs === last.at ? last.steps : 1;
-  last = null;
-  let n = 0;
-  while (n < steps && await undo()) n++;
-  if (!n) { say(t('aiFailed')); return false; }
-  say(tr('Put the last settings back.'));
-  chat.quick = [{ text: tr('Redo'), run: async () => { chat.quick = []; for (let i = 0; i < n; i++) await redo(); draw(); } }];
+  const mine = last && jobs === last.at ? last : { steps: 1, rows: [] }, then = { purpose: S.purpose, purposeKeys: S.purposeKeys };
+  if (mine === last) { if (!await takeBack()) return false; } else {
+    last = null;
+    if (!await undo()) { say(t('aiFailed')); return false; }
+    say(tr('Put the last settings back.'));
+  }
+  chat.quick = [{ text: tr('Redo'), run: async () => {
+    chat.quick = [];
+    if (mine.rows.length) await change('Change settings', async () => { await setOptions(mine.rows); Object.assign(S, then); }, { objects: false });
+    for (let i = 0; i < mine.steps; i++) await redo();
+    draw();
+  } }];
   return true;
 }
 

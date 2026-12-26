@@ -18,7 +18,7 @@ const put = (cache, key, res) => cache.put(key, res).catch(() => {}); // full st
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(scope.pathname)) return;
+  if (e.request.method !== 'GET' || e.request.cache === 'no-store' || url.origin !== location.origin || !url.pathname.startsWith(scope.pathname)) return;
   // A frame navigates too, and so does a licence opened in a tab, but neither is the start page.
   const page = e.request.mode === 'navigate' && e.request.destination === 'document' && /^(index\.html)?$/.test(url.pathname.slice(scope.pathname.length));
   e.respondWith((async () => {

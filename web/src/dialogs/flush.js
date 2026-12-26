@@ -1,7 +1,7 @@
 // Flushing volumes for filament change (02 §7): resources/web/flush/WipingDialog.html with the widgets of the page.
 import { S } from '../state.js';
 import { tr } from '../i18n.js';
-import { flushDefaults, leastFlush, setFlush } from '../core/presets.js';
+import { flushDefaults, setFlush } from '../core/presets.js';
 import { button, comboBox, el, luminance, openDialog } from '../ui/index.js';
 
 const MOST = 20000, TOP = 3; // g_max_flush_volume; the largest multiplier
@@ -9,11 +9,17 @@ const MOST = 20000, TOP = 3; // g_max_flush_volume; the largest multiplier
 export const shown = (raw, factor) => Math.max(0, Math.min(MOST, Math.round(raw * factor)));
 export const raw = (value, factor) => (factor === 0 ? 0 : Math.round(value / factor));
 
+const MEASURED = [26, 60, 90]; // the smallest value in each file of resources/flush, by nozzle_flush_dataset
+/** The lower end of the range: what was measured, or what is in the nozzle if that is less. */
+export const leastOf = ({ least }, dataset, nozzle) => Math.min(MEASURED[Number([dataset ?? 0].flat()[nozzle] ?? [dataset].flat()[0])] ?? Infinity, ...least);
+
 export async function open() {
   if (!S.printerReady || S.es.filaments.length < 2 || S.phase === 'slicing') return null;
+  const known = await flushDefaults();
+  if (!known) return null;
   const n = S.es.filaments.length, size = n * n, project = S.cfg.project, tables = Math.max(1, Math.round(project.flush_volumes_matrix.length / size));
-  const volumes = project.flush_volumes_matrix.map(Number), factors = Array.from({ length: tables }, (_, i) => Number(project.flush_multiplier[i] ?? project.flush_multiplier[0] ?? 0.3)), least = factors.map((_, i) => leastFlush(i));
-  let usual = null, nozzle = 0;
+  const volumes = project.flush_volumes_matrix.map(Number), factors = Array.from({ length: tables }, (_, i) => Number(project.flush_multiplier[i] ?? project.flush_multiplier[0] ?? 0.3)), least = factors.map((_, i) => leastOf(known.nozzles[i] ?? known.nozzles[0], S.cfg.printer.nozzle_flush_dataset, i));
+  let usual = known.nozzles.flatMap((n) => n.matrix), nozzle = 0;
   const fields = [], at = (from, to) => nozzle * size + from * n + to;
 
   const square = (slot) => el('span', { class: 'vs-side-spool', style: { background: S.es.colors[slot], color: luminance(S.es.colors[slot]) > 0.5 ? '#000000' : '#FFFFFF' } }, slot + 1);
@@ -31,7 +37,7 @@ export async function open() {
     for (const { input, from, to } of fields) if (from !== to) {
       const v = Number(input.value), wrong = v < least[nozzle] || v > MOST;
       bad ||= wrong;
-      input.style.color = wrong ? 'red' : usual && v !== shown(usual[at(from, to)], factors[nozzle]) ? 'orange' : '';
+      input.style.color = wrong ? 'red' : v !== shown(usual[at(from, to)], factors[nozzle]) ? 'orange' : '';
     }
     range.classList.toggle('vs-side-bad', bad);
     factor.style.color = factors[nozzle] === 1 ? '' : 'orange';
@@ -44,8 +50,8 @@ export async function open() {
   }
   factor.addEventListener('input', () => { const v = Number(factor.value); factors[nozzle] = Number.isFinite(v) && factor.value !== '' ? Math.max(0, Math.min(TOP, v)) : 1; if (v < 0 || v > TOP) factor.value = factors[nozzle]; const text = factor.value; draw(); factor.value = text; });
   const again = button({ label: tr('Re-calculate'), style: 'confirm', className: 'vs-side-again', onClick: async () => {
-    usual = await flushDefaults() ?? usual;
-    if (usual) for (let i = 0; i < size; i++) volumes[nozzle * size + i] = usual[nozzle * size + i];
+    usual = (await flushDefaults())?.nozzles.flatMap((n) => n.matrix) ?? usual;
+    for (let i = 0; i < size; i++) volumes[nozzle * size + i] = usual[nozzle * size + i];
     draw();
   } });
   const sides = tables > 1 ? comboBox({ label: tr('Nozzle'), width: 140, height: 24, value: 0, items: [{ value: 0, label: tr('Left extruder') }, { value: 1, label: tr('Right extruder') }], onChange: (v) => { nozzle = v; draw(); } }) : null;
@@ -55,7 +61,6 @@ export async function open() {
     el('div', { class: 'vs-side-againrow' }, again, sides), el('div', { class: 'vs-side-flushscroll' }, table),
     el('p', {}, tr('Flushing volume (mm³) for each filament pair.')), range, el('div', { class: 'vs-side-factorrow' }, el('label', { for: 'vs-side-factor' }, tr('Multiplier')), factor),
     el('p', { class: 'vs-side-faint' }, tr('The multiplier should be in range [%.2f, %.2f].').replace(/\[.*\]/, `[0, ${TOP}]`))) });
-  flushDefaults().then((list) => { if (list) { usual = list; marks(); } });
   if (await dialog.closed !== 'ok') return null;
   return setFlush(volumes, factors);
 }

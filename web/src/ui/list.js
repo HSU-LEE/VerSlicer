@@ -128,7 +128,7 @@ export function comboBox({ items = [], value, width = 120, height, label, title,
     if (input) input.value = name; else text.textContent = name;
     if (!input && label) node.setAttribute('aria-label', `${label}: ${item?.name ?? name}`);
     picture.replaceChildren(item?.icon ? iconNode(item.icon, iconSize) : makeIcon('drop_down', 16));
-    node.classList.toggle('vs-combo-pictured', Boolean(item?.icon));
+    node.classList.toggle('vs-combo-pictured', Boolean(item?.icon)); node.classList.toggle('vs-combo-hint', !item && !editable);
   }
   function pick(item) {
     if (item.run) { item.run(); return; }

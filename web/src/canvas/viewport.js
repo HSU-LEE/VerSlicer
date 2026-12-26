@@ -9,15 +9,17 @@ import { shared, lookOf, modelMaterial, rgba, PAINT } from './materials.js'; // 
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { drawFrame, nextFrame, watchFrames } from './frames.js';
 import { S } from '../state.js';
 import { emit, on } from '../core/bus.js';
-import { isPlaced } from '../core/plates.js';
+import { isPlaced, placeOf } from '../core/plates.js';
 import { pref } from '../core/prefs.js';
 import { attachScene } from '../core/scene.js';
 import { apart } from './assembly.js';
 import { Camera, attachCamera, fitBed, fitBox, fitPlates, fitStart, look } from './camera.js';
 import { meshes } from './meshes.js';
 import { bed, faceBeds, hitPlates, originOf } from './plates.js';
+import { hitTower } from './tower.js';
 import { surface } from '../gizmos/surface.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -27,22 +29,25 @@ let renderer = null, queued = 0, seen = false;
 
 export const view = {
   canvas: null, scene: null, cam,
+  hidden: new Set(), // parts the menu of the assembly view has hidden: volume ids
   assembly: null, // { ratio } while the assembly view is open (canvas/assembly.js)
   held: null, // canvas/input.js: puts what is being moved back under the pointer after all models were drawn anew
   /** The camera of three.js; another object after switching between perspective and parallel. */
   get camera() { return renderer ? cam.three : null; },
   controls: { enabled: true, get target() { return cam.target; } }, // enabled = false while a tool has the pointer: the view stands still
   /** Draws the next frame. */
-  request() { queued ||= requestAnimationFrame(() => { queued = 0; render(); }); },
+  request() { queued ||= nextFrame(() => { queued = 0; render(); }, (id) => { queued = id; }); },
   /** What is under a place of the canvas (CSS pixels from its corner), or null: { object, instance, volume, plate, icon, face, point, normal, local, eye }.
    *  point and normal are in the scene, local (the point) and eye (the camera) in the volume, as the engine's paint takes them;
-   *  face is the triangle of the volume. Only a plate was hit: object is null, icon is one of its buttons or null. parts: also modifiers and the like. */
+   *  face is the triangle of the volume. Only a plate was hit: object is null, icon is one of its buttons or null; tower: the number of the plate
+   *  whose prime tower was hit. parts: also modifiers and the like. */
   pick(x, y, { parts = false } = {}) {
     if (!renderer) return null;
     settle();
     ray.setFromCamera(new THREE.Vector2((x / cam.width) * 2 - 1, 1 - (y / cam.height) * 2), cam.three);
     const cutOff = shared.clip.value, clear = (p) => p.x * cutOff.x + p.y * cutOff.y + p.z * cutOff.z + cutOff.w >= 0;
-    const hit = models.visible ? ray.intersectObjects(models.children, true).find((i) => i.object.userData.volume && (parts || i.object.userData.type === 'part') && clear(i.point)) : null, ground = hitPlates(ray.ray);
+    const hit = models.visible ? ray.intersectObjects(models.children, true).find((i) => i.object.userData.volume && (parts || i.object.userData.type === 'part') && clear(i.point)) : null, ground = hitPlates(ray.ray), tower = hitTower(ray.ray);
+    if (tower && !(hit?.distance < tower.distance) && !(ground?.icon && ground.point.distanceTo(ray.ray.origin) < tower.distance)) return { object: null, instance: null, volume: null, plate: tower.plate, tower: tower.plate, icon: null, face: null, point: tower.point.toArray(), normal: [0, 0, 1], local: tower.point.toArray(), eye: cam.position.toArray() };
     if (!hit || (ground?.icon && ground.point.distanceTo(ray.ray.origin) < hit.distance)) return ground ? { object: null, instance: null, volume: null, plate: ground.plate, icon: ground.icon, face: null, point: ground.point.toArray(), normal: [0, 0, 1], local: ground.point.toArray(), eye: cam.position.toArray() } : null;
     const { object, instance, volume, plate } = hit.object.userData, into = hit.object.matrixWorld.clone().invert();
     return { object, instance, volume, plate, icon: null, face: hit.faceIndex, point: hit.point.toArray(), normal: hit.face.normal.clone().transformDirection(hit.object.matrixWorld).toArray(), local: hit.point.clone().applyMatrix4(into).toArray(), eye: ray.ray.origin.clone().applyMatrix4(into).toArray() };
@@ -61,6 +66,8 @@ export const view = {
   plateOrigin(plate) { return originOf(plate); },
   /** The THREE.Group of a copy: tools change its matrix while they drag (scene coordinates); the next 'job' puts it right. */
   instance(object, instance) { return models.children.find((g) => g.userData.object === object && g.userData.instance === instance) ?? null; },
+  /** The groups of all copies that are drawn. */
+  get copies() { return models.children; },
   /** The THREE.Mesh of a part of a copy; its matrix is relative to instance(). */
   part(object, instance, volume) { return view.instance(object, instance)?.children.find((m) => m.userData.volume === volume) ?? null; },
   /** The box around some copies or parts as they stand now, in the scene: THREE.Box3; without a list the selection. */
@@ -78,7 +85,7 @@ export const view = {
     view.request();
   },
   thumbnail,
-  /** A THREE.Group of its own: 'preview' (preview/scene.js), 'gizmo' (the open tool), 'overlay' (canvas/overlays.js), 'beds' (canvas/plates.js). The owner fills, empties and hides it. */
+  /** A THREE.Group of its own: 'preview' (preview/scene.js), 'gizmo' (the open tool), 'overlay' (canvas/overlays.js), 'beds' (canvas/plates.js), 'ground' (canvas/ground.js), 'tower' (canvas/tower.js). The owner fills, empties and hides it. */
   layer(name) {
     if (!layers.has(name)) { const g = new THREE.Group(); g.name = name; layers.set(name, g); view.scene?.add(g); }
     return layers.get(name);
@@ -99,7 +106,7 @@ function reach() {
   const box = view.platesBox(), b = bed(), wide = Math.max(b.w, b.d) * 0.15;
   box.min.sub(new THREE.Vector3(wide, wide, 2)); box.max.add(new THREE.Vector3(wide, wide, 2));
   if (models.visible) for (const g of models.children) for (const m of g.children) box.union(boxAround(m, g));
-  for (const name of ['gizmo', 'preview', 'overlay']) { const g = layers.get(name); if (g?.visible && g.children.length) { const own = new THREE.Box3().setFromObject(g); if (!own.isEmpty() && Number.isFinite(own.min.x + own.max.x)) box.union(own); } }
+  for (const name of ['gizmo', 'preview', 'overlay', 'tower', 'ground']) { const g = layers.get(name); if (g?.visible && g.children.length) { const own = new THREE.Box3().setFromObject(g); if (!own.isEmpty() && Number.isFinite(own.min.x + own.max.x)) box.union(own); } }
   return box;
 }
 function render() {
@@ -107,7 +114,7 @@ function render() {
   const c = cam.apply(reach());
   faceBeds(cam.back.z < 0);
   for (const g of models.children) for (const m of g.children) if (m.material.uniforms) m.material.uniforms.worldNormal.value.getNormalMatrix(m.matrixWorld);
-  renderer.render(view.scene, c);
+  drawFrame(renderer, view.scene, c);
   emit('view'); // cube, labels
 }
 function resize() {
@@ -167,7 +174,7 @@ function drawModels() {
     for (const v of o.volumes) if (meshes.has(v.id) && (!view.assembly || v.type === 'part')) {
       const slot = v.extruder || o.extruder || 1, color = painting && tool !== 'color' ? '#CCCCCC' : colors[slot - 1] ?? colors[0], { geometry, paint } = meshes.get(v.id);
       const selected = !painting && S.selected.some((s) => s.object === o.id && s.instance === i.id && (!s.volume || s.volume === v.id));
-      const material = modelMaterial({ color: lookOf({ type: v.type, color, selected, printable: i.printable !== false, error: error.has(o.name) || error.has(o.id) }), slope: v.type === 'part', ...(view.assembly && { side: THREE.DoubleSide }) });
+      const hidden = view.assembly && view.hidden.has(v.id), material = modelMaterial({ color: hidden ? [0, 0, 0, 0.3] : lookOf({ type: v.type, color, selected, printable: i.printable !== false, error: error.has(o.name) || error.has(o.id) }), slope: v.type === 'part', ...(view.assembly && { side: THREE.DoubleSide }) });
       const mesh = new THREE.Mesh(geometry, material);
       if (!view.assembly) setBed(material, i);
       mesh.raycast = strike;
@@ -176,7 +183,7 @@ function drawModels() {
       if (view.assembly?.ratio > 1) mesh.matrix.premultiply(g.matrix).premultiply(new THREE.Matrix4().makeTranslation(...apart(v.matrix, view.assembly.ratio))).premultiply(g.matrix.clone().invert());
       mesh.userData = { object: o.id, instance: i.id, volume: v.id, plate: i.plate, type: v.type };
       g.add(mesh);
-      for (const layer of paint) if (layer.kind === 'color' || layer.kind === tool) {
+      if (!hidden) for (const layer of paint) if (layer.kind === 'color' || layer.kind === tool) {
         const own = layer.kind === 'color' ? colors[layer.state - 1] : PAINT[layer.kind][layer.state];
         const over = modelMaterial({ color: lookOf({ color: own, selected }), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
         setBed(over, i);
@@ -205,12 +212,22 @@ export function corners({ min, max }) {
   }
   return out;
 }
+/** Below the lower corners, pointing up: this copy stays in the air ("Auto Drop" is off). */
+function arrows({ min, max }) {
+  return [0, 1, 2, 3].flatMap((c) => {
+    const x = c & 1 ? max[0] : min[0], y = c & 2 ? max[1] : min[1], tip = [x, y, min[2] - 1], wing = tip[2] - 2;
+    return [x, y, tip[2] - 5, ...tip, ...tip, x + (c & 1 ? -2 : 2), y, wing, ...tip, x, y + (c & 2 ? -2 : 2), wing];
+  });
+}
+const falls = (s) => S.objects.find((o) => o.id === s.object)?.instances.find((i) => i.id === s.instance)?.auto_drop !== false;
 function drawMarks() {
   for (const m of marks.children) m.geometry.dispose();
   marks.clear();
   if (S.tab !== 'prepare' || S.tool !== 'none') return;
   const box = view.boxOf();
-  if (!box.isEmpty()) marks.add(new LineSegments2(new LineSegmentsGeometry().setPositions(corners({ min: box.min.toArray(), max: box.max.toArray() })), view.assembly ? yellow : bracket));
+  if (box.isEmpty()) return;
+  const at = { min: box.min.toArray(), max: box.max.toArray() };
+  marks.add(new LineSegments2(new LineSegmentsGeometry().setPositions([...corners(at), ...(S.selected.every(falls) ? [] : arrows(at))]), view.assembly ? yellow : bracket));
 }
 
 const toGeometry = ({ positions, indices }) => new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3)).setIndex(new THREE.BufferAttribute(indices, 1));
@@ -235,7 +252,7 @@ const forCore = {
 function thumbnail(plate = S.plate, size = 512, { top = false } = {}) {
   if (!renderer) return null;
   const scene = new THREE.Scene(), box = new THREE.Box3(), colors = S.es?.colors ?? [], made = [];
-  for (const o of S.objects) for (const i of o.instances) if (i.plate === plate && i.printable !== false && isPlaced(i)) for (const v of o.volumes) if (v.type === 'part' && meshes.has(v.id)) {
+  for (const o of S.objects) for (const i of o.instances) if (i.plate === plate && i.printable !== false && placeOf(i) === 'in') for (const v of o.volumes) if (v.type === 'part' && meshes.has(v.id)) {
     const { geometry, paint } = meshes.get(v.id), matrix = new THREE.Matrix4().fromArray(i.matrix).multiply(new THREE.Matrix4().fromArray(v.matrix));
     const add = (g, color, more) => { const m = new THREE.Mesh(g, modelMaterial({ color: lookOf({ color }), slope: false, free: true, ...more })); m.material.uniforms.emission.value = 0.1; m.matrixAutoUpdate = false; m.matrix.copy(matrix); m.frustumCulled = false; scene.add(m); made.push(m.material); return m; };
     const mesh = add(geometry, colors[(v.extruder || o.extruder || 1) - 1] ?? colors[0]);
@@ -289,6 +306,7 @@ export function mount(canvas) {
   on('state', () => { const now = S.phase === 'error'; if (now !== wasError) { wasError = now; all(); } });
   on('prefs', ({ key }) => { if (key === 'show_overhang') all(); });
   on('tab', () => { models.visible = S.tab !== 'preview'; all(); }); // there preview/scene.js draws
+  watchFrames(view.request);
   canvas.addEventListener('webglcontextrestored', all);
   new ResizeObserver(resize).observe(canvas.parentElement);
   resize(); all();

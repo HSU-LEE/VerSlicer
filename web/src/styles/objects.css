@@ -1,4 +1,7 @@
 /* objects/, role F. Classes start with vs-obj-; colours and sizes are tokens of ui/tokens.css. */
+/* No settings to show, as for the row "Layers": the list has the whole height. */
+.vs-side-tree:has(~ .vs-side-pages > .vs-set-pane[hidden]) { flex: 1 1 0 !important; }
+.vs-side-tree ~ .vs-side-pages:has(> .vs-set-pane[hidden]) { flex: none !important; }
 .vs-obj-list { flex: 1 1 auto; min-height: 0; padding-bottom: 4px; }
 .vs-obj-search { flex: none; padding-left: 10px; font: var(--vs-body-12); }
 .vs-obj-found { width: 380px; height: 400px; overflow-y: auto; background: var(--vs-bg); border: 1px solid var(--vs-border); }
@@ -12,8 +15,55 @@
 .vs-obj-tip p { margin: 8px 20px 20px; color: var(--vs-text); }
 .vs-obj-copies label { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 0 8px; }
 .vs-menu .vs-color { font-size: 12px; }
+.vs-tree-loose { touch-action: none; }
+.vs-tree-onto::before { content: ""; position: absolute; inset: 0; border: 2px solid var(--vs-brand); pointer-events: none; }
+.vs-tree-drags, .vs-tree-drags * { cursor: grabbing !important; }
+.vs-tree-ghost { position: fixed; left: 0; top: 0; z-index: 5; max-width: 240px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--vs-bg); border: 1px solid var(--vs-brand); color: var(--vs-text); font: var(--vs-body-13); pointer-events: none; }
+.vs-tree-ghost.vs-off { opacity: .6; border-color: var(--vs-border); }
+
+/* Height ranges: a line for each under the list */
+.vs-obj-ranges { flex: none; display: grid; grid-template-columns: max-content minmax(10px, 1fr) max-content minmax(10px, 1fr) max-content; align-items: center; column-gap: 11px; max-height: 45%; padding: 8px 5px 0; overflow: hidden auto; border-top: 1px solid var(--vs-border); border-bottom: 1px solid var(--vs-border); background: var(--vs-bg); color: var(--vs-text); font: var(--vs-body-14); }
+.vs-obj-ranges[hidden] { display: none; }
+.vs-obj-ranges .vs-input { border-radius: 4px; font: var(--vs-body-14); }
+.vs-obj-range-end { display: flex; align-items: center; gap: 13px; }
+.vs-obj-range-button { width: 16px; height: 16px; }
+
+/* Edit in Parameter Table: the rows, a line of 2 px, the settings of a cell */
+.vs-obj-params .vs-dialog-body { min-height: 0; border-top: 1px solid #A6A9AA; }
+.vs-obj-both { display: grid; grid-template-columns: minmax(0, 1fr) 442px; height: 100%; min-height: 0; }
+.vs-obj-table { min-height: 0; padding-left: 10px; color: var(--vs-text); font: var(--vs-body-13); }
+.vs-obj-table table { table-layout: fixed; width: max-content; }
+.vs-obj-table th { height: 33px; padding: 0 0 0 1px; overflow: visible; }
+.vs-obj-table th button { padding: 0; }
+.vs-obj-table td { height: 34px; padding: 0 1px; overflow: hidden; }
+.vs-obj-table td.vs-obj-marked { background: var(--vs-drop-checked); }
+.vs-obj-cell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.vs-obj-table td[data-column="layer_height"] .vs-obj-cell, .vs-obj-table td[data-column="outer_wall_speed"] .vs-obj-cell { padding-left: 9px; }
+.vs-obj-inner { padding-left: 12px; }
+.vs-obj-edit { padding: 0 2px; }
+.vs-obj-table .vs-color { display: inline-grid; vertical-align: middle; }
+.vs-obj-side { min-height: 0; overflow: hidden auto; padding: 6px 8px; border-left: 2px solid #A6A9AA; }
+.vs-obj-group { margin: 0 0 8px; padding: 4px 4px 8px; border: 1px solid var(--vs-border); color: var(--vs-text); font: var(--vs-body-14); }
+.vs-obj-group legend { padding: 0 2px; font: var(--vs-body-13); }
+.vs-obj-line { display: grid; grid-template-columns: 16px 216px minmax(0, max-content); align-items: center; gap: 0 5px; min-height: 32px; }
+.vs-obj-line[hidden], .vs-obj-group[hidden] { display: none; }
+.vs-obj-line .vs-input, .vs-obj-line .vs-combo { max-width: 132px; }
+
+.vs-obj-clone-rows { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px 20px; min-width: 340px; color: var(--vs-text); font: var(--vs-body-14); }
+.vs-obj-clone-rows .vs-check { margin: 5px 0; }
+.vs-obj-filling .vs-dialog-body { padding: 30px 20px; }
+.vs-obj-clone .vs-dialog-buttons .vs-progress { flex: 2 1 0; }
 @media (max-width: 759px), (max-height: 489px) {
   .vs-obj-list .vs-tree-row { min-height: 44px; }
   .vs-obj-icon { width: 30px; height: 44px; }
   .vs-obj-filament { height: 44px; }
+  .vs-obj-range-button { width: 32px; height: 40px; }
+  .vs-obj-range-end { gap: 4px; }
+  .vs-obj-ranges { column-gap: 7px; max-height: none; }
+  .vs-obj-ranges .vs-input { height: 40px !important; }
+  .vs-obj-clone-rows { min-width: 0; }
+  .vs-obj-both { grid-template: minmax(120px, 2fr) minmax(0, 3fr) / minmax(0, 1fr); }
+  .vs-obj-side { border-left: 0; border-top: 2px solid #A6A9AA; }
+  .vs-obj-table td { height: 44px; }
+  .vs-obj-line { grid-template-columns: 24px minmax(0, 1fr) 132px; }
 }

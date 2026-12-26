@@ -1,10 +1,12 @@
 // Bed shape: rectangle, circle or the outline of a model (03 §11.6, BedShapeDialog.cpp, 2DBed.cpp).
-import { t, tr } from '../i18n.js';
+import { tr } from '../i18n.js';
 import { fill } from '../core/config-checks.js';
+import { addBedFile, chooseFiles } from '../core/own-presets.js';
+import { friendly } from '../core/queue.js';
 import { tellError } from '../settings/commit.js';
 import { button, comboBox, el, isDark, labeledBox, openDialog, textInput, tooltip } from '../ui/index.js';
 
-const NODES = 72, number = (v) => Number(Number(v).toFixed(4));
+const MOST_MB = 3, NODES = 72, number = (v) => Number(Number(v).toFixed(4));
 export const readArea = (area) => area.map((p) => String(p).split('x').map(Number)).filter((p) => p.length === 2 && p.every(Number.isFinite));
 export const writeArea = (points) => points.map(([x, y]) => `${number(x)}x${number(y)}`);
 /** What kind of bed a list of points is: { kind, size, origin, diameter } (BedShape::BedShape) */
@@ -65,6 +67,16 @@ function paint(canvas, points) {
   c.fillStyle = isDark() ? '#EFEFF0' : '#262E30'; c.fillText(fill(tr('1x1 Grid: %d mm'), step), X(Math.min(...px)), Y(Math.min(...py)) + 18);
 }
 
+/** Asks for a picture (PNG, SVG) or a model (STL) of a bed and gives it to the engine. Answers its path there; null: none, or it was no good and
+ *  that has been told. */
+export async function chooseBedFile(kind) {
+  const [file] = await chooseFiles(kind === 'model' ? '.stl' : '.png,.svg');
+  if (!file) return null;
+  if (!(kind === 'model' ? /\.stl$/i : /\.(png|svg)$/i).test(file.name)) { await tellError(tr('Invalid file format.')); return null; }
+  if (file.size > MOST_MB * 1024 * 1024) { await tellError(fill(tr('The file exceeds %d MB, please import again.'), MOST_MB)); return null; }
+  try { return await addBedFile(file.name, new Uint8Array(await file.arrayBuffer())); } catch (e) { console.warn(e); await tellError(/bad_file|bad_format/.test(e.message) ? tr('Invalid file format.') : friendly(e)); return null; }
+}
+
 /** { area: ['0x0', …], texture, model } → [{ scope, key, to }] for the edited printer, or null */
 export async function open({ area, texture = '', model = '' }) {
   let points = readArea(area), custom = points;
@@ -73,9 +85,9 @@ export async function open({ area, texture = '', model = '' }) {
   const box = (get, set, axis, min, max, name) => { const node = textInput({ value: String(get()), width: 100, unit: 'mm', icon: axis, label: name, inputmode: 'decimal', 'data-enter': '', parse: (s) => { const n = Number(s.replace(',', '.')); return s.trim() === '' || !Number.isFinite(n) ? undefined : String(Math.max(min, Math.min(max, n))); }, onChange: (v) => { set(Number(v)); update(); } }); return node; };
   const pair = (list, min, max, name) => [0, 1].map((i) => box(() => list[i], (v) => { list[i] = v; }, ['inputbox_x', 'inputbox_y'][i], min, max, `${name} ${'XY'[i]}`));
   const row = (name, tip, ...inside) => el('div', { class: 'vs-dlg-bed-row' }, tooltip(el('span', { class: 'vs-dlg-bed-label' }, `${tr(name)}:`), () => tr(tip)), ...inside);
-  const load = button({ label: tr('Load shape from STL...'), type: 'expanded', onClick: () => {
-    const input = el('input', { type: 'file', accept: '.stl', hidden: true, onchange: async () => { const [file] = input.files; input.remove(); if (!file) return; try { points = custom = outline(await file.arrayBuffer()); update(); } catch (e) { tellError(e.message || tr('Error! Invalid model')); } } });
-    document.body.append(input); input.click();
+  const load = button({ label: tr('Load shape from STL...'), type: 'expanded', onClick: async () => {
+    const [file] = await chooseFiles('.stl');
+    if (file) try { points = custom = outline(await file.arrayBuffer()); update(); } catch (e) { tellError(e.message || tr('Error! Invalid model')); }
   } });
   const settings = { rectangle: [row('Size', 'Size in X and Y of the rectangular plate.', pair(values.size, 0, 214700, tr('Size'))), row('Origin', 'Distance of the 0,0 G-code coordinate from the front left corner of the rectangle.', pair(values.origin, -107350, 107350, tr('Origin')))],
     circle: [row('Diameter', 'Diameter of the print bed. It is assumed that origin (0,0) is located in the center.', box(() => values.diameter, (v) => { values.diameter = v; }, undefined, 0, 214700, tr('Diameter')))], custom: [load] };
@@ -85,11 +97,11 @@ export async function open({ area, texture = '', model = '' }) {
     if (kind.value === 'rectangle') points = rectangle(values.size, values.origin); else if (kind.value === 'circle') points = circle(values.diameter);
     paint(canvas, points);
   }
-  /** Picture and model of the bed are names of files on the computer: they can be taken out here, not put in. */
+  /** Picture and model of the bed: files that the engine keeps with the visitor's presets. */
   const file = (title, key) => {
-    const name = el('div', { class: 'vs-dlg-bed-file' }), clear = button({ label: tr('Remove'), type: 'expanded', onClick: () => { files[key] = ''; show(); } }), show = () => { name.textContent = files[key].split(/[\\/]/).pop() || tr('None'); clear.disabled = !files[key]; };
+    const name = el('div', { class: 'vs-dlg-bed-file' }), clear = button({ label: tr('Remove'), type: 'expanded', onClick: () => { files[key] = ''; show(); } }), show = () => { name.textContent = name.title = files[key].split(/[\\/]/).pop() || tr('None'); clear.disabled = !files[key]; };
     show();
-    return labeledBox({ title: tr(title), className: 'vs-dlg-bed-files' }, name, tooltip(el('span', {}, button({ label: tr('Load...'), type: 'expanded', disabled: true })), () => t('stBedFiles')), clear);
+    return labeledBox({ title: tr(title), className: 'vs-dlg-bed-files' }, name, button({ label: tr('Load...'), type: 'expanded', onClick: async () => { const path = await chooseBedFile(key === 'bed_custom_model' ? 'model' : 'picture'); if (path) { files[key] = path; show(); } } }), clear);
   };
   draw(); update();
   const dialog = openDialog({ title: tr('Bed Shape'), width: 664, height: 482, padding: false, buttons: ['ok', 'cancel'], className: 'vs-dlg-bed', body: el('div', { class: 'vs-dlg-bed-body' }, el('div', { class: 'vs-dlg-bed-left' }, labeledBox({ title: tr('Shape') }, kind, labeledBox({ title: tr('Settings') }, inside)), file('Texture', 'bed_custom_texture'), file('Model', 'bed_custom_model')), canvas) });

@@ -3,7 +3,7 @@ import { S } from '../state.js';
 import { t, tr } from '../i18n.js';
 import { on } from '../core/bus.js';
 import { pref } from '../core/prefs.js';
-import { addFilament, canRemove, chooseFilament, editSlot, filamentItems, maxFilaments, profileValue, removeFilament, setFilamentColor, slotColours } from '../core/presets.js';
+import { addFilament, canRemove, chooseFilament, editSlot, filamentItems, flushDefaults, maxFilaments, profileValue, removeFilament, setFilamentColor, slotColours } from '../core/presets.js';
 import * as picker from '../dialogs/color-picker.js';
 import * as flush from '../dialogs/flush.js';
 import { openWindow } from '../settings/window.js';
@@ -36,11 +36,11 @@ export function mount(host) {
   host.append(titleBar({ icon: 'filament', title: tr('Filament'), className: 'vs-side-title', onToggle: (open) => { rows.hidden = !open; } }, volumes, less, more, ams, gear), rows);
 
   function menu(slot, node) {
-    const many = S.es.filaments.length > 1, can = canRemove(slot), title = many && !can ? t('sdPainted') : undefined;
+    const can = canRemove();
     openMenu([
       { label: tr('Edit'), run: async () => { if (await editSlot(slot)) openWindow('filament'); } },
-      { label: tr('Delete'), enabled: can, title, run: () => removeFilament(slot) },
-      { label: tr('Merge with'), enabled: can, title, items: S.es.filaments.flatMap((name, other) => (other === slot ? [] : [{ label: shortName(name), icon: () => swatch(other, 22), run: () => removeFilament(slot, other) }])) },
+      { label: tr('Delete'), enabled: can, run: () => removeFilament(slot) },
+      { label: tr('Merge with'), enabled: can, items: S.es.filaments.flatMap((name, other) => (other === slot ? [] : [{ label: shortName(name), icon: () => swatch(other, 22), run: () => removeFilament(slot, other) }])) },
     ], node, { gap: 14, label: t('sdFilamentNo', { n: slot + 1 }) });
   }
   async function colour(slot, node) {
@@ -74,10 +74,12 @@ export function mount(host) {
     return row;
   }
 
+  /** Orange while the volumes are those of the program. */
+  const usual = (yes) => { volumes.setStyle(yes ? 'confirm' : 'regular'); volumes.classList.toggle('vs-side-changed', !yes); };
   let last = '';
   function draw() {
     const names = S.printerReady ? S.es.filaments : [], ready = free(), changed = names.length && S.es.dirty.filament.changed.length > 0;
-    const now = JSON.stringify([names, ready, S.phase, S.slot, changed, S.cfg.project?.filament_multi_colour, S.cfg.project?.filament_colour_type, S.es?.colors, S.cfg.project?.flush_multiplier, pref('filaments_area_preferred_count'), S.presets.filament.length, S.es?.printer.max_filaments]);
+    const now = JSON.stringify([names, ready, S.phase, S.slot, changed, S.es?.multi_colors, S.es?.gradients, S.es?.colors, S.cfg.project?.flush_multiplier, S.cfg.project?.flush_volumes_matrix, pref('filaments_area_preferred_count'), S.presets.filament.length, S.es?.printer.max_filaments]);
     if (now === last) return;
     last = now;
     while (rows.children.length > names.length) rows.lastChild.remove();
@@ -85,9 +87,11 @@ export function mount(host) {
     for (const [slot, row] of [...rows.children].entries()) { row.paint(); row.list.value = names[slot]; row.list.disabled = !ready; }
     rows.style.setProperty('--vs-side-rows', Math.ceil(Math.max(8, Math.min(99, Number(pref('filaments_area_preferred_count')) || 10)) / 2));
     rows.classList.toggle('vs-side-one', names.length === 1);
-    volumes.hidden = less.hidden = names.length < 2;
+    volumes.hidden = names.length < 2; less.hidden = !names.length || !canRemove();
     const plain = (S.cfg.project?.flush_multiplier ?? []).every((v) => Number(v) === 1);
-    volumes.setStyle(plain ? 'confirm' : 'regular'); volumes.classList.toggle('vs-side-changed', !plain);
+    usual(plain);
+    // Without a multiplier the volumes themselves decide (is_flush_config_modified).
+    if (plain && names.length > 1 && S.phase !== 'slicing') flushDefaults().then((d) => { if (d && now === last) usual(d.nozzles.flatMap((n) => n.matrix).every((v, i) => Math.round(v) === Math.round(Number(S.cfg.project.flush_volumes_matrix[i])))); });
     less.disabled = !ready; volumes.disabled = !ready || S.phase === 'slicing'; // it needs the engine
     more.disabled = !ready || !names.length || names.length >= maxFilaments();
   }
